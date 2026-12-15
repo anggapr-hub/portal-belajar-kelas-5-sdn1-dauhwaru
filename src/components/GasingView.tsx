@@ -10,7 +10,14 @@ import {
   Star,
   Upload,
 } from 'lucide-react';
-import { fileToBase64, formatWaktuIndo, gasPost, parseGasingQuestions } from '../services/gasApi';
+import {
+  extractGasingRawSoal,
+  fileToBase64,
+  formatWaktuIndo,
+  gasPost,
+  getGasingPackageId,
+  parseGasingQuestions,
+} from '../services/gasApi';
 import { GasingSoalItem, HasilGasingItem } from '../types';
 
 interface GasingViewProps {
@@ -50,12 +57,12 @@ export const GasingView: React.FC<GasingViewProps> = ({
 
   const currentPaket = useMemo(() => {
     if (activePackages.length === 0) return null;
-    return activePackages.find((p) => p.ID_Paket === selectedPaketId) || activePackages[0];
+    return activePackages.find((p) => getGasingPackageId(p) === selectedPaketId) || activePackages[0];
   }, [activePackages, selectedPaketId]);
 
   const currentQuestions = useMemo(() => {
     if (!currentPaket) return [];
-    return parseGasingQuestions(currentPaket.Daftar_Soal);
+    return parseGasingQuestions(extractGasingRawSoal(currentPaket));
   }, [currentPaket]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -95,7 +102,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
       const encoded = await fileToBase64(selectedFile);
       await gasPost('submitGasingSiswa', {
         Semester: currentPaket.Semester || 'Semester 1',
-        ID_Paket: currentPaket.ID_Paket,
+        ID_Paket: getGasingPackageId(currentPaket),
         Nama_Siswa: namaSiswa.trim(),
         No_Absen: noAbsen.trim(),
         fileBase64: encoded.base64,
@@ -221,13 +228,14 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {activePackages.map((pkg) => {
-                    const selected = currentPaket?.ID_Paket === pkg.ID_Paket;
+                  {activePackages.map((pkg, idx) => {
+                    const pkgId = getGasingPackageId(pkg);
+                    const selected = getGasingPackageId(currentPaket || {}) === pkgId;
                     return (
                       <button
-                        key={pkg.ID_Paket}
+                        key={`${pkgId || 'pkg'}-${idx}`}
                         type="button"
-                        onClick={() => setSelectedPaketId(pkg.ID_Paket)}
+                        onClick={() => setSelectedPaketId(pkgId)}
                         className={`ui-smooth text-left p-4 rounded-xl border ${
                           selected
                             ? 'border-[#0D9488] bg-[#F0FDFA] shadow-[0_8px_18px_-4px_rgba(13,148,136,0.26)]'
@@ -235,7 +243,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                         }`}
                       >
                         <p className="text-xs font-medium text-[#475569] mb-1">
-                          {pkg.Semester} · <span className="font-mono">{pkg.ID_Paket}</span>
+                          {pkg.Semester} · <span className="font-mono">{pkgId || '-'}</span>
                         </p>
                         <p className="text-sm font-bold text-[#0F172A]">{pkg.Judul}</p>
                       </button>
@@ -249,7 +257,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
               <div className="surface-card rounded-2xl p-6">
                 <div className="pb-4 mb-5 border-b border-slate-100">
                   <p className="text-xs font-bold text-amber-700 mb-1">
-                    {currentPaket.Semester} · {currentPaket.ID_Paket}
+                    {currentPaket.Semester} · {getGasingPackageId(currentPaket) || '-'}
                   </p>
                   <h3 className="text-xl font-bold text-slate-900">{currentPaket.Judul}</h3>
                   {currentPaket.Instruksi && (

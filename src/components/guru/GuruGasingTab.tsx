@@ -9,13 +9,23 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { formatWaktuIndo, gasPost, parseGasingQuestions } from '../../services/gasApi';
+import {
+  extractGasingRawSoal,
+  formatGasingSoalForEdit,
+  formatWaktuIndo,
+  gasPost,
+  getGasingPackageId,
+  parseGasingQuestions,
+} from '../../services/gasApi';
 import { GasingSoalItem, HasilGasingItem } from '../../types';
 import { GasingAnnotationModal } from './GasingAnnotationModal';
 
 interface GuruGasingTabProps {
   gasingSoal: GasingSoalItem[];
   hasilGasing: HasilGasingItem[];
+  onGasingSoalChange?: (
+    updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])
+  ) => void;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
@@ -23,6 +33,7 @@ interface GuruGasingTabProps {
 export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   gasingSoal,
   hasilGasing,
+  onGasingSoalChange,
   onRefreshData,
   onNotify,
 }) => {
@@ -82,11 +93,27 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
     setSaving(true);
     try {
       const idPaket = soalForm.ID_Paket.trim() || `GSG-${Date.now().toString().slice(-4)}`;
-      await gasPost('upsertGasingSoal', {
+      const savedItem: GasingSoalItem = {
         ...soalForm,
+        Judul: soalForm.Judul.trim(),
         ID_Paket: idPaket,
+        ID_Soal: idPaket,
+        id: idPaket,
+        kode: idPaket,
+        Daftar_Soal: soalForm.Daftar_Soal,
+        Daftar_Soal_10_Plus_1: soalForm.Daftar_Soal,
+      };
+      await gasPost('upsertGasingSoal', savedItem);
+
+      onGasingSoalChange?.((prev) => {
+        const exists = prev.some((p) => getGasingPackageId(p) === idPaket);
+        if (exists) {
+          return prev.map((p) => (getGasingPackageId(p) === idPaket ? savedItem : p));
+        }
+        return [savedItem, ...prev];
       });
-      onNotify('success', 'Paket GASING disimpan', soalForm.Judul);
+
+      onNotify('success', 'Paket GASING disimpan', soalForm.Judul.trim());
       resetSoalForm();
       await onRefreshData();
     } catch (err) {
@@ -97,10 +124,34 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   };
 
   const handleDeleteGasingSoal = async (item: GasingSoalItem) => {
+    const targetId = String(
+      item.ID_Soal || item.id || item.kode || item.ID_Paket || ''
+    ).trim();
+    if (!targetId) {
+      onNotify(
+        'error',
+        'ID paket tidak ditemukan',
+        'Paket soal GASING ini tidak memiliki ID_Soal, id, atau kode yang valid untuk dihapus.'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
-      await gasPost('deleteGasingSoal', { ID_Paket: item.ID_Paket });
-      onNotify('success', 'Paket GASING dihapus', `Kode ${item.ID_Paket} dihapus.`);
+      await gasPost('deleteGasingSoal', {
+        id: targetId,
+        ID_Soal: targetId,
+        ID_Paket: targetId,
+      });
+
+      onGasingSoalChange?.((prev) =>
+        prev.filter((p) => getGasingPackageId(p) !== targetId)
+      );
+      if (soalForm.ID_Paket.trim() === targetId) {
+        resetSoalForm();
+      }
+
+      onNotify('success', 'Paket GASING dihapus', `Kode ${targetId} dihapus.`);
       await onRefreshData();
     } catch (err) {
       onNotify('error', 'Gagal menghapus paket GASING', err instanceof Error ? err.message : undefined);
@@ -435,14 +486,16 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
               <p className="text-sm text-slate-500 py-8 text-center">Belum ada paket soal GASING.</p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {gasingSoal.map((pkg) => {
-                  const parsed = parseGasingQuestions(pkg.Daftar_Soal);
+                {gasingSoal.map((pkg, idx) => {
+                  const pkgId = getGasingPackageId(pkg);
+                  const rawSoal = extractGasingRawSoal(pkg);
+                  const parsed = parseGasingQuestions(rawSoal);
                   const starCount = parsed.filter((q) => q.tipe === 'tantangan').length;
                   return (
-                    <div key={pkg.ID_Paket} className="py-4 flex items-start justify-between gap-4">
+                    <div key={`${pkgId || 'gasing'}-${idx}`} className="py-4 flex items-start justify-between gap-4">
                       <div>
                         <p className="text-xs text-slate-500 mb-1">
-                          <span className="font-mono">{pkg.ID_Paket}</span> · {pkg.Semester} ·{' '}
+                          <span className="font-mono">{pkgId || '-'}</span> · {pkg.Semester} ·{' '}
                           {pkg.Status}
                         </p>
                         <h3 className="text-sm font-bold text-slate-900">{pkg.Judul}</h3>
@@ -462,16 +515,13 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           type="button"
                           onClick={() =>
                             setSoalForm({
-                              ID_Paket: pkg.ID_Paket,
+                              ID_Paket: pkgId,
                               Semester: pkg.Semester,
                               Judul: pkg.Judul,
                               Tahap: pkg.Tahap,
                               Status: pkg.Status,
                               Instruksi: pkg.Instruksi || '',
-                              Daftar_Soal:
-                                typeof pkg.Daftar_Soal === 'string'
-                                  ? pkg.Daftar_Soal
-                                  : JSON.stringify(pkg.Daftar_Soal),
+                              Daftar_Soal: formatGasingSoalForEdit(rawSoal),
                             })
                           }
                           className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"

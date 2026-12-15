@@ -15,7 +15,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { gasPost, writeLocalEvalFlags } from '../../services/gasApi';
-import { PortalData } from '../../types';
+import { GasingSoalItem, PortalData } from '../../types';
 import { GuruAdminDriveTab } from './GuruAdminDriveTab';
 import { exportToJson } from './GuruExportHelpers';
 import { GuruGasingTab } from './GuruGasingTab';
@@ -32,6 +32,9 @@ interface PanelGuruViewProps {
   guruArea: GuruArea;
   onGuruAreaChange: (area: GuruArea) => void;
   onUnlockChange: (unlocked: boolean) => void;
+  onGasingSoalChange?: (
+    updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])
+  ) => void;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
@@ -42,6 +45,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   guruArea,
   onGuruAreaChange,
   onUnlockChange,
+  onGasingSoalChange,
   onRefreshData,
   onNotify,
 }) => {
@@ -732,6 +736,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                     <GuruGasingTab
                       gasingSoal={data.gasingSoal}
                       hasilGasing={data.hasilGasing}
+                      onGasingSoalChange={onGasingSoalChange}
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
                     />

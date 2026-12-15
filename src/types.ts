@@ -91,12 +91,16 @@ export interface GasingQuestionItem {
 
 export interface GasingSoalItem {
   ID_Paket: string;
+  ID_Soal?: string;
+  id?: string;
+  kode?: string;
   Semester: string;
   Judul: string;
   Tahap: string;
   Status: string;
   Instruksi?: string;
   Daftar_Soal: string | GasingQuestionItem[];
+  Daftar_Soal_10_Plus_1?: string | GasingQuestionItem[];
   [key: string]: unknown;
 }
 

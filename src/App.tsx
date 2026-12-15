@@ -9,7 +9,7 @@ import { TopBar } from './components/TopBar';
 import { GuruArea, PanelGuruView } from './components/guru/PanelGuruView';
 import { DEFAULT_MAPEL_LIST } from './constants';
 import { fetchAllPortalData } from './services/gasApi';
-import { AppView, MateriItem, PortalData, SyncStatus, ToastMessage } from './types';
+import { AppView, GasingSoalItem, MateriItem, PortalData, SyncStatus, ToastMessage } from './types';
 
 const INITIAL_DATA: PortalData = {
   pengaturan: {
@@ -125,6 +125,16 @@ export default function App() {
     }));
   }, []);
 
+  const handleGasingSoalChange = useCallback(
+    (updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])) => {
+      setData((prev) => ({
+        ...prev,
+        gasingSoal: typeof updater === 'function' ? updater(prev.gasingSoal) : updater,
+      }));
+    },
+    []
+  );
+
   const handleNavigate = (view: AppView) => {
     if (examLocked) return;
     if (view === 'beranda') {
@@ -213,6 +223,7 @@ export default function App() {
               guruArea={guruArea}
               onGuruAreaChange={handleGuruAreaChange}
               onUnlockChange={setGuruUnlocked}
+              onGasingSoalChange={handleGasingSoalChange}
               onRefreshData={() => refreshData(true)}
               onNotify={notify}
             />

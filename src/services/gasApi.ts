@@ -91,25 +91,103 @@ export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalIt
   };
 }
 
+export const GASING_SOAL_FIELD_KEYS = [
+  'Daftar_Soal_10_Plus_1',
+  'daftar_soal_10_plus_1',
+  'Daftar_Soal',
+  'daftarSoal',
+  'daftar_soal',
+  'butirSoal',
+  'soalList',
+  'soal',
+  'Soal_List',
+  'Isi_Soal',
+  'Soal',
+] as const;
+
+export function getGasingPackageId(item: Partial<GasingSoalItem> & Record<string, unknown>): string {
+  return asStr(
+    item.ID_Soal || item.id || item.kode || item.ID_Paket || item.Kode_Paket || item.Kode || item.ID || '',
+    ''
+  ).trim();
+}
+
+export function extractGasingRawSoal(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return '';
+  const obj = raw as Record<string, unknown>;
+  for (const key of GASING_SOAL_FIELD_KEYS) {
+    const val = obj[key];
+    if (Array.isArray(val) && val.length > 0) return val;
+    if (typeof val === 'string' && val.trim() !== '') return val;
+  }
+  return '';
+}
+
+export function formatGasingSoalForEdit(rawVal: unknown): string {
+  if (typeof rawVal === 'string') return rawVal;
+  if (Array.isArray(rawVal)) {
+    return rawVal
+      .map((item) => {
+        if (typeof item === 'string') return item.trim();
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const text = asStr(
+            obj.soal || obj.pertanyaan || obj.teks || obj.text || obj.question || obj.label || obj.isi,
+            ''
+          ).trim();
+          if (!text) return '';
+          const isStar = obj.tipe === 'tantangan' || Boolean(obj.tantangan);
+          return isStar ? `★ ${text}` : text;
+        }
+        return '';
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  return asStr(rawVal, '');
+}
+
 export function parseGasingQuestions(rawVal: unknown): GasingQuestionItem[] {
   if (Array.isArray(rawVal)) {
-    return rawVal.map((item, i) => {
-      if (typeof item === 'string') {
-        const isStar = item.trim().startsWith('★') || item.toLowerCase().includes('[tantangan]');
-        return {
-          nomor: i + 1,
-          soal: item.replace(/^★\s*/, '').replace(/\[tantangan\]/i, '').trim(),
-          tipe: isStar ? 'tantangan' : 'reguler',
-        };
-      }
-      const obj = item as Record<string, unknown>;
-      return {
-        nomor: asNum(obj.nomor, i + 1),
-        soal: asStr(obj.soal || obj.pertanyaan || obj.teks, ''),
-        tipe: obj.tipe === 'tantangan' || Boolean(obj.tantangan) ? 'tantangan' : 'reguler',
-        petunjuk: asStr(obj.petunjuk, ''),
-      };
-    });
+    return rawVal
+      .map((item, i): GasingQuestionItem | null => {
+        if (typeof item === 'string') {
+          const trimmed = item.trim();
+          if (!trimmed) return null;
+          const isStar =
+            trimmed.startsWith('★') ||
+            trimmed.startsWith('*') ||
+            trimmed.toLowerCase().includes('[tantangan]');
+          const clean = trimmed
+            .replace(/^[★*]+\s*/, '')
+            .replace(/\[tantangan\]/gi, '')
+            .replace(/^\d+[.)]\s*/, '')
+            .trim();
+          if (!clean) return null;
+          return {
+            nomor: i + 1,
+            soal: clean,
+            tipe: isStar ? 'tantangan' : 'reguler',
+          };
+        }
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const text = asStr(
+            obj.soal || obj.pertanyaan || obj.teks || obj.text || obj.question || obj.label || obj.isi,
+            ''
+          ).trim();
+          if (!text) return null;
+          return {
+            nomor: asNum(obj.nomor, i + 1),
+            soal: text,
+            tipe: obj.tipe === 'tantangan' || Boolean(obj.tantangan) ? 'tantangan' : 'reguler',
+            petunjuk: asStr(obj.petunjuk, ''),
+          };
+        }
+        return null;
+      })
+      .filter((q): q is GasingQuestionItem => q !== null)
+      .map((q, idx) => ({ ...q, nomor: idx + 1 }));
   }
 
   const text = asStr(rawVal).trim();
@@ -127,7 +205,7 @@ export function parseGasingQuestions(rawVal: unknown): GasingQuestionItem[] {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((line, i) => {
+    .map((line, i): GasingQuestionItem => {
       const isStar = line.startsWith('★') || line.startsWith('*') || line.toLowerCase().includes('[tantangan]');
       const clean = line
         .replace(/^[★*]+\s*/, '')
@@ -139,19 +217,31 @@ export function parseGasingQuestions(rawVal: unknown): GasingQuestionItem[] {
         soal: clean,
         tipe: isStar ? 'tantangan' : 'reguler',
       };
-    });
+    })
+    .filter((q) => q.soal.length > 0)
+    .map((q, idx) => ({ ...q, nomor: idx + 1 }));
 }
 
 export function normalizeGasingSoal(raw: Record<string, unknown>, idx: number): GasingSoalItem {
+  const resolvedId = asStr(
+    pick(raw, ['ID_Soal', 'id', 'kode', 'ID_Paket', 'Kode_Paket', 'Kode', 'ID'], ''),
+    ''
+  ).trim();
+  const resolvedSoal = extractGasingRawSoal(raw);
   return {
     ...raw,
-    ID_Paket: asStr(pick(raw, ['ID_Paket', 'ID_Soal', 'Kode_Paket', 'id', 'ID'], `GSG-${idx + 1}`)),
+    ID_Paket: resolvedId,
+    ID_Soal: asStr(raw.ID_Soal ?? resolvedId, ''),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Judul: asStr(pick(raw, ['Judul', 'Judul_Latihan', 'Topik', 'Nama_Paket'], `Latihan GASING ${idx + 1}`)),
-    Tahap: asStr(pick(raw, ['Tahap', 'Level', 'Tingkat', 'Materi'], 'Tahap 1')),
+    Judul: asStr(
+      pick(raw, ['Judul', 'Judul_Latihan', 'Topik', 'Nama_Paket', 'judul'], `Latihan GASING ${idx + 1}`)
+    ),
+    Tahap: asStr(pick(raw, ['Tahap', 'Level', 'Tingkat', 'Materi', 'tahap'], 'Tahap 1')),
     Status: asStr(pick(raw, ['Status', 'status'], 'Aktif')),
-    Instruksi: asStr(pick(raw, ['Instruksi', 'Petunjuk', 'Deskripsi'], '')),
-    Daftar_Soal: asStr(pick(raw, ['Daftar_Soal', 'Soal_List', 'Isi_Soal', 'Soal'], '')),
+    Instruksi: asStr(pick(raw, ['Instruksi', 'Petunjuk', 'Deskripsi', 'instruksi'], '')),
+    Daftar_Soal: Array.isArray(resolvedSoal)
+      ? (resolvedSoal as GasingQuestionItem[])
+      : asStr(resolvedSoal, ''),
   };
 }
 
@@ -361,8 +451,9 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     ? (raw.soal as Array<Record<string, unknown>>).map(normalizeSoal)
     : [];
 
-  const gasingSoalArr = Array.isArray(raw.gasingSoal)
-    ? (raw.gasingSoal as Array<Record<string, unknown>>).map(normalizeGasingSoal)
+  const rawGasingSoal = raw.gasingSoal ?? raw.soalGasing ?? raw.Soal_GASING;
+  const gasingSoalArr = Array.isArray(rawGasingSoal)
+    ? (rawGasingSoal as Array<Record<string, unknown>>).map(normalizeGasingSoal)
     : [];
 
   const logEvaluasiArr = Array.isArray(raw.logEvaluasi)
