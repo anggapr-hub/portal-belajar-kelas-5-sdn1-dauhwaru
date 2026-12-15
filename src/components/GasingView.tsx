@@ -6,11 +6,13 @@ import {
   Clock,
   ExternalLink,
   Image as ImageIcon,
+  Info,
   Search,
   Star,
   Upload,
 } from 'lucide-react';
 import {
+  extractGasingInstruksi,
   extractGasingRawSoal,
   fileToBase64,
   formatWaktuIndo,
@@ -63,6 +65,10 @@ export const GasingView: React.FC<GasingViewProps> = ({
   const currentQuestions = useMemo(() => {
     if (!currentPaket) return [];
     return parseGasingQuestions(extractGasingRawSoal(currentPaket));
+  }, [currentPaket]);
+
+  const currentInstruksi = useMemo(() => {
+    return extractGasingInstruksi(currentPaket);
   }, [currentPaket]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -260,10 +266,18 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     {currentPaket.Semester} · {getGasingPackageId(currentPaket) || '-'}
                   </p>
                   <h3 className="text-xl font-bold text-slate-900">{currentPaket.Judul}</h3>
-                  {currentPaket.Instruksi && (
-                    <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
-                      {currentPaket.Instruksi}
-                    </p>
+                  {currentInstruksi && (
+                    <div className="mt-3.5 rounded-xl bg-[#F0FDFA] border border-[#5EEAD4] px-4 py-3 flex items-start gap-2.5 text-left">
+                      <Info className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D9488] mb-0.5">
+                          Petunjuk Latihan
+                        </p>
+                        <p className="text-xs sm:text-sm text-[#0F172A] leading-relaxed whitespace-pre-line">
+                          {currentInstruksi}
+                        </p>
+                      </div>
+                    </div>
                   )}
                 </div>
 

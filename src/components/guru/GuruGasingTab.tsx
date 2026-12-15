@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  extractGasingInstruksi,
   extractGasingRawSoal,
   formatGasingSoalForEdit,
   formatWaktuIndo,
@@ -100,6 +101,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         ID_Soal: idPaket,
         id: idPaket,
         kode: idPaket,
+        Instruksi: soalForm.Instruksi,
+        Instruksi_Soal: soalForm.Instruksi,
         Daftar_Soal: soalForm.Daftar_Soal,
         Daftar_Soal_10_Plus_1: soalForm.Daftar_Soal,
       };
@@ -520,7 +523,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                               Judul: pkg.Judul,
                               Tahap: pkg.Tahap,
                               Status: pkg.Status,
-                              Instruksi: pkg.Instruksi || '',
+                              Instruksi: extractGasingInstruksi(pkg),
                               Daftar_Soal: formatGasingSoalForEdit(rawSoal),
                             })
                           }

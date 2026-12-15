@@ -112,6 +112,15 @@ export function getGasingPackageId(item: Partial<GasingSoalItem> & Record<string
   ).trim();
 }
 
+export function extractGasingInstruksi(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '';
+  const obj = raw as Record<string, unknown>;
+  return asStr(
+    pick(obj, ['Instruksi_Soal', 'instruksi_soal', 'Instruksi', 'instruksi', 'Petunjuk', 'Deskripsi'], ''),
+    ''
+  ).trim();
+}
+
 export function extractGasingRawSoal(raw: unknown): unknown {
   if (!raw || typeof raw !== 'object') return '';
   const obj = raw as Record<string, unknown>;
@@ -238,7 +247,7 @@ export function normalizeGasingSoal(raw: Record<string, unknown>, idx: number): 
     ),
     Tahap: asStr(pick(raw, ['Tahap', 'Level', 'Tingkat', 'Materi', 'tahap'], 'Tahap 1')),
     Status: asStr(pick(raw, ['Status', 'status'], 'Aktif')),
-    Instruksi: asStr(pick(raw, ['Instruksi', 'Petunjuk', 'Deskripsi', 'instruksi'], '')),
+    Instruksi: extractGasingInstruksi(raw),
     Daftar_Soal: Array.isArray(resolvedSoal)
       ? (resolvedSoal as GasingQuestionItem[])
       : asStr(resolvedSoal, ''),
