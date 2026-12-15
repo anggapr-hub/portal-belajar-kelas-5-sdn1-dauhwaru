@@ -1,0 +1,243 @@
+import { useCallback, useState, useEffect } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { EvaluasiView } from './components/EvaluasiView';
+import { GasingView } from './components/GasingView';
+import { HomeView } from './components/HomeView';
+import { RuangBelajarView } from './components/RuangBelajarView';
+import { ToastContainer } from './components/ToastContainer';
+import { TopBar } from './components/TopBar';
+import { GuruArea, PanelGuruView } from './components/guru/PanelGuruView';
+import { DEFAULT_MAPEL_LIST } from './constants';
+import { fetchAllPortalData } from './services/gasApi';
+import { AppView, MateriItem, PortalData, SyncStatus, ToastMessage } from './types';
+
+const INITIAL_DATA: PortalData = {
+  pengaturan: {
+    PIN_GURU: 123456,
+    KKTP: 75,
+    TOKEN_GLOBAL: '',
+    NAMA_KEPSEK: '',
+    NIP_KEPSEK: '',
+    NAMA_GURU: '',
+    NIP_GURU: '',
+    KEAMANAN_KETAT: true,
+  },
+  siswa: [],
+  logEvaluasi: [],
+  hasilGasing: [],
+  administrasi: [],
+  raportSem1: [],
+  raportSem2: [],
+  materi: [],
+  soal: [],
+  gasingSoal: [],
+  daftarMapel: DEFAULT_MAPEL_LIST,
+};
+
+const VIEW_BACKGROUNDS: Record<AppView, string> = {
+  beranda: 'bg-pastel-beranda',
+  belajar: 'bg-pastel-belajar',
+  evaluasi: 'bg-pastel-evaluasi',
+  gasing: 'bg-pastel-gasing',
+  guru: 'bg-pastel-guru',
+};
+
+interface HistoryEntry {
+  view: AppView;
+  guruArea: GuruArea;
+}
+
+export default function App() {
+  const [history, setHistory] = useState<HistoryEntry[]>([{ view: 'beranda', guruArea: 'hub' }]);
+  const currentEntry = history[history.length - 1];
+  const activeView = currentEntry.view;
+  const guruArea = currentEntry.guruArea;
+
+  const [data, setData] = useState<PortalData>(INITIAL_DATA);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
+  const [lastSyncText, setLastSyncText] = useState<string>('');
+  const [guruUnlocked, setGuruUnlocked] = useState(false);
+  const [examLocked, setExamLocked] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const notify = useCallback(
+    (type: ToastMessage['type'], title: string, description?: string) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev, { id, type, title, description }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 5000);
+    },
+    []
+  );
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const refreshData = useCallback(
+    async (silent = true) => {
+      setSyncStatus('syncing');
+      try {
+        const fresh = await fetchAllPortalData();
+        setData(fresh);
+        setSyncStatus('connected');
+        setLastSyncText(
+          new Date().toLocaleTimeString('id-ID', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        );
+        if (!silent) {
+          notify('success', 'Data berhasil disegarkan', 'Seluruh data terbaru telah dimuat.');
+        }
+      } catch (err) {
+        setSyncStatus('error');
+        if (!silent) {
+          notify(
+            'error',
+            'Gagal menyegarkan data',
+            err instanceof Error ? err.message : 'Periksa koneksi ke Google Apps Script.'
+          );
+        }
+      }
+    },
+    [notify]
+  );
+
+  useEffect(() => {
+    refreshData(true);
+  }, [refreshData]);
+
+  // Automatic background sync every 60s when not in active exam
+  useEffect(() => {
+    if (examLocked) return;
+    const timer = window.setInterval(() => {
+      refreshData(true);
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [examLocked, refreshData]);
+
+  const handleMateriDirectRefresh = useCallback((freshList: MateriItem[]) => {
+    setData((prev) => ({
+      ...prev,
+      materi: freshList,
+    }));
+  }, []);
+
+  const handleNavigate = (view: AppView) => {
+    if (examLocked) return;
+    if (view === 'beranda') {
+      setHistory([{ view: 'beranda', guruArea: 'hub' }]);
+    } else {
+      setHistory((prev) => {
+        const last = prev[prev.length - 1];
+        if (last.view === view && last.guruArea === 'hub') return prev;
+        return [...prev, { view, guruArea: 'hub' }];
+      });
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleGuruAreaChange = (nextArea: GuruArea) => {
+    setHistory((prev) => {
+      const last = prev[prev.length - 1];
+      if (last.view === 'guru' && last.guruArea === nextArea) return prev;
+      if (nextArea === 'hub' && last.view === 'guru' && last.guruArea !== 'hub') {
+        return [...prev, { view: 'guru', guruArea: 'hub' }];
+      }
+      return [...prev, { view: 'guru', guruArea: nextArea }];
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const canGoBack = activeView !== 'beranda' && history.length > 1 && !examLocked;
+
+  const handleGoBack = () => {
+    if (!canGoBack) return;
+    setHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  return (
+    <div
+      className={`min-h-screen flex flex-col bg-pastel-canvas ${VIEW_BACKGROUNDS[activeView]}`}
+    >
+      <TopBar
+        activeView={activeView}
+        onNavigate={handleNavigate}
+        onRefresh={() => refreshData(false)}
+        syncStatus={syncStatus}
+        lastSyncText={lastSyncText}
+        examLocked={examLocked}
+      />
+
+      <main className="flex-1">
+        <div key={activeView} className="animate-view-enter">
+          {activeView === 'beranda' && <HomeView onNavigate={handleNavigate} />}
+
+          {activeView === 'belajar' && (
+            <RuangBelajarView
+              materi={data.materi}
+              daftarMapel={data.daftarMapel}
+              onRefreshMateri={handleMateriDirectRefresh}
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'evaluasi' && (
+            <EvaluasiView
+              soal={data.soal}
+              logEvaluasi={data.logEvaluasi}
+              pengaturan={data.pengaturan}
+              daftarMapel={data.daftarMapel}
+              onExamLockChange={setExamLocked}
+              onRefreshData={() => refreshData(true)}
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'gasing' && (
+            <GasingView
+              gasingSoal={data.gasingSoal}
+              hasilGasing={data.hasilGasing}
+              onRefreshData={() => refreshData(true)}
+              onNotify={notify}
+            />
+          )}
+
+          {activeView === 'guru' && (
+            <PanelGuruView
+              data={data}
+              isUnlocked={guruUnlocked}
+              guruArea={guruArea}
+              onGuruAreaChange={handleGuruAreaChange}
+              onUnlockChange={setGuruUnlocked}
+              onRefreshData={() => refreshData(true)}
+              onNotify={notify}
+            />
+          )}
+        </div>
+      </main>
+
+      {canGoBack && (
+        <button
+          type="button"
+          onClick={handleGoBack}
+          className="no-print fixed bottom-5 left-5 z-40 inline-flex items-center gap-2.5 px-5 py-3 text-xs sm:text-sm font-bold text-[#0F172A] bg-white/95 backdrop-blur-md border border-[#CBD5E1] shadow-[0_12px_28px_-6px_rgba(15,23,42,0.24),0_4px_10px_-2px_rgba(15,23,42,0.1)] rounded-full hover:bg-[#0F172A] hover:text-white hover:border-transparent hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-6px_rgba(15,23,42,0.34)] active:scale-[0.98] ui-smooth"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Kembali ke Halaman Sebelumnya</span>
+        </button>
+      )}
+
+      <footer className="no-print border-t border-slate-200/60 bg-white/50 backdrop-blur-xs mt-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-xs text-slate-600">
+          © I G N Pt. Angga Pr.
+        </div>
+      </footer>
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+}

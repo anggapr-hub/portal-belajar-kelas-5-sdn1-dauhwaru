@@ -1,0 +1,1293 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Award,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Eye,
+  KeyRound,
+  Lock,
+  Maximize2,
+  Search,
+  Send,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
+import { BULAN_INDO, DEFAULT_MAPEL_LIST, JENIS_TES_OPTIONS, getMapelLabel } from '../constants';
+import { formatWaktuIndo, gasPost, parseDetailJawaban, resolveActiveToken } from '../services/gasApi';
+import {
+  DetailJawabanItem,
+  JenisTes,
+  LogEvaluasiItem,
+  PengaturanData,
+  SoalItem,
+} from '../types';
+
+interface EvaluasiViewProps {
+  soal: SoalItem[];
+  logEvaluasi: LogEvaluasiItem[];
+  pengaturan: PengaturanData;
+  daftarMapel: string[];
+  onExamLockChange: (locked: boolean) => void;
+  onRefreshData: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
+}
+
+interface ShuffledOption {
+  originalKey: 'A' | 'B' | 'C' | 'D';
+  displayLabel: string;
+  text: string;
+}
+
+interface PreparedSoal {
+  soal: SoalItem;
+  options: ShuffledOption[];
+}
+
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
+  soal,
+  logEvaluasi,
+  pengaturan,
+  daftarMapel,
+  onExamLockChange,
+  onRefreshData,
+  onNotify,
+}) => {
+  const [activeTab, setActiveTab] = useState<'kerjakan' | 'hasil'>('kerjakan');
+
+  // Setup state
+  const [jenisTes, setJenisTes] = useState<JenisTes>('UH');
+  const [semester, setSemester] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
+  const [selectedMapel, setSelectedMapel] = useState<string>(daftarMapel[0] || DEFAULT_MAPEL_LIST[0]);
+  const [selectedPaket, setSelectedPaket] = useState<string>('');
+
+  // Student identity
+  const [namaSiswa, setNamaSiswa] = useState('');
+  const [noAbsen, setNoAbsen] = useState('');
+  const [nisn, setNisn] = useState('');
+  const [tglLahir, setTglLahir] = useState('');
+  const [blnLahir, setBlnLahir] = useState('');
+  const [thnLahir, setThnLahir] = useState('');
+  const [tokenInput, setTokenInput] = useState('');
+
+  // Active exam state
+  const [examStarted, setExamStarted] = useState(false);
+  const [preparedQuestions, setPreparedQuestions] = useState<PreparedSoal[]>([]);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [violations, setViolations] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [lastResult, setLastResult] = useState<{
+    idHasil: string;
+    skor: number;
+    hasUraian: boolean;
+    pelanggaran: number;
+    benarPG: number;
+    totalPG: number;
+    detailJawaban: DetailJawabanItem[];
+  } | null>(null);
+
+  // Results lookup tab state
+  const [searchResultQuery, setSearchResultQuery] = useState('');
+  const [filterResultJenis, setFilterResultJenis] = useState<string>('Semua');
+  const [filterResultMapel, setFilterResultMapel] = useState<string>('Semua');
+  const [reviewRow, setReviewRow] = useState<LogEvaluasiItem | null>(null);
+
+  const strictMode = Boolean(pengaturan.KEAMANAN_KETAT ?? true);
+  const showAnswerKey = Boolean(pengaturan.TAMPILKAN_KUNCI ?? false);
+  const activeTokenForTes = resolveActiveToken(pengaturan, jenisTes);
+  const tokenRequired = activeTokenForTes !== '';
+  const kktp = Number(pengaturan.KKTP || 75);
+
+  const getOptionText = useCallback(
+    (idSoal: string, key?: string): string => {
+      if (!key) return '';
+      const found = soal.find((s) => s.ID_Soal === idSoal);
+      if (!found) return '';
+      const k = key.trim().toUpperCase();
+      if (k === 'A') return found.Opsi_A || '';
+      if (k === 'B') return found.Opsi_B || '';
+      if (k === 'C') return found.Opsi_C || '';
+      if (k === 'D') return found.Opsi_D || '';
+      return '';
+    },
+    [soal]
+  );
+
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const violationsRef = useRef(violations);
+  violationsRef.current = violations;
+  const submittingRef = useRef(submitting);
+  submittingRef.current = submitting;
+
+  const activeSoalList = useMemo(() => {
+    return soal.filter((item) => {
+      if (String(item.Status || 'Aktif').toLowerCase() !== 'aktif') return false;
+      if (item.Semester && item.Semester !== semester) return false;
+      const itemJenis = String(item.Jenis_Tes || '').toUpperCase();
+      if (itemJenis && itemJenis !== 'SEMUA' && !itemJenis.includes(jenisTes)) return false;
+      if (item.Mapel !== selectedMapel) return false;
+      return true;
+    });
+  }, [soal, semester, jenisTes, selectedMapel]);
+
+  const availablePakets = useMemo(() => {
+    const set = new Set<string>();
+    activeSoalList.forEach((s) => {
+      if (s.Paket_Soal) set.add(s.Paket_Soal);
+    });
+    return Array.from(set);
+  }, [activeSoalList]);
+
+  useEffect(() => {
+    if (availablePakets.length > 0 && !availablePakets.includes(selectedPaket)) {
+      setSelectedPaket(availablePakets[0]);
+    } else if (availablePakets.length === 0) {
+      setSelectedPaket('');
+    }
+  }, [availablePakets, selectedPaket]);
+
+  const paketQuestions = useMemo(() => {
+    if (!selectedPaket) return activeSoalList;
+    return activeSoalList.filter((s) => s.Paket_Soal === selectedPaket);
+  }, [activeSoalList, selectedPaket]);
+
+  const finishAndSubmitExam = useCallback(
+    async (autoReason?: string) => {
+      if (submittingRef.current) return;
+      submittingRef.current = true;
+      setSubmitting(true);
+
+      try {
+        const currentAnswers = answersRef.current;
+        const currentViolations = violationsRef.current;
+
+        let totalBobotPG = 0;
+        let earnedBobotPG = 0;
+        let benarPG = 0;
+        let totalPG = 0;
+        let hasUraian = false;
+
+        const detailJawaban: DetailJawabanItem[] = preparedQuestions.map(({ soal: q }) => {
+          const ans = (currentAnswers[q.ID_Soal] || '').trim();
+          const bobot = Number(q.Bobot || 1);
+
+          if (q.Tipe_Soal === 'Uraian') {
+            hasUraian = true;
+            return {
+              idSoal: q.ID_Soal,
+              pertanyaan: q.Pertanyaan,
+              tipe: 'Uraian',
+              jawabanSiswa: ans,
+              kunciJawaban: q.Kunci_Jawaban || '',
+              benar: null,
+              bobot,
+              skorItem: 0,
+            };
+          }
+
+          totalPG += 1;
+          totalBobotPG += bobot;
+          const kunci = String(q.Kunci_Jawaban || '').trim().toUpperCase();
+          const isCorrect = ans.toUpperCase() === kunci && kunci !== '';
+          if (isCorrect) {
+            benarPG += 1;
+            earnedBobotPG += bobot;
+          }
+
+          return {
+            idSoal: q.ID_Soal,
+            pertanyaan: q.Pertanyaan,
+            tipe: 'PG',
+            jawabanSiswa: ans,
+            kunciJawaban: kunci,
+            benar: isCorrect,
+            bobot,
+            skorItem: isCorrect ? bobot : 0,
+          };
+        });
+
+        const skorAkhir =
+          totalBobotPG > 0 ? Math.round((earnedBobotPG / totalBobotPG) * 100) : 0;
+
+        const idHasil = `EV-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const tglLahirStr =
+          tglLahir && blnLahir && thnLahir ? `${tglLahir} ${blnLahir} ${thnLahir}` : '';
+
+        await gasPost('submitEvaluasi', {
+          ID_Hasil: idHasil,
+          Waktu: new Date().toISOString(),
+          Semester: semester,
+          Jenis_Tes: jenisTes,
+          Mapel: selectedMapel,
+          Paket_Soal: selectedPaket || 'Paket Utama',
+          Nama_Siswa: namaSiswa.trim(),
+          No_Absen: noAbsen.trim(),
+          NISN: nisn.trim(),
+          Tanggal_Lahir: tglLahirStr,
+          Skor: skorAkhir,
+          Pelanggaran_Tab: currentViolations,
+          Detail_Jawaban: JSON.stringify(detailJawaban),
+        });
+
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+
+        setExamStarted(false);
+        onExamLockChange(false);
+        setLastResult({
+          idHasil,
+          skor: skorAkhir,
+          hasUraian,
+          pelanggaran: currentViolations,
+          benarPG,
+          totalPG,
+          detailJawaban,
+        });
+
+        onNotify(
+          autoReason ? 'warning' : 'success',
+          autoReason ? 'Evaluasi Terkirim Otomatis' : 'Evaluasi Berhasil Dikirim',
+          autoReason
+            ? `${autoReason} Jawaban Anda telah disimpan ke server.`
+            : `Skor Pilihan Ganda Anda: ${skorAkhir}. Data berhasil dicatat.`
+        );
+
+        await onRefreshData();
+      } catch (err) {
+        onNotify(
+          'error',
+          'Gagal mengirim evaluasi',
+          err instanceof Error ? err.message : 'Periksa koneksi internet dan coba kirim kembali.'
+        );
+      } finally {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
+    },
+    [
+      preparedQuestions,
+      semester,
+      jenisTes,
+      selectedMapel,
+      selectedPaket,
+      namaSiswa,
+      noAbsen,
+      nisn,
+      tglLahir,
+      blnLahir,
+      thnLahir,
+      onExamLockChange,
+      onNotify,
+      onRefreshData,
+    ]
+  );
+
+  // Strict security mode listeners during active exam
+  useEffect(() => {
+    if (!examStarted || !strictMode) return;
+
+    let lastViolationTs = 0;
+
+    const recordViolation = () => {
+      const now = Date.now();
+      if (now - lastViolationTs < 1200) return;
+      lastViolationTs = now;
+
+      setViolations((prev) => {
+        const next = prev + 1;
+        violationsRef.current = next;
+        if (next >= 3) {
+          finishAndSubmitExam('Batas 3 kali pelanggaran pindah tab/aplikasi tercapai.');
+        } else {
+          onNotify(
+            'warning',
+            `Peringatan Keamanan (${next}/3)`,
+            `Terdeteksi berpindah tab atau keluar jendela ujian. Pada pelanggaran ke-3, evaluasi terkirim otomatis.`
+          );
+        }
+        return next;
+      });
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        recordViolation();
+      }
+    };
+
+    const handleBlur = () => {
+      recordViolation();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('blur', handleBlur);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, [examStarted, strictMode, finishAndSubmitExam, onNotify]);
+
+  const handleStartExam = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!namaSiswa.trim() || !noAbsen.trim()) {
+      onNotify('warning', 'Identitas belum lengkap', 'Nama Lengkap Siswa dan No. Absen wajib diisi.');
+      return;
+    }
+
+    if (tokenRequired) {
+      const expected = activeTokenForTes.trim().toUpperCase();
+      if (tokenInput.trim().toUpperCase() !== expected) {
+        onNotify('error', 'Token Evaluasi tidak sesuai', `Periksa kembali token ${jenisTes} dari guru sebelum memulai.`);
+        return;
+      }
+    }
+
+    if (paketQuestions.length === 0) {
+      onNotify(
+        'warning',
+        'Soal belum tersedia',
+        'Belum ada soal berstatus Aktif untuk kombinasi jenis tes, mapel, dan paket yang dipilih.'
+      );
+      return;
+    }
+
+    const questionsToUse = strictMode ? shuffleArray(paketQuestions) : [...paketQuestions];
+    const prepared: PreparedSoal[] = questionsToUse.map((q) => {
+      if (q.Tipe_Soal === 'Uraian') {
+        return { soal: q, options: [] };
+      }
+      const rawOpts: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> = [
+        { key: 'A' as const, text: q.Opsi_A || '' },
+        { key: 'B' as const, text: q.Opsi_B || '' },
+        { key: 'C' as const, text: q.Opsi_C || '' },
+        { key: 'D' as const, text: q.Opsi_D || '' },
+      ].filter((o) => o.text.trim() !== '');
+
+      const ordered = strictMode ? shuffleArray(rawOpts) : rawOpts;
+      const letters = ['A', 'B', 'C', 'D'];
+      return {
+        soal: q,
+        options: ordered.map((o, idx) => ({
+          originalKey: o.key,
+          displayLabel: letters[idx] || o.key,
+          text: o.text,
+        })),
+      };
+    });
+
+    if (strictMode && document.documentElement.requestFullscreen) {
+      try {
+        await document.documentElement.requestFullscreen();
+      } catch {
+        // Ignore fullscreen rejection inside sandboxed iframes
+      }
+    }
+
+    setPreparedQuestions(prepared);
+    setAnswers({});
+    setCurrentIdx(0);
+    setViolations(0);
+    violationsRef.current = 0;
+    setLastResult(null);
+    setExamStarted(true);
+    onExamLockChange(true);
+  };
+
+  const filteredHasil = useMemo(() => {
+    const q = searchResultQuery.trim().toLowerCase();
+    return [...logEvaluasi]
+      .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
+      .filter((row) => {
+        if (filterResultJenis !== 'Semua' && !String(row.Jenis_Tes).toUpperCase().includes(filterResultJenis)) {
+          return false;
+        }
+        if (filterResultMapel !== 'Semua' && row.Mapel !== filterResultMapel) {
+          return false;
+        }
+        if (q) {
+          const hay = `${row.Nama_Siswa} ${row.No_Absen} ${row.NISN || ''} ${row.Paket_Soal}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+  }, [logEvaluasi, searchResultQuery, filterResultJenis, filterResultMapel]);
+
+  // Active exam runner view
+  if (examStarted && preparedQuestions.length > 0) {
+    const currentItem = preparedQuestions[currentIdx];
+    const currentQ = currentItem.soal;
+    const answeredCount = preparedQuestions.filter(
+      (p) => (answers[p.soal.ID_Soal] || '').trim() !== ''
+    ).length;
+
+    return (
+      <div
+        onCopy={(e) => strictMode && e.preventDefault()}
+        onPaste={(e) => strictMode && e.preventDefault()}
+        onCut={(e) => strictMode && e.preventDefault()}
+        onContextMenu={(e) => strictMode && e.preventDefault()}
+        className={`max-w-4xl mx-auto px-4 sm:px-6 py-8 ${strictMode ? 'select-none' : ''}`}
+      >
+        {/* Exam Top Status Bar */}
+        <div className="surface-card rounded-2xl p-4 sm:p-5 mb-6 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-bold text-blue-700">
+              {jenisTes} · {getMapelLabel(selectedMapel)} · {selectedPaket}
+            </p>
+            <h1 className="text-lg font-bold text-slate-900">
+              {namaSiswa} (Absen {noAbsen})
+            </h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
+            <span className="px-3 py-1 rounded-full bg-blue-50 border border-blue-200 font-mono font-bold tabular-nums text-blue-800">
+              {answeredCount}/{preparedQuestions.length} Terjawab
+            </span>
+            {strictMode && (
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-bold tabular-nums ${
+                  violations > 0
+                    ? 'bg-rose-50 border-rose-200 text-rose-700'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                }`}
+              >
+                <ShieldAlert className="w-4 h-4" />
+                Pelanggaran Tab: {violations}/3
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Question Card */}
+        <div className="surface-card rounded-2xl p-6 sm:p-8 mb-6">
+          <div className="flex items-center justify-between gap-3 mb-4 pb-4 border-b border-slate-100">
+            <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-800 tabular-nums">
+              Soal {currentIdx + 1}/{preparedQuestions.length} ·{' '}
+              {currentQ.Tipe_Soal === 'Uraian' ? 'Uraian / Isian' : 'Pilihan Ganda'}
+            </span>
+            {currentQ.Kisi_Kisi && (
+              <span className="text-xs text-slate-500 truncate max-w-xs" title={currentQ.Kisi_Kisi}>
+                Indikator: {currentQ.Kisi_Kisi}
+              </span>
+            )}
+          </div>
+
+          <p className="text-base sm:text-lg font-medium text-slate-900 leading-relaxed whitespace-pre-line mb-6">
+            {currentQ.Pertanyaan}
+          </p>
+
+          {currentQ.Gambar_URL && (
+            <div className="mb-6">
+              <img
+                src={currentQ.Gambar_URL}
+                alt={`Ilustrasi soal ${currentIdx + 1}`}
+                referrerPolicy="no-referrer"
+                className="max-h-72 rounded-xl border border-slate-200 object-contain"
+              />
+            </div>
+          )}
+
+          {currentQ.Tipe_Soal === 'Uraian' ? (
+            <div>
+              <label
+                htmlFor="uraian-answer"
+                className="block text-xs font-semibold text-slate-700 mb-2"
+              >
+                Jawaban Uraian:
+              </label>
+              <textarea
+                id="uraian-answer"
+                rows={5}
+                value={answers[currentQ.ID_Soal] || ''}
+                onChange={(e) =>
+                  setAnswers((prev) => ({ ...prev, [currentQ.ID_Soal]: e.target.value }))
+                }
+                placeholder="Ketik jawaban uraian..."
+                className="w-full p-3.5 text-sm sm:text-base border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 bg-slate-50 focus:bg-white ui-smooth"
+              />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {currentItem.options.map((opt) => {
+                const selected = answers[currentQ.ID_Soal] === opt.originalKey;
+                return (
+                  <button
+                    key={opt.originalKey}
+                    type="button"
+                    onClick={() =>
+                      setAnswers((prev) => ({ ...prev, [currentQ.ID_Soal]: opt.originalKey }))
+                    }
+                    className={`w-full text-left p-4 rounded-xl border ui-smooth flex items-start gap-3.5 ${
+                      selected
+                        ? 'border-blue-600 bg-blue-50/90 text-slate-900 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
+                        : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50 text-slate-800 shadow-xs'
+                    }`}
+                  >
+                    <span
+                      className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ui-smooth ${
+                        selected
+                          ? 'bg-blue-700 text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {opt.displayLabel}
+                    </span>
+                    <span className="text-sm sm:text-base leading-relaxed">{opt.text}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Question Navigator & Submit */}
+        <div className="surface-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex flex-wrap gap-1.5">
+            {preparedQuestions.map((p, idx) => {
+              const isAnswered = (answers[p.soal.ID_Soal] || '').trim() !== '';
+              const isCurrent = idx === currentIdx;
+              return (
+                <button
+                  key={p.soal.ID_Soal}
+                  type="button"
+                  onClick={() => setCurrentIdx(idx)}
+                  className={`w-9 h-9 rounded-xl text-xs font-bold tabular-nums border ui-smooth ${
+                    isCurrent
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-md'
+                      : isAnswered
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 shadow-xs'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {idx + 1}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={currentIdx === 0}
+              onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
+              className="btn-depth px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-40"
+            >
+              Sebelumnya
+            </button>
+
+            {currentIdx < preparedQuestions.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => setCurrentIdx((i) => Math.min(preparedQuestions.length - 1, i + 1))}
+                className="btn-depth px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 border border-blue-600 rounded-xl"
+              >
+                Berikutnya
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => finishAndSubmitExam()}
+                className="btn-depth inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl disabled:opacity-60"
+              >
+                <Send className="w-4 h-4" />
+                <span>{submitting ? 'Mengirim...' : 'Selesai & Kirim'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Compact Header & Distinct Capsule Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+        <div>
+          <p className="text-xs font-bold tracking-wider uppercase text-[#2563EB] mb-1">
+            Evaluasi Pembelajaran Digital
+          </p>
+          <h1 className="font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] text-[#0F172A] leading-tight">
+            Evaluasi UH, STS, SAS &amp; SAT
+          </h1>
+          <p className="text-xs sm:text-sm text-[#475569] mt-1.5">
+            Pilih tes, isi identitas, lalu mulai ujian.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'kerjakan'}
+            onClick={() => setActiveTab('kerjakan')}
+            className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
+              activeTab === 'kerjakan'
+                ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#2563EB]/50 hover:text-[#0F172A]'
+            }`}
+          >
+            Kerjakan Evaluasi
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'hasil'}
+            onClick={() => setActiveTab('hasil')}
+            className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
+              activeTab === 'hasil'
+                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#059669]/50 hover:text-[#0F172A]'
+            }`}
+          >
+            Cek Hasil &amp; Nilai Saya
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'kerjakan' ? (
+        <div className="space-y-6 animate-view-enter">
+          {/* Result Summary Banner after completion */}
+          {lastResult && (
+            <div className="space-y-4">
+              <div className="surface-card rounded-2xl border-emerald-300 bg-emerald-50/90 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_12px_28px_-8px_rgba(5,150,105,0.28)]">
+                <div className="flex items-center gap-4">
+                  <div className="p-3 rounded-xl bg-emerald-600 text-white shadow-sm shrink-0">
+                    <Award className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-emerald-800">
+                      Evaluasi Selesai · {lastResult.idHasil}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3 mt-1">
+                      <h2 className="text-xl font-bold text-slate-900">
+                        Skor PG:{' '}
+                        <span className="font-mono tabular-nums text-emerald-800">
+                          {lastResult.skor}
+                        </span>
+                      </h2>
+                      <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                        Benar {lastResult.benarPG}/{lastResult.totalPG} · Tab{' '}
+                        {lastResult.pelanggaran}/3
+                      </span>
+                      {lastResult.hasUraian && (
+                        <span className="text-xs font-semibold text-amber-800">
+                          · Menunggu koreksi uraian
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('hasil')}
+                  className="btn-depth px-4 py-2 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap shrink-0"
+                >
+                  Lihat di Daftar Nilai
+                </button>
+              </div>
+
+              {showAnswerKey && lastResult.detailJawaban.length > 0 && (
+                <div className="surface-card rounded-2xl p-5 sm:p-6 border-indigo-200/90 shadow-[0_12px_28px_-8px_rgba(67,56,202,0.16)] space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900">
+                          Kunci Jawaban Evaluasi
+                        </h3>
+                        <p className="text-xs text-slate-600">
+                          Bandingkan jawaban Anda dengan kunci jawaban guru.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {lastResult.detailJawaban.map((item, idx) => {
+                      const ansOptText =
+                        item.tipe === 'PG' ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
+                      const keyOptText =
+                        item.tipe === 'PG' ? getOptionText(item.idSoal, item.kunciJawaban) : '';
+                      return (
+                        <div
+                          key={`${item.idSoal}-${idx}`}
+                          className={`rounded-xl border p-4 space-y-2 ${
+                            item.tipe === 'Uraian'
+                              ? 'bg-amber-50/50 border-amber-200'
+                              : item.benar
+                              ? 'bg-emerald-50/60 border-emerald-200'
+                              : 'bg-rose-50/50 border-rose-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-700 tabular-nums">
+                              Soal {idx + 1} · {item.tipe}
+                            </span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                item.tipe === 'Uraian'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : item.benar
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {item.tipe === 'Uraian'
+                                ? 'Dinilai Guru'
+                                : item.benar
+                                ? 'Benar'
+                                : 'Kurang Tepat'}
+                            </span>
+                          </div>
+                          <p className="text-xs sm:text-sm font-medium text-slate-900 line-clamp-3">
+                            {item.pertanyaan}
+                          </p>
+                          <div className="pt-1.5 border-t border-slate-200/70 space-y-1 text-xs">
+                            <p className="text-slate-700">
+                              <span className="font-semibold">Jawaban Anda:</span>{' '}
+                              <span className="font-mono font-bold">
+                                {item.jawabanSiswa || '-'}
+                              </span>
+                              {ansOptText ? ` (${ansOptText})` : ''}
+                            </p>
+                            <p className="text-indigo-900">
+                              <span className="font-semibold">Kunci Jawaban:</span>{' '}
+                              <span className="font-mono font-bold">
+                                {item.kunciJawaban || 'Belum dicantumkan'}
+                              </span>
+                              {keyOptText ? ` (${keyOptText})` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleStartExam}
+            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+          >
+            {/* Left column: Test & Mapel Setup */}
+            <div className="lg:col-span-7 surface-card rounded-2xl p-6 space-y-6 border-[#BFDBFE] shadow-[0_10px_24px_-6px_rgba(37,99,235,0.18)]">
+              <div>
+                <h2 className="text-base font-bold text-[#0F172A] mb-3">
+                  1. Pilih Jenis Evaluasi &amp; Semester
+                </h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mb-4">
+                  {JENIS_TES_OPTIONS.map((opt) => {
+                    const selected = jenisTes === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setJenisTes(opt.value)}
+                        className={`ui-smooth text-left px-4 py-3 rounded-xl border text-sm font-bold ${
+                          selected
+                            ? 'border-transparent bg-[#2563EB] text-white shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                            : 'border-[#CBD5E1] bg-white text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#2563EB]/50 hover:text-[#0F172A]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['Semester 1', 'Semester 2'] as const).map((sem) => {
+                    const active = semester === sem;
+                    return (
+                      <button
+                        key={sem}
+                        type="button"
+                        onClick={() => setSemester(sem)}
+                        className={`tab-capsule px-4 py-1.5 text-xs font-bold ${
+                          active
+                            ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                            : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#2563EB]/50'
+                        }`}
+                      >
+                        {sem}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-5 border-t border-slate-100">
+                <h2 className="text-base font-bold text-slate-900 mb-3">
+                  2. Pilih Mata Pelajaran &amp; Paket Soal
+                </h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label
+                      htmlFor="eval-mapel"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Mata Pelajaran
+                    </label>
+                    <select
+                      id="eval-mapel"
+                      value={selectedMapel}
+                      onChange={(e) => setSelectedMapel(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white"
+                    >
+                      {(daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST).map((m) => (
+                        <option key={m} value={m}>
+                          {getMapelLabel(m)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="eval-paket"
+                      className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    >
+                      Paket Soal Aktif
+                    </label>
+                    <select
+                      id="eval-paket"
+                      value={selectedPaket}
+                      onChange={(e) => setSelectedPaket(e.target.value)}
+                      disabled={availablePakets.length === 0}
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white disabled:opacity-60"
+                    >
+                      {availablePakets.length === 0 ? (
+                        <option value="">Belum ada paket soal aktif</option>
+                      ) : (
+                        availablePakets.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="mt-4 p-3.5 rounded-xl bg-blue-50/70 border border-blue-200/80 flex items-center justify-between gap-3 text-xs font-semibold text-blue-900">
+                  <span className="tabular-nums">Soal Aktif: {paketQuestions.length} butir</span>
+                  <span className="tabular-nums">KKTP: {kktp}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right column: Identity, Token & Security */}
+            <div className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-5 border-indigo-200/80 shadow-[0_12px_30px_-10px_rgba(67,56,202,0.16)]">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 mb-3">
+                  3. Identitas Siswa
+                </h2>
+
+                <div className="space-y-3.5">
+                  <div>
+                    <label
+                      htmlFor="eval-nama"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      Nama Lengkap Siswa <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      id="eval-nama"
+                      type="text"
+                      required
+                      value={namaSiswa}
+                      onChange={(e) => setNamaSiswa(e.target.value)}
+                      placeholder="Contoh: Ni Putu Ayu Lestari"
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="eval-absen"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        No. Absen <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        id="eval-absen"
+                        type="number"
+                        min={1}
+                        required
+                        value={noAbsen}
+                        onChange={(e) => setNoAbsen(e.target.value)}
+                        placeholder="Contoh: 12"
+                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 tabular-nums focus:outline-none focus:border-indigo-500 focus:bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="eval-nisn"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        NISN (Opsional)
+                      </label>
+                      <input
+                        id="eval-nisn"
+                        type="text"
+                        value={nisn}
+                        onChange={(e) => setNisn(e.target.value)}
+                        placeholder="10 digit NISN"
+                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-mono tabular-nums focus:outline-none focus:border-indigo-500 focus:bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tanggal Lahir
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      <select
+                        aria-label="Tanggal lahir"
+                        value={tglLahir}
+                        onChange={(e) => setTglLahir(e.target.value)}
+                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500"
+                      >
+                        <option value="">Tgl</option>
+                        {Array.from({ length: 31 }, (_, i) => String(i + 1)).map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Bulan lahir"
+                        value={blnLahir}
+                        onChange={(e) => setBlnLahir(e.target.value)}
+                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500"
+                      >
+                        <option value="">Bulan</option>
+                        {BULAN_INDO.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Tahun lahir"
+                        value={thnLahir}
+                        onChange={(e) => setThnLahir(e.target.value)}
+                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500"
+                      >
+                        <option value="">Tahun</option>
+                        {Array.from({ length: 12 }, (_, i) => String(2019 - i)).map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100">
+                <label
+                  htmlFor="eval-token"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5 text-amber-600" />
+                  <span>
+                    4. Token Evaluasi{' '}
+                    {tokenRequired ? (
+                      <span className="text-rose-600">* (Wajib dari Guru)</span>
+                    ) : (
+                      <span className="text-slate-500">(Opsional / Belum Diatur Guru)</span>
+                    )}
+                  </span>
+                </label>
+                <input
+                  id="eval-token"
+                  type="text"
+                  required={tokenRequired}
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder={
+                    tokenRequired
+                      ? 'Masukkan token evaluasi dari guru'
+                      : 'Masukkan token jika diberikan guru'
+                  }
+                  className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white"
+                />
+              </div>
+
+              {/* Concise Security Indicator */}
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                  <Maximize2 className="w-3.5 h-3.5 text-indigo-700" />
+                  Mode Keamanan Ketat
+                </span>
+                <span
+                  className={`font-bold ${
+                    strictMode ? 'text-indigo-700' : 'text-slate-500'
+                  }`}
+                >
+                  {strictMode ? 'Aktif · Fullscreen & Acak' : 'Nonaktif'}
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                disabled={paketQuestions.length === 0}
+                className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-transparent rounded-xl disabled:opacity-50"
+              >
+                <ClipboardCheck className="w-4 h-4" />
+                <span>Mulai Kerjakan Evaluasi</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : (
+        /* Cek Hasil & Nilai Saya */
+        <div className="space-y-5 animate-view-enter">
+          <div className="surface-card rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchResultQuery}
+                onChange={(e) => setSearchResultQuery(e.target.value)}
+                placeholder="Cari nama siswa, no. absen, atau NISN..."
+                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                aria-label="Filter jenis tes"
+                value={filterResultJenis}
+                onChange={(e) => setFilterResultJenis(e.target.value)}
+                className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl text-slate-700 shadow-xs"
+              >
+                <option value="Semua">Semua Jenis Tes</option>
+                {JENIS_TES_OPTIONS.map((j) => (
+                  <option key={j.value} value={j.value}>
+                    {j.short}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter mata pelajaran"
+                value={filterResultMapel}
+                onChange={(e) => setFilterResultMapel(e.target.value)}
+                className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl text-slate-700 shadow-xs"
+              >
+                <option value="Semua">Semua Mapel</option>
+                {(daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST).map((m) => (
+                  <option key={m} value={m}>
+                    {getMapelLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {filteredHasil.length === 0 ? (
+            <div className="surface-card rounded-2xl p-10 text-center">
+              <Clock className="w-10 h-10 text-blue-300 mx-auto mb-3" />
+              <h2 className="text-lg font-bold text-slate-900 mb-1">Belum ada hasil evaluasi</h2>
+              <p className="text-sm text-slate-600">
+                Nilai ulangan siswa akan tampil otomatis di sini.
+              </p>
+            </div>
+          ) : (
+            <div className="surface-card rounded-2xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-bold text-slate-600">
+                      <th className="py-3.5 px-4">Waktu</th>
+                      <th className="py-3.5 px-4">Absen</th>
+                      <th className="py-3.5 px-4">Nama Siswa</th>
+                      <th className="py-3.5 px-4">Jenis · Mapel</th>
+                      <th className="py-3.5 px-4">Paket</th>
+                      <th className="py-3.5 px-4 text-right">Skor</th>
+                      <th className="py-3.5 px-4">Keterangan (KKTP {kktp})</th>
+                      {showAnswerKey && <th className="py-3.5 px-4 text-right">Kunci Jawaban</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {filteredHasil.map((row) => {
+                      const tuntas = Number(row.Skor) >= kktp;
+                      const detail = parseDetailJawaban(row.Detail_Jawaban);
+                      const hasPendingEssay = detail.some((d) => d.tipe === 'Uraian' && d.benar === null);
+                      return (
+                        <tr key={row.ID_Hasil} className="hover:bg-blue-50/40 ui-smooth">
+                          <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                            {formatWaktuIndo(row.Waktu)}
+                          </td>
+                          <td className="py-3 px-4 font-mono tabular-nums text-slate-700">
+                            {row.No_Absen}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-900">{row.Nama_Siswa}</td>
+                          <td className="py-3 px-4 text-slate-700">
+                            {row.Jenis_Tes} · {getMapelLabel(row.Mapel)}
+                          </td>
+                          <td className="py-3 px-4 text-slate-600">{row.Paket_Soal}</td>
+                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-slate-900">
+                            {row.Skor}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`inline-flex items-center gap-1.5 text-xs font-bold ${
+                                tuntas ? 'text-emerald-700' : 'text-amber-700'
+                              }`}
+                            >
+                              {tuntas ? (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              ) : (
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {tuntas ? 'Tuntas' : 'Perlu Bimbingan'}
+                                {hasPendingEssay ? ' (Ada Uraian)' : ''}
+                              </span>
+                            </span>
+                          </td>
+                          {showAnswerKey && (
+                            <td className="py-3 px-4 text-right">
+                              {detail.length > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setReviewRow(row)}
+                                  className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-xl"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Lihat Kunci</span>
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-400">-</span>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Answer Key Review Modal */}
+          {showAnswerKey && reviewRow && (
+            <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-bold text-indigo-700 uppercase">
+                      Kunci Jawaban · {reviewRow.Jenis_Tes} · {getMapelLabel(reviewRow.Mapel)}
+                    </p>
+                    <h3 className="text-lg font-bold text-slate-900">
+                      {reviewRow.Nama_Siswa} (Absen {reviewRow.No_Absen}) · Skor {reviewRow.Skor}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReviewRow(null)}
+                    aria-label="Tutup kunci jawaban"
+                    className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-6 overflow-y-auto space-y-3">
+                  {parseDetailJawaban(reviewRow.Detail_Jawaban).map((item, idx) => {
+                    const ansOptText =
+                      item.tipe === 'PG' ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
+                    const keyOptText =
+                      item.tipe === 'PG' ? getOptionText(item.idSoal, item.kunciJawaban) : '';
+                    return (
+                      <div
+                        key={`${item.idSoal}-${idx}`}
+                        className={`rounded-xl border p-4 space-y-2 ${
+                          item.tipe === 'Uraian'
+                            ? 'bg-amber-50/50 border-amber-200'
+                            : item.benar
+                            ? 'bg-emerald-50/60 border-emerald-200'
+                            : 'bg-rose-50/50 border-rose-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-700">
+                            Soal {idx + 1} · {item.tipe}
+                          </span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              item.tipe === 'Uraian'
+                                ? 'bg-amber-100 text-amber-800'
+                                : item.benar
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {item.tipe === 'Uraian'
+                              ? 'Uraian'
+                              : item.benar
+                              ? 'Benar'
+                              : 'Kurang Tepat'}
+                          </span>
+                        </div>
+                        <p className="text-sm font-medium text-slate-900 whitespace-pre-line">
+                          {item.pertanyaan}
+                        </p>
+                        <div className="pt-1.5 border-t border-slate-200/70 space-y-1 text-xs">
+                          <p className="text-slate-700">
+                            <span className="font-semibold">Jawaban Siswa:</span>{' '}
+                            <span className="font-mono font-bold">
+                              {item.jawabanSiswa || '-'}
+                            </span>
+                            {ansOptText ? ` (${ansOptText})` : ''}
+                          </p>
+                          <p className="text-indigo-900">
+                            <span className="font-semibold">Kunci Jawaban:</span>{' '}
+                            <span className="font-mono font-bold">
+                              {item.kunciJawaban || 'Belum dicantumkan'}
+                            </span>
+                            {keyOptText ? ` (${keyOptText})` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

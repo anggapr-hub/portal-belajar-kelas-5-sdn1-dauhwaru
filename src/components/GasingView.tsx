@@ -1,0 +1,523 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Calculator,
+  Camera,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Image as ImageIcon,
+  Search,
+  Star,
+  Upload,
+} from 'lucide-react';
+import { fileToBase64, formatWaktuIndo, gasPost, parseGasingQuestions } from '../services/gasApi';
+import { GasingSoalItem, HasilGasingItem } from '../types';
+
+interface GasingViewProps {
+  gasingSoal: GasingSoalItem[];
+  hasilGasing: HasilGasingItem[];
+  onRefreshData: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
+}
+
+export const GasingView: React.FC<GasingViewProps> = ({
+  gasingSoal,
+  hasilGasing,
+  onRefreshData,
+  onNotify,
+}) => {
+  const [activeTab, setActiveTab] = useState<'latihan' | 'hasil'>('latihan');
+  const [semesterFilter, setSemesterFilter] = useState<'Semua' | 'Semester 1' | 'Semester 2'>('Semua');
+  const [selectedPaketId, setSelectedPaketId] = useState<string>('');
+
+  // Upload form
+  const [namaSiswa, setNamaSiswa] = useState('');
+  const [noAbsen, setNoAbsen] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Results search
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const activePackages = useMemo(() => {
+    return gasingSoal.filter((item) => {
+      if (String(item.Status || 'Aktif').toLowerCase() !== 'aktif') return false;
+      if (semesterFilter !== 'Semua' && item.Semester !== semesterFilter) return false;
+      return true;
+    });
+  }, [gasingSoal, semesterFilter]);
+
+  const currentPaket = useMemo(() => {
+    if (activePackages.length === 0) return null;
+    return activePackages.find((p) => p.ID_Paket === selectedPaketId) || activePackages[0];
+  }, [activePackages, selectedPaketId]);
+
+  const currentQuestions = useMemo(() => {
+    if (!currentPaket) return [];
+    return parseGasingQuestions(currentPaket.Daftar_Soal);
+  }, [currentPaket]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      onNotify('warning', 'Format file tidak didukung', 'Unggah foto hasil pekerjaan dalam format JPG, PNG, atau WEBP.');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      onNotify('warning', 'Ukuran foto terlalu besar', 'Maksimal ukuran foto adalah 15 MB.');
+      return;
+    }
+    setSelectedFile(file);
+    const reader = new FileReader();
+    reader.onload = () => setPreviewUrl(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  };
+
+  const handleSubmitGasing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentPaket) {
+      onNotify('warning', 'Paket belum dipilih', 'Pilih paket latihan GASING terlebih dahulu.');
+      return;
+    }
+    if (!namaSiswa.trim() || !noAbsen.trim()) {
+      onNotify('warning', 'Identitas belum lengkap', 'Isi Nama Lengkap Siswa dan No. Absen.');
+      return;
+    }
+    if (!selectedFile) {
+      onNotify('warning', 'Foto pekerjaan belum dipilih', 'Ambil atau pilih foto buku tulis hasil hitungan Anda.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const encoded = await fileToBase64(selectedFile);
+      await gasPost('submitGasingSiswa', {
+        Semester: currentPaket.Semester || 'Semester 1',
+        ID_Paket: currentPaket.ID_Paket,
+        Nama_Siswa: namaSiswa.trim(),
+        No_Absen: noAbsen.trim(),
+        fileBase64: encoded.base64,
+        fileName: encoded.fileName,
+        mimeType: encoded.mimeType,
+      });
+
+      setSelectedFile(null);
+      setPreviewUrl(null);
+      onNotify(
+        'success',
+        'Foto GASING berhasil dikirim',
+        'Hasil pekerjaan Anda sudah masuk ke Panel Guru untuk diperiksa dan dinilai.'
+      );
+      await onRefreshData();
+      setActiveTab('hasil');
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal mengirim hasil GASING',
+        err instanceof Error ? err.message : 'Silakan coba lagi.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const filteredHasil = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return [...hasilGasing]
+      .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
+      .filter((row) => {
+        if (!q) return true;
+        const hay = `${row.Nama_Siswa} ${row.No_Absen} ${row.ID_Paket} ${row.Semester}`.toLowerCase();
+        return hay.includes(q);
+      });
+  }, [hasilGasing, searchQuery]);
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Header & Capsule Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+        <div className="flex items-center gap-3.5">
+          <div className="w-14 h-12 rounded-xl bg-white border-2 border-[#0D9488] p-1.5 shadow-[0_6px_14px_-4px_rgba(13,148,136,0.22)] flex items-center justify-center shrink-0">
+            <img
+              src="/assets/aistudio/Logo_Gasing_4cf24f85.jpg"
+              alt="Logo Matematika GASING"
+              className="w-full h-full object-contain"
+            />
+          </div>
+          <div>
+            <p className="text-xs font-bold tracking-wider uppercase text-[#0D9488] mb-0.5">
+              Numerasi Kelas 5 · Gampang, Asik &amp; Menyenangkan
+            </p>
+            <h1 className="font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] text-[#0F172A] leading-tight">
+              Matematika GASING
+            </h1>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'latihan'}
+            onClick={() => setActiveTab('latihan')}
+            className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
+              activeTab === 'latihan'
+                ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0D9488]/50 hover:text-[#0F172A]'
+            }`}
+          >
+            Kerjakan Latihan
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'hasil'}
+            onClick={() => setActiveTab('hasil')}
+            className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
+              activeTab === 'hasil'
+                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#059669]/50 hover:text-[#0F172A]'
+            }`}
+          >
+            Cek Hasil GASING
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'latihan' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
+          {/* Left: Paket selector & Questions */}
+          <div className="lg:col-span-7 space-y-5">
+            <div className="surface-card rounded-2xl p-5 space-y-4 border-[#5EEAD4] shadow-[0_10px_24px_-6px_rgba(13,148,136,0.22)]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-base font-bold text-[#0F172A]">Pilih Paket Latihan</h2>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['Semua', 'Semester 1', 'Semester 2'] as const).map((sem) => (
+                    <button
+                      key={sem}
+                      type="button"
+                      onClick={() => setSemesterFilter(sem)}
+                      className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
+                        semesterFilter === sem
+                          ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                          : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0D9488]/50'
+                      }`}
+                    >
+                      {sem}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {activePackages.length === 0 ? (
+                <div className="p-8 text-center rounded-xl bg-[#F0FDFA] border border-[#5EEAD4]">
+                  <Calculator className="w-8 h-8 text-[#0D9488] mx-auto mb-2" />
+                  <p className="text-sm font-bold text-[#0F172A]">Belum ada paket GASING aktif</p>
+                  <p className="text-xs text-[#475569] mt-1">
+                    Guru dapat menambahkan paket melalui Panel Guru.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {activePackages.map((pkg) => {
+                    const selected = currentPaket?.ID_Paket === pkg.ID_Paket;
+                    return (
+                      <button
+                        key={pkg.ID_Paket}
+                        type="button"
+                        onClick={() => setSelectedPaketId(pkg.ID_Paket)}
+                        className={`ui-smooth text-left p-4 rounded-xl border ${
+                          selected
+                            ? 'border-[#0D9488] bg-[#F0FDFA] shadow-[0_8px_18px_-4px_rgba(13,148,136,0.26)]'
+                            : 'border-[#CBD5E1] bg-white hover:border-[#5EEAD4] hover:bg-[#F0FDFA]/50 shadow-[0_2px_6px_rgba(15,23,42,0.06)]'
+                        }`}
+                      >
+                        <p className="text-xs font-medium text-[#475569] mb-1">
+                          {pkg.Semester} · <span className="font-mono">{pkg.ID_Paket}</span>
+                        </p>
+                        <p className="text-sm font-bold text-[#0F172A]">{pkg.Judul}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {currentPaket && (
+              <div className="surface-card rounded-2xl p-6">
+                <div className="pb-4 mb-5 border-b border-slate-100">
+                  <p className="text-xs font-bold text-amber-700 mb-1">
+                    {currentPaket.Semester} · {currentPaket.ID_Paket}
+                  </p>
+                  <h3 className="text-xl font-bold text-slate-900">{currentPaket.Judul}</h3>
+                  {currentPaket.Instruksi && (
+                    <p className="text-xs sm:text-sm text-slate-600 mt-1.5">
+                      {currentPaket.Instruksi}
+                    </p>
+                  )}
+                </div>
+
+                {currentQuestions.length === 0 ? (
+                  <p className="text-sm text-slate-500">
+                    Daftar butir soal pada paket ini masih kosong.
+                  </p>
+                ) : (
+                  <ol className="space-y-3">
+                    {currentQuestions.map((q) => {
+                      const isStar = q.tipe === 'tantangan';
+                      return (
+                        <li
+                          key={q.nomor}
+                          className={`p-4 rounded-xl border flex items-start gap-3.5 ${
+                            isStar
+                              ? 'bg-amber-50/80 border-amber-300 shadow-xs'
+                              : 'bg-slate-50/80 border-slate-200'
+                          }`}
+                        >
+                          <span
+                            className={`w-7 h-7 rounded-lg text-xs font-bold tabular-nums flex items-center justify-center shrink-0 ${
+                              isStar
+                                ? 'bg-amber-500 text-white shadow-xs'
+                                : 'bg-slate-800 text-white'
+                            }`}
+                          >
+                            {isStar ? <Star className="w-4 h-4 fill-current" /> : q.nomor}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            {isStar && (
+                              <p className="text-xs font-bold text-amber-800 mb-0.5">
+                                ★ Soal Tantangan
+                              </p>
+                            )}
+                            <p className="text-sm sm:text-base font-semibold text-slate-900 leading-relaxed whitespace-pre-line">
+                              {q.soal}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Photo upload form */}
+          <form
+            onSubmit={handleSubmitGasing}
+            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-5 border-emerald-200/80 shadow-[0_12px_28px_-10px_rgba(5,150,105,0.16)]"
+          >
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Kirim Foto Hasil Pekerjaan
+              </h2>
+              <p className="text-xs text-slate-600 mt-1">
+                Tulis langkah hitungan di buku, foto, lalu kirim.
+              </p>
+            </div>
+
+            <div className="space-y-3.5">
+              <div>
+                <label
+                  htmlFor="gasing-nama"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Nama Lengkap Siswa <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="gasing-nama"
+                  type="text"
+                  required
+                  value={namaSiswa}
+                  onChange={(e) => setNamaSiswa(e.target.value)}
+                  placeholder="Contoh: I Made Arya Putra"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="gasing-absen"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  No. Absen <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  id="gasing-absen"
+                  type="number"
+                  min={1}
+                  required
+                  value={noAbsen}
+                  onChange={(e) => setNoAbsen(e.target.value)}
+                  placeholder="Contoh: 5"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl tabular-nums focus:outline-none focus:border-emerald-500 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Foto Buku Tulis <span className="text-rose-600">*</span>
+                </span>
+                <label className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-emerald-300/90 rounded-xl bg-emerald-50/40 hover:bg-emerald-50/80 hover:border-emerald-500 ui-smooth cursor-pointer text-center">
+                  <Camera className="w-7 h-7 text-emerald-700 mb-2" />
+                  <span className="text-sm font-semibold text-slate-800">
+                    {selectedFile ? selectedFile.name : 'Pilih atau Ambil Foto Jawaban'}
+                  </span>
+                  <span className="text-xs text-slate-500 mt-1">
+                    JPG, PNG, WEBP · Maks. 15 MB
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleFileChange}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              {previewUrl && (
+                <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-xs">
+                  <img
+                    src={previewUrl}
+                    alt="Pratinjau foto jawaban GASING"
+                    className="w-full max-h-60 object-contain"
+                  />
+                </div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting || !currentPaket}
+              className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-[#0D9488] hover:bg-[#0F766E] border border-transparent rounded-xl disabled:opacity-50"
+            >
+              <Upload className="w-4 h-4" />
+              <span>{submitting ? 'Mengunggah Foto...' : 'Kirim Pekerjaan GASING'}</span>
+            </button>
+          </form>
+        </div>
+      ) : (
+        /* Cek Hasil GASING */
+        <div className="space-y-5 animate-view-enter">
+          <div className="surface-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari nama siswa, absen, atau kode paket..."
+                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:bg-white"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
+              <span className="px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold">
+                Belum Dikoreksi:{' '}
+                {hasilGasing.filter((h) => String(h.Nilai_Guru ?? '').trim() === '').length}
+              </span>
+              <span className="px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                Sudah Dikoreksi:{' '}
+                {hasilGasing.filter((h) => String(h.Nilai_Guru ?? '').trim() !== '').length}
+              </span>
+              <span className="text-slate-500 font-medium">
+                {filteredHasil.length} kiriman
+              </span>
+            </div>
+          </div>
+
+          {filteredHasil.length === 0 ? (
+            <div className="surface-card rounded-2xl p-10 text-center">
+              <ImageIcon className="w-10 h-10 text-amber-300 mx-auto mb-3" />
+              <h2 className="text-lg font-bold text-slate-900 mb-1">
+                Belum ada kiriman hasil GASING
+              </h2>
+              <p className="text-sm text-slate-600">
+                Status koreksi dan nilai guru akan tampil di sini.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {filteredHasil.map((item) => {
+                const nilaiStr = String(item.Nilai_Guru ?? '').trim();
+                const sudahDinilai = nilaiStr !== '';
+                const fotoSiswa = item.Foto_Siswa_URL || item.File_URL;
+                return (
+                  <article
+                    key={item.ID_Gasing}
+                    className="surface-card ui-smooth rounded-2xl p-6 flex flex-col justify-between gap-4 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-8px_rgba(15,23,42,0.14)]"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3 mb-3">
+                        <div>
+                          <p className="text-xs font-medium text-slate-500 mb-1 tabular-nums">
+                            {item.Semester} · Paket <span className="font-mono">{item.ID_Paket}</span> ·{' '}
+                            {formatWaktuIndo(item.Waktu)}
+                          </p>
+                          <h3 className="text-lg font-bold text-slate-900">
+                            {item.Nama_Siswa} (Absen {item.No_Absen})
+                          </h3>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          {sudahDinilai ? (
+                            <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                              <p className="text-[11px] font-semibold text-emerald-800">Nilai Guru</p>
+                              <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 leading-none mt-0.5">
+                                {nilaiStr}
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                              <Clock className="w-3.5 h-3.5" />
+                              Menunggu Koreksi
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {item.Catatan_Guru && (
+                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700 mb-3">
+                          <p className="text-xs font-bold text-slate-600 mb-1">Catatan Guru</p>
+                          <p className="leading-relaxed whitespace-pre-line">{item.Catatan_Guru}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
+                      {fotoSiswa && (
+                        <a
+                          href={fotoSiswa}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>Foto Siswa</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                      {item.Foto_Koreksi_URL && (
+                        <a
+                          href={item.Foto_Koreksi_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Lihat Foto Koreksi Guru</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

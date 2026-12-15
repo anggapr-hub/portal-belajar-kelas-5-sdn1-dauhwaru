@@ -1,0 +1,395 @@
+import React, { useMemo, useState } from 'react';
+import {
+  BookOpen,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  PlayCircle,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
+import { DEFAULT_MAPEL_LIST, getMapelLabel } from '../constants';
+import { extractYouTubeEmbedUrl, gasGet, normalizeMateri } from '../services/gasApi';
+import { MateriItem } from '../types';
+
+interface RuangBelajarViewProps {
+  materi: MateriItem[];
+  daftarMapel: string[];
+  onRefreshMateri?: (freshList: MateriItem[]) => void;
+  onNotify: (type: 'success' | 'error' | 'info', title: string, description?: string) => void;
+}
+
+const REQUIRED_MAPEL_CHIPS = [
+  'Semua',
+  'Bhs_Indonesia',
+  'Matematika',
+  'IPAS',
+  'PKN',
+  'KKA_Kls_5',
+  'KKA_Kls_6',
+  'Seni_Rupa',
+  'Bahasa_Bali',
+];
+
+export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
+  materi,
+  daftarMapel,
+  onRefreshMateri,
+  onNotify,
+}) => {
+  const [semesterFilter, setSemesterFilter] = useState<'Semua' | 'Semester 1' | 'Semester 2'>('Semua');
+  const [mapelFilter, setMapelFilter] = useState<string>('Semua');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMateri, setSelectedMateri] = useState<MateriItem | null>(null);
+  const [loadingDirect, setLoadingDirect] = useState(false);
+
+  const mapelChips = useMemo(() => {
+    const merged = new Set<string>(REQUIRED_MAPEL_CHIPS);
+    (daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST).forEach((m) => merged.add(m));
+    return Array.from(merged);
+  }, [daftarMapel]);
+
+  const handleSyncMateri = async () => {
+    setLoadingDirect(true);
+    try {
+      const res = await gasGet<Record<string, unknown>>('getMateri');
+      const rawList = Array.isArray(res.materi)
+        ? (res.materi as Array<Record<string, unknown>>)
+        : Array.isArray(res)
+        ? (res as Array<Record<string, unknown>>)
+        : [];
+      const normalized = rawList.map(normalizeMateri);
+      if (onRefreshMateri) {
+        onRefreshMateri(normalized);
+      }
+      onNotify('success', 'Materi belajar disinkronkan', `${normalized.length} materi berhasil dimuat.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal memuat materi',
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat menghubungi backend.'
+      );
+    } finally {
+      setLoadingDirect(false);
+    }
+  };
+
+  const filteredMateri = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return materi.filter((item) => {
+      if (String(item.Status || 'Aktif').toLowerCase() === 'nonaktif') return false;
+      if (semesterFilter !== 'Semua' && item.Semester !== semesterFilter) return false;
+      if (mapelFilter !== 'Semua' && item.Mapel !== mapelFilter) return false;
+      if (q) {
+        const hay = `${item.Judul_Materi} ${item.Topik || ''} ${item.Ringkasan_Materi} ${item.ID_Materi}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [materi, semesterFilter, mapelFilter, searchQuery]);
+
+  const embedUrl = extractYouTubeEmbedUrl(selectedMateri?.Video_URL);
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Compact Scannable Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+        <div>
+          <p className="text-xs font-bold tracking-wider uppercase text-[#059669] mb-1">
+            Ruang Belajar Siswa · Kelas 5
+          </p>
+          <h1 className="font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] text-[#0F172A] leading-tight">
+            Materi, Video &amp; Dokumen Pelajaran
+          </h1>
+          <p className="text-xs sm:text-sm text-[#475569] mt-1.5">
+            Pilih semester, mapel, atau cari topik belajar.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 self-start sm:self-auto">
+          <span className="px-3 py-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-bold text-[#059669] tabular-nums shadow-[0_2px_6px_rgba(15,23,42,0.06)]">
+            {filteredMateri.length} Materi
+          </span>
+          <button
+            type="button"
+            onClick={handleSyncMateri}
+            disabled={loadingDirect}
+            className="btn-depth inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#059669] hover:bg-[#047857] border border-transparent rounded-xl whitespace-nowrap shrink-0 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${loadingDirect ? 'animate-spin' : ''}`} />
+            <span>Muat Ulang Materi</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filters Toolbar with Distinct Capsule Tabs */}
+      <div className="surface-card rounded-2xl p-4 sm:p-5 mb-6 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          {/* Semester Capsule Filter */}
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter Semester">
+            {(['Semua', 'Semester 1', 'Semester 2'] as const).map((sem) => {
+              const active = semesterFilter === sem;
+              return (
+                <button
+                  key={sem}
+                  type="button"
+                  onClick={() => setSemesterFilter(sem)}
+                  className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                      : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#059669]/50 hover:text-[#0F172A]'
+                  }`}
+                >
+                  {sem}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search Input */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari judul atau topik materi..."
+              aria-label="Cari materi berdasarkan judul atau topik"
+              className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#059669] focus:bg-white shadow-inner ui-smooth"
+            />
+          </div>
+        </div>
+
+        {/* Mapel Filter Capsules */}
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
+          {mapelChips.map((code) => {
+            const active = mapelFilter === code;
+            const label = code === 'Semua' ? 'Semua' : getMapelLabel(code);
+            return (
+              <button
+                key={code}
+                type="button"
+                onClick={() => setMapelFilter(code)}
+                className={`tab-capsule px-3.5 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                    : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0D9488]/50 hover:text-[#0F172A]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Material Grid */}
+      {filteredMateri.length === 0 ? (
+        <div className="surface-card rounded-2xl p-10 text-center">
+          <BookOpen className="w-10 h-10 text-emerald-400 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-slate-900 mb-1">Belum ada materi ditemukan</h2>
+          <p className="text-sm text-slate-600 max-w-md mx-auto">
+            {materi.length === 0
+              ? 'Materi belum tersedia. Klik Muat Ulang Materi.'
+              : 'Ubah filter semester, mapel, atau kata kunci.'}
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredMateri.map((item) => (
+            <article
+              key={`${item.Mapel}-${item.ID_Materi}`}
+              className="group ui-smooth bg-[#ECFDF5]/60 backdrop-blur-sm rounded-2xl border border-[#A7F3D0] p-5 sm:p-6 flex flex-col justify-between shadow-[0_10px_24px_-6px_rgba(5,150,105,0.18)] hover:-translate-y-1 hover:border-[#6EE7B7] hover:shadow-[0_16px_32px_-6px_rgba(5,150,105,0.28)]"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="px-2.5 py-1 rounded-full bg-white border border-[#A7F3D0] text-[11px] font-bold text-[#059669]">
+                    {getMapelLabel(item.Mapel)}
+                  </span>
+                  <span className="text-xs font-mono font-medium text-[#475569] tabular-nums">
+                    {item.Semester} · {item.ID_Materi}
+                  </span>
+                </div>
+
+                <h2 className="text-lg font-bold text-[#0F172A] leading-snug mb-1.5">
+                  {item.Judul_Materi}
+                </h2>
+
+                {item.Topik && (
+                  <p className="text-xs font-semibold text-[#059669] mb-2 truncate">
+                    {item.Topik}
+                  </p>
+                )}
+
+                <p className="text-xs sm:text-sm text-[#475569] line-clamp-2 leading-relaxed mb-4">
+                  {item.Ringkasan_Materi || item.Isi_Materi || 'Klik Baca Materi untuk membuka isi.'}
+                </p>
+              </div>
+
+              <div className="pt-3.5 border-t border-[#A7F3D0]/70 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  {item.Video_URL && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80">
+                      <PlayCircle className="w-3.5 h-3.5" />
+                      Video
+                    </span>
+                  )}
+                  {item.Dokumen_URL && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]">
+                      <FileText className="w-3.5 h-3.5" />
+                      Dokumen
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedMateri(item)}
+                  className="btn-depth inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] border border-transparent whitespace-nowrap shrink-0"
+                >
+                  <span>Baca Materi</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* Detail Materi Modal */}
+      {selectedMateri && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="materi-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs"
+          onClick={() => setSelectedMateri(null)}
+        >
+          <div
+            className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-6 py-5 border-b border-slate-200 bg-gradient-to-r from-emerald-50/80 to-sky-50/70 flex items-start justify-between gap-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 mb-1.5">
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-700 text-white font-bold">
+                    {getMapelLabel(selectedMateri.Mapel)}
+                  </span>
+                  <span className="font-semibold">{selectedMateri.Semester}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono">Kode: {selectedMateri.ID_Materi}</span>
+                </div>
+                <h2 id="materi-modal-title" className="text-xl sm:text-2xl font-bold text-slate-900">
+                  {selectedMateri.Judul_Materi}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedMateri(null)}
+                aria-label="Tutup materi"
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-white border border-transparent hover:border-slate-200 ui-smooth shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto space-y-6">
+              {selectedMateri.Ringkasan_Materi && (
+                <section>
+                  <h3 className="text-xs font-bold text-emerald-800 uppercase tracking-wider mb-2">
+                    Ringkasan Materi
+                  </h3>
+                  <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-sm sm:text-base text-slate-800 leading-relaxed whitespace-pre-line">
+                    {selectedMateri.Ringkasan_Materi}
+                  </div>
+                </section>
+              )}
+
+              <section>
+                <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
+                  Isi Materi
+                </h3>
+                <div className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
+                  {selectedMateri.Isi_Materi || 'Belum ada uraian isi materi.'}
+                </div>
+              </section>
+
+              {selectedMateri.Video_URL && (
+                <section>
+                  <div className="flex items-center justify-between gap-3 mb-2">
+                    <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                      Video Pembelajaran YouTube
+                    </h3>
+                    <a
+                      href={selectedMateri.Video_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-700 hover:underline"
+                    >
+                      <span>Buka di YouTube</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                  {embedUrl ? (
+                    <div className="aspect-video w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-900 shadow-sm">
+                      <iframe
+                        src={embedUrl}
+                        title={selectedMateri.Judul_Materi}
+                        className="w-full h-full"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    </div>
+                  ) : (
+                    <a
+                      href={selectedMateri.Video_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-depth inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700"
+                    >
+                      <PlayCircle className="w-4 h-4" />
+                      <span>Tonton Video Pembelajaran</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </section>
+              )}
+
+              {selectedMateri.Dokumen_URL && (
+                <section className="pt-2 border-t border-slate-100">
+                  <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
+                    Dokumen Pendukung (Google Drive)
+                  </h3>
+                  <a
+                    href={selectedMateri.Dokumen_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-depth inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Buka Dokumen Drive</span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                </section>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedMateri(null)}
+                className="btn-depth px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-100"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

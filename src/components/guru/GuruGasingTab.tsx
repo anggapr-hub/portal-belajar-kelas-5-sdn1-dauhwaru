@@ -1,0 +1,510 @@
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Edit3,
+  ExternalLink,
+  PenTool,
+  Plus,
+  Star,
+  Trash2,
+} from 'lucide-react';
+import { formatWaktuIndo, gasPost, parseGasingQuestions } from '../../services/gasApi';
+import { GasingSoalItem, HasilGasingItem } from '../../types';
+import { GasingAnnotationModal } from './GasingAnnotationModal';
+
+interface GuruGasingTabProps {
+  gasingSoal: GasingSoalItem[];
+  hasilGasing: HasilGasingItem[];
+  onRefreshData: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
+}
+
+export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
+  gasingSoal,
+  hasilGasing,
+  onRefreshData,
+  onNotify,
+}) => {
+  const [subTab, setSubTab] = useState<'koreksi' | 'kelola'>('koreksi');
+  const [statusFilter, setStatusFilter] = useState<'semua' | 'belum' | 'sudah'>('semua');
+  const [saving, setSaving] = useState(false);
+
+  // Soal GASING form
+  const [soalForm, setSoalForm] = useState({
+    ID_Paket: '',
+    Semester: 'Semester 1',
+    Judul: '',
+    Tahap: '',
+    Status: 'Aktif',
+    Instruksi: '',
+    Daftar_Soal: '',
+  });
+
+  // Grade student submission modal state
+  const [gradingItem, setGradingItem] = useState<HasilGasingItem | null>(null);
+
+  const sudahDikoreksiCount = useMemo(
+    () => hasilGasing.filter((item) => String(item.Nilai_Guru ?? '').trim() !== '').length,
+    [hasilGasing]
+  );
+  const belumDikoreksiCount = hasilGasing.length - sudahDikoreksiCount;
+
+  const filteredSubmissions = useMemo(() => {
+    return [...hasilGasing]
+      .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
+      .filter((item) => {
+        const sudah = String(item.Nilai_Guru ?? '').trim() !== '';
+        if (statusFilter === 'belum') return !sudah;
+        if (statusFilter === 'sudah') return sudah;
+        return true;
+      });
+  }, [hasilGasing, statusFilter]);
+
+  const resetSoalForm = () => {
+    setSoalForm({
+      ID_Paket: '',
+      Semester: 'Semester 1',
+      Judul: '',
+      Tahap: '',
+      Status: 'Aktif',
+      Instruksi: '',
+      Daftar_Soal: '',
+    });
+  };
+
+  const handleSaveGasingSoal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!soalForm.Judul.trim()) {
+      onNotify('warning', 'Judul paket GASING wajib diisi');
+      return;
+    }
+    setSaving(true);
+    try {
+      const idPaket = soalForm.ID_Paket.trim() || `GSG-${Date.now().toString().slice(-4)}`;
+      await gasPost('upsertGasingSoal', {
+        ...soalForm,
+        ID_Paket: idPaket,
+      });
+      onNotify('success', 'Paket GASING disimpan', soalForm.Judul);
+      resetSoalForm();
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal menyimpan paket GASING', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteGasingSoal = async (item: GasingSoalItem) => {
+    setSaving(true);
+    try {
+      await gasPost('deleteGasingSoal', { ID_Paket: item.ID_Paket });
+      onNotify('success', 'Paket GASING dihapus', `Kode ${item.ID_Paket} dihapus.`);
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal menghapus paket GASING', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAnnotationSubmit = async (payload: {
+    nilaiGuru: string;
+    catatanGuru: string;
+    fileBase64: string;
+    fileName: string;
+    mimeType: string;
+  }) => {
+    if (!gradingItem) return;
+    setSaving(true);
+    try {
+      await gasPost('gradeGasingGuru', {
+        ID_Gasing: gradingItem.ID_Gasing,
+        Nilai_Guru: payload.nilaiGuru,
+        Catatan_Guru: payload.catatanGuru,
+        fileBase64: payload.fileBase64,
+        fileName: payload.fileName,
+        mimeType: payload.mimeType,
+      });
+
+      onNotify(
+        'success',
+        'Koreksi GASING disimpan',
+        `Nilai ${payload.nilaiGuru} untuk ${gradingItem.Nama_Siswa} berhasil dikirim.`
+      );
+      setGradingItem(null);
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal menyimpan koreksi GASING', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => setSubTab('koreksi')}
+            className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
+              subTab === 'koreksi'
+                ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+            }`}
+          >
+            Koreksi Kiriman Siswa ({hasilGasing.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('kelola')}
+            className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
+              subTab === 'kelola'
+                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+            }`}
+          >
+            Kelola Paket Soal GASING ({gasingSoal.length})
+          </button>
+        </div>
+
+        {/* Graded vs Ungraded Summary */}
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold tabular-nums">
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('koreksi');
+              setStatusFilter('semua');
+            }}
+            className={`tab-capsule px-3.5 py-1.5 ${
+              statusFilter === 'semua'
+                ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+            }`}
+          >
+            Semua ({hasilGasing.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('koreksi');
+              setStatusFilter('belum');
+            }}
+            className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 ${
+              statusFilter === 'belum'
+                ? 'bg-[#B45309] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+            }`}
+          >
+            <Clock className={`w-3.5 h-3.5 ${statusFilter === 'belum' ? 'text-white' : 'text-[#B45309]'}`} />
+            <span>Belum Dikoreksi: {belumDikoreksiCount}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('koreksi');
+              setStatusFilter('sudah');
+            }}
+            className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 ${
+              statusFilter === 'sudah'
+                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+            }`}
+          >
+            <CheckCircle2 className={`w-3.5 h-3.5 ${statusFilter === 'sudah' ? 'text-white' : 'text-[#059669]'}`} />
+            <span>Sudah Dikoreksi: {sudahDikoreksiCount}</span>
+          </button>
+        </div>
+      </div>
+
+      {subTab === 'koreksi' ? (
+        <div className="surface-card rounded-2xl overflow-hidden">
+          {filteredSubmissions.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-600">
+              {hasilGasing.length === 0
+                ? 'Belum ada siswa yang mengirimkan foto latihan GASING.'
+                : 'Tidak ada kiriman pada filter status koreksi ini.'}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="py-3 px-4">Waktu</th>
+                    <th className="py-3 px-4">Absen · Nama Siswa</th>
+                    <th className="py-3 px-4">Semester · Paket</th>
+                    <th className="py-3 px-4">Foto Siswa &amp; Koreksi</th>
+                    <th className="py-3 px-4">Status &amp; Nilai</th>
+                    <th className="py-3 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {filteredSubmissions.map((item) => {
+                    const fotoSiswa = item.Foto_Siswa_URL || item.File_URL;
+                    const sudahDinilai = String(item.Nilai_Guru ?? '').trim() !== '';
+                    return (
+                      <tr key={item.ID_Gasing} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
+                          {formatWaktuIndo(item.Waktu)}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-slate-900">
+                          <span className="font-mono text-slate-500 mr-1.5">#{item.No_Absen}</span>
+                          {item.Nama_Siswa}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600">
+                          {item.Semester} · <span className="font-mono">{item.ID_Paket}</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {fotoSiswa ? (
+                              <a
+                                href={fotoSiswa}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                              >
+                                <span>Foto Siswa</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            ) : (
+                              <span className="text-xs text-slate-400">-</span>
+                            )}
+                            {item.Foto_Koreksi_URL && (
+                              <a
+                                href={item.Foto_Koreksi_URL}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+                              >
+                                <span>Hasil Coretan</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          {sudahDinilai ? (
+                            <div>
+                              <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700 tabular-nums">
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                {item.Nilai_Guru}
+                              </span>
+                              {item.Catatan_Guru && (
+                                <p className="text-xs text-slate-500 truncate max-w-xs">
+                                  {item.Catatan_Guru}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-xs text-amber-700 font-medium">
+                              <Clock className="w-3.5 h-3.5" />
+                              Belum Dikoreksi
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setGradingItem(item)}
+                            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl"
+                          >
+                            <PenTool className="w-3.5 h-3.5" />
+                            <span>{sudahDinilai ? 'Edit Koreksi' : 'Corat-Coret & Nilai'}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleSaveGasingSoal}
+            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-slate-900">
+                {soalForm.ID_Paket ? 'Edit Paket GASING' : 'Tambah Paket Soal GASING'}
+              </h2>
+              {soalForm.ID_Paket && (
+                <button
+                  type="button"
+                  onClick={resetSoalForm}
+                  className="text-xs font-medium text-sky-700 hover:underline"
+                >
+                  Buat Baru
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Kode Paket</label>
+                <input
+                  type="text"
+                  value={soalForm.ID_Paket}
+                  onChange={(e) => setSoalForm({ ...soalForm, ID_Paket: e.target.value })}
+                  placeholder="Otomatis jika kosong"
+                  className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Semester</label>
+                <select
+                  value={soalForm.Semester}
+                  onChange={(e) => setSoalForm({ ...soalForm, Semester: e.target.value })}
+                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                >
+                  <option value="Semester 1">Semester 1</option>
+                  <option value="Semester 2">Semester 2</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Status</label>
+              <select
+                value={soalForm.Status}
+                onChange={(e) => setSoalForm({ ...soalForm, Status: e.target.value })}
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+              >
+                <option value="Aktif">Aktif</option>
+                <option value="Nonaktif">Nonaktif</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Judul Latihan <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={soalForm.Judul}
+                onChange={(e) => setSoalForm({ ...soalForm, Judul: e.target.value })}
+                placeholder="Contoh: Perkalian 2 Digit Cepat"
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Instruksi</label>
+              <input
+                type="text"
+                value={soalForm.Instruksi}
+                onChange={(e) => setSoalForm({ ...soalForm, Instruksi: e.target.value })}
+                placeholder="Petunjuk pengerjaan di buku tulis..."
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Daftar Soal (1 soal per baris; awali dengan ★ untuk Soal Tantangan)
+              </label>
+              <textarea
+                rows={6}
+                value={soalForm.Daftar_Soal}
+                onChange={(e) => setSoalForm({ ...soalForm, Daftar_Soal: e.target.value })}
+                placeholder={'1. 24 x 13 = ...\n2. 35 x 14 = ...\n★ 125 x 24 = ...'}
+                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl disabled:opacity-50"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{saving ? 'Menyimpan...' : 'Simpan Paket GASING'}</span>
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 surface-card rounded-2xl p-6">
+            <h2 className="text-base font-bold text-slate-900 mb-4">
+              Daftar Paket Soal GASING ({gasingSoal.length})
+            </h2>
+            {gasingSoal.length === 0 ? (
+              <p className="text-sm text-slate-500 py-8 text-center">Belum ada paket soal GASING.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {gasingSoal.map((pkg) => {
+                  const parsed = parseGasingQuestions(pkg.Daftar_Soal);
+                  const starCount = parsed.filter((q) => q.tipe === 'tantangan').length;
+                  return (
+                    <div key={pkg.ID_Paket} className="py-4 flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-xs text-slate-500 mb-1">
+                          <span className="font-mono">{pkg.ID_Paket}</span> · {pkg.Semester} ·{' '}
+                          {pkg.Status}
+                        </p>
+                        <h3 className="text-sm font-bold text-slate-900">{pkg.Judul}</h3>
+                        <p className="text-xs text-slate-600 mt-1 flex items-center gap-2">
+                          <span>{parsed.length} butir soal</span>
+                          {starCount > 0 && (
+                            <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                              <Star className="w-3 h-3 fill-current" />
+                              {starCount} tantangan
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSoalForm({
+                              ID_Paket: pkg.ID_Paket,
+                              Semester: pkg.Semester,
+                              Judul: pkg.Judul,
+                              Tahap: pkg.Tahap,
+                              Status: pkg.Status,
+                              Instruksi: pkg.Instruksi || '',
+                              Daftar_Soal:
+                                typeof pkg.Daftar_Soal === 'string'
+                                  ? pkg.Daftar_Soal
+                                  : JSON.stringify(pkg.Daftar_Soal),
+                            })
+                          }
+                          className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGasingSoal(pkg)}
+                          disabled={saving}
+                          className="p-2 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Mouse / Pen-Touch / Touch Annotation & Grading Modal */}
+      {gradingItem && (
+        <GasingAnnotationModal
+          item={gradingItem}
+          saving={saving}
+          onClose={() => setGradingItem(null)}
+          onSubmit={handleAnnotationSubmit}
+        />
+      )}
+    </div>
+  );
+};

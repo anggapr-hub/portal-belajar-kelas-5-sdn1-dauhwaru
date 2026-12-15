@@ -1,0 +1,404 @@
+import React, { useMemo, useState } from 'react';
+import { ExternalLink, Folder, Link as LinkIcon, Trash2, Upload } from 'lucide-react';
+import { ADMIN_CATEGORIES, TAHUN_PELAJARAN_PRESETS } from '../../constants';
+import { fileToBase64, formatWaktuIndo, gasPost } from '../../services/gasApi';
+import { AdministrasiDocItem } from '../../types';
+
+interface GuruAdminDriveTabProps {
+  administrasi: AdministrasiDocItem[];
+  onRefreshData: () => Promise<void>;
+  onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
+}
+
+export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
+  administrasi,
+  onRefreshData,
+  onNotify,
+}) => {
+  const [saving, setSaving] = useState(false);
+
+  // Upload form state
+  const [tahunPreset, setTahunPreset] = useState<string>(TAHUN_PELAJARAN_PRESETS[0]);
+  const [customTahun, setCustomTahun] = useState<string>('');
+  const [useCustomTahun, setUseCustomTahun] = useState(false);
+  const [semester, setSemester] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
+  const [kategori, setKategori] = useState<string>(ADMIN_CATEGORIES[0].value);
+  const [judul, setJudul] = useState('');
+  const [keterangan, setKeterangan] = useState('');
+  const [uploadMode, setUploadMode] = useState<'file' | 'link'>('file');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [driveLink, setDriveLink] = useState('');
+
+  // Browser filters (hierarchical Year -> Semester -> Category)
+  const [filterTahun, setFilterTahun] = useState<string>('Semua');
+  const [filterSemester, setFilterSemester] = useState<string>('Semua');
+  const [filterKategori, setFilterKategori] = useState<string>('Semua');
+
+  const availableYears = useMemo(() => {
+    const set = new Set<string>(TAHUN_PELAJARAN_PRESETS);
+    administrasi.forEach((doc) => {
+      if (doc.Tahun_Pelajaran) set.add(doc.Tahun_Pelajaran);
+    });
+    return Array.from(set);
+  }, [administrasi]);
+
+  const filteredDocs = useMemo(() => {
+    return administrasi.filter((doc) => {
+      if (filterTahun !== 'Semua' && doc.Tahun_Pelajaran !== filterTahun) return false;
+      if (filterSemester !== 'Semua' && doc.Semester !== filterSemester) return false;
+      if (filterKategori !== 'Semua' && doc.Kategori !== filterKategori) return false;
+      return true;
+    });
+  }, [administrasi, filterTahun, filterSemester, filterKategori]);
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      onNotify('warning', 'Ukuran file melebihi batas', 'Maksimal ukuran file unggahan adalah 15 MB.');
+      return;
+    }
+    setSelectedFile(file);
+    if (!judul.trim()) {
+      setJudul(file.name.replace(/\.[^/.]+$/, ''));
+    }
+  };
+
+  const handleUploadDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const tahunPelajaran = useCustomTahun ? customTahun.trim() : tahunPreset;
+    if (!tahunPelajaran) {
+      onNotify('warning', 'Tahun Pelajaran wajib diisi');
+      return;
+    }
+    if (!judul.trim()) {
+      onNotify('warning', 'Judul dokumen wajib diisi');
+      return;
+    }
+    if (uploadMode === 'file' && !selectedFile) {
+      onNotify('warning', 'Pilih berkas dokumen terlebih dahulu');
+      return;
+    }
+    if (uploadMode === 'link' && !driveLink.trim()) {
+      onNotify('warning', 'Tempel tautan Google Drive terlebih dahulu');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      let fileBase64 = '';
+      let fileName = '';
+      let mimeType = '';
+      if (uploadMode === 'file' && selectedFile) {
+        const enc = await fileToBase64(selectedFile);
+        fileBase64 = enc.base64;
+        fileName = enc.fileName;
+        mimeType = enc.mimeType;
+      }
+
+      await gasPost('uploadAdminDoc', {
+        Tahun_Pelajaran: tahunPelajaran,
+        Semester: semester,
+        Kategori: kategori,
+        Judul: judul.trim(),
+        Keterangan: keterangan.trim(),
+        File_URL: uploadMode === 'link' ? driveLink.trim() : '',
+        Link_Drive: uploadMode === 'link' ? driveLink.trim() : '',
+        fileBase64,
+        fileName,
+        mimeType,
+      });
+
+      onNotify('success', 'Dokumen administrasi tersimpan', `${judul.trim()} (${tahunPelajaran})`);
+      setJudul('');
+      setKeterangan('');
+      setSelectedFile(null);
+      setDriveLink('');
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal mengunggah dokumen', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteDoc = async (doc: AdministrasiDocItem) => {
+    setSaving(true);
+    try {
+      await gasPost('deleteAdminDoc', { ID_Admin: doc.ID_Admin });
+      onNotify('success', 'Dokumen dihapus', `${doc.Judul} telah dihapus dari arsip.`);
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal menghapus dokumen', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Left: Upload / Link Form */}
+      <form
+        onSubmit={handleUploadDoc}
+        className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 border-blue-200/80 shadow-[0_12px_28px_-10px_rgba(37,99,235,0.18)]"
+      >
+        <div>
+          <h2 className="text-base font-bold text-slate-900">Arsipkan Administrasi Guru</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Unggah file maks. 15 MB atau tempel tautan Drive.
+          </p>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-xs font-semibold text-slate-700">Tahun Pelajaran</label>
+            <button
+              type="button"
+              onClick={() => setUseCustomTahun((v) => !v)}
+              className="text-xs font-bold text-blue-700 hover:underline"
+            >
+              {useCustomTahun ? 'Pilih dari daftar' : '+ Ketik tahun baru'}
+            </button>
+          </div>
+          {useCustomTahun ? (
+            <input
+              type="text"
+              value={customTahun}
+              onChange={(e) => setCustomTahun(e.target.value)}
+              placeholder="Contoh: 2031 - 2032"
+              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            />
+          ) : (
+            <select
+              value={tahunPreset}
+              onChange={(e) => setTahunPreset(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            >
+              {availableYears.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Semester</label>
+            <select
+              value={semester}
+              onChange={(e) => setSemester(e.target.value as 'Semester 1' | 'Semester 2')}
+              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            >
+              <option value="Semester 1">Semester 1</option>
+              <option value="Semester 2">Semester 2</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Kategori</label>
+            <select
+              value={kategori}
+              onChange={(e) => setKategori(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            >
+              {ADMIN_CATEGORIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Judul Dokumen <span className="text-rose-600">*</span>
+          </label>
+          <input
+            type="text"
+            required
+            value={judul}
+            onChange={(e) => setJudul(e.target.value)}
+            placeholder="Contoh: Modul Ajar Matematika Bab 2"
+            className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+          />
+        </div>
+
+        <div>
+          <span className="block text-xs font-semibold text-slate-700 mb-2">Metode Penyimpanan</span>
+          <div className="flex flex-wrap gap-2 mb-3">
+            <button
+              type="button"
+              onClick={() => setUploadMode('file')}
+              className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
+                uploadMode === 'file'
+                  ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+              }`}
+            >
+              Unggah File (≤15 MB)
+            </button>
+            <button
+              type="button"
+              onClick={() => setUploadMode('link')}
+              className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
+                uploadMode === 'link'
+                  ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+              }`}
+            >
+              Tempel Tautan Drive
+            </button>
+          </div>
+
+          {uploadMode === 'file' ? (
+            <label className="flex flex-col items-center justify-center p-5 border-2 border-dashed border-blue-200 rounded-xl bg-blue-50/40 hover:bg-blue-50/80 hover:border-blue-400 ui-smooth cursor-pointer text-center">
+              <Upload className="w-6 h-6 text-blue-700 mb-1.5" />
+              <span className="text-xs sm:text-sm font-semibold text-slate-800">
+                {selectedFile ? selectedFile.name : 'Pilih Dokumen (PDF, Word, Excel, PPT, JPG/PNG)'}
+              </span>
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png"
+                onChange={handleFileSelect}
+                className="sr-only"
+              />
+            </label>
+          ) : (
+            <div className="relative">
+              <LinkIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="url"
+                value={driveLink}
+                onChange={(e) => setDriveLink(e.target.value)}
+                placeholder="https://drive.google.com/file/d/..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+              />
+            </div>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">Keterangan (Opsional)</label>
+          <input
+            type="text"
+            value={keterangan}
+            onChange={(e) => setKeterangan(e.target.value)}
+            placeholder="Catatan tambahan dokumen..."
+            className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-gradient-to-r from-[#1D4ED8] to-[#3730A3] hover:from-[#1E40AF] hover:to-[#312E81] border border-blue-600 rounded-xl disabled:opacity-50"
+        >
+          <Upload className="w-4 h-4" />
+          <span>{saving ? 'Menyimpan ke Drive...' : 'Simpan Dokumen Administrasi'}</span>
+        </button>
+      </form>
+
+      {/* Right: Hierarchical Drive Explorer */}
+      <div className="lg:col-span-7 surface-card rounded-2xl p-6 space-y-5">
+        <div>
+          <h2 className="text-base font-bold text-slate-900 mb-3">
+            Arsip Administrasi Bertingkat ({filteredDocs.length})
+          </h2>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <select
+              aria-label="Filter Tahun Pelajaran"
+              value={filterTahun}
+              onChange={(e) => setFilterTahun(e.target.value)}
+              className="px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl shadow-xs"
+            >
+              <option value="Semua">Semua Tahun Pelajaran</option>
+              {availableYears.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter Semester"
+              value={filterSemester}
+              onChange={(e) => setFilterSemester(e.target.value)}
+              className="px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl shadow-xs"
+            >
+              <option value="Semua">Semua Semester</option>
+              <option value="Semester 1">Semester 1</option>
+              <option value="Semester 2">Semester 2</option>
+            </select>
+
+            <select
+              aria-label="Filter Kategori"
+              value={filterKategori}
+              onChange={(e) => setFilterKategori(e.target.value)}
+              className="px-3 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl shadow-xs"
+            >
+              <option value="Semua">Semua Kategori</option>
+              {ADMIN_CATEGORIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {filteredDocs.length === 0 ? (
+          <div className="py-10 text-center">
+            <Folder className="w-9 h-9 text-blue-300 mx-auto mb-2" />
+            <p className="text-sm text-slate-600">
+              Belum ada dokumen administrasi untuk filter folder ini.
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {filteredDocs.map((doc) => (
+              <div key={doc.ID_Admin} className="py-4 flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-blue-700 mb-1 tabular-nums">
+                    {doc.Tahun_Pelajaran} / {doc.Semester} / {doc.Kategori.replace(/_/g, ' ')}
+                    {doc.Waktu ? ` · ${formatWaktuIndo(doc.Waktu)}` : ''}
+                  </p>
+                  <h3 className="text-sm font-bold text-slate-900">{doc.Judul}</h3>
+                  {doc.Keterangan && (
+                    <p className="text-xs text-slate-600 mt-1">{doc.Keterangan}</p>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {doc.File_URL && (
+                    <a
+                      href={doc.File_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 border border-blue-600 rounded-xl"
+                    >
+                      <span>Buka</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleDeleteDoc(doc)}
+                    title="Hapus dokumen"
+                    className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

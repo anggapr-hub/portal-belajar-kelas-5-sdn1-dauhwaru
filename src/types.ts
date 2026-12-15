@@ -1,0 +1,160 @@
+export type AppView = 'beranda' | 'belajar' | 'evaluasi' | 'gasing' | 'guru';
+
+export type SyncStatus = 'connected' | 'syncing' | 'error';
+
+export type JenisTes = 'UH' | 'STS' | 'SAS' | 'SAT';
+
+export interface PengaturanData {
+  PIN_GURU: string | number;
+  KKTP: number;
+  TOKEN_GLOBAL: string;
+  NAMA_KEPSEK: string;
+  NIP_KEPSEK: string;
+  NAMA_GURU: string;
+  NIP_GURU: string;
+  KEAMANAN_KETAT?: boolean | string;
+  TAMPILKAN_KUNCI?: boolean | string;
+  [key: string]: unknown;
+}
+
+export interface MateriItem {
+  ID_Materi: string;
+  Semester: string;
+  Mapel: string;
+  Topik?: string;
+  Judul_Materi: string;
+  Ringkasan_Materi: string;
+  Isi_Materi: string;
+  Video_URL?: string;
+  Dokumen_URL?: string;
+  Status?: string;
+  Tanggal?: string;
+  [key: string]: unknown;
+}
+
+export interface SoalItem {
+  ID_Soal: string;
+  Semester: string;
+  Jenis_Tes: string;
+  Mapel: string;
+  Paket_Soal: string;
+  Status: string;
+  Tipe_Soal: 'PG' | 'Uraian' | string;
+  Pertanyaan: string;
+  Gambar_URL?: string;
+  Opsi_A?: string;
+  Opsi_B?: string;
+  Opsi_C?: string;
+  Opsi_D?: string;
+  Kunci_Jawaban?: string;
+  Kisi_Kisi?: string;
+  Bobot?: number;
+  [key: string]: unknown;
+}
+
+export interface DetailJawabanItem {
+  idSoal: string;
+  pertanyaan: string;
+  tipe: 'PG' | 'Uraian' | string;
+  jawabanSiswa: string;
+  kunciJawaban?: string;
+  benar?: boolean | null;
+  skorItem?: number;
+  bobot?: number;
+  catatanKoreksi?: string;
+}
+
+export interface LogEvaluasiItem {
+  ID_Hasil: string;
+  Waktu: string;
+  Semester: string;
+  Jenis_Tes: string;
+  Mapel: string;
+  Paket_Soal: string;
+  Nama_Siswa: string;
+  No_Absen: string | number;
+  NISN?: string;
+  Tanggal_Lahir?: string;
+  Skor: number;
+  Pelanggaran_Tab: number;
+  Detail_Jawaban: string | DetailJawabanItem[];
+  Status_Koreksi?: string;
+  [key: string]: unknown;
+}
+
+export interface GasingQuestionItem {
+  nomor: number;
+  soal: string;
+  tipe: 'reguler' | 'tantangan';
+  petunjuk?: string;
+}
+
+export interface GasingSoalItem {
+  ID_Paket: string;
+  Semester: string;
+  Judul: string;
+  Tahap: string;
+  Status: string;
+  Instruksi?: string;
+  Daftar_Soal: string | GasingQuestionItem[];
+  [key: string]: unknown;
+}
+
+export interface HasilGasingItem {
+  ID_Gasing: string;
+  Waktu: string;
+  Semester: string;
+  ID_Paket: string;
+  Nama_Siswa: string;
+  No_Absen: string | number;
+  Foto_Siswa_URL?: string;
+  File_URL?: string;
+  Nilai_Guru?: string | number;
+  Catatan_Guru?: string;
+  Foto_Koreksi_URL?: string;
+  Status?: string;
+  [key: string]: unknown;
+}
+
+export interface AdministrasiDocItem {
+  ID_Admin: string;
+  Waktu: string;
+  Tahun_Pelajaran: string;
+  Semester: string;
+  Kategori: string;
+  Judul: string;
+  File_URL: string;
+  Keterangan?: string;
+  MimeType?: string;
+  [key: string]: unknown;
+}
+
+export interface RaportRow {
+  Nama_Siswa: string;
+  No_Absen: string | number;
+  NISN?: string;
+  Rata_Rata?: number | string;
+  Predikat?: string;
+  [mapelKey: string]: unknown;
+}
+
+export interface PortalData {
+  pengaturan: PengaturanData;
+  siswa: Array<Record<string, unknown>>;
+  logEvaluasi: LogEvaluasiItem[];
+  hasilGasing: HasilGasingItem[];
+  administrasi: AdministrasiDocItem[];
+  raportSem1: RaportRow[];
+  raportSem2: RaportRow[];
+  materi: MateriItem[];
+  soal: SoalItem[];
+  gasingSoal: GasingSoalItem[];
+  daftarMapel: string[];
+}
+
+export interface ToastMessage {
+  id: string;
+  type: 'success' | 'error' | 'info' | 'warning';
+  title: string;
+  description?: string;
+}

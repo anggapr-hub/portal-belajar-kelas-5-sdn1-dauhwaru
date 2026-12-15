@@ -1,0 +1,6 @@
+{
+  "name": "Portal Belajar & Evaluasi Kelas 5 SD Negeri 1 Dauh Waru",
+  "description": "Portal pembelajaran interaktif, evaluasi UH/STS/SAS/SAT, Matematika GASING, administrasi guru, dan rekap raport Semester 1 & 2 SD Negeri 1 Dauh Waru.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
