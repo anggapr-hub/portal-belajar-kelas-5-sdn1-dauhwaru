@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronRight,
   ExternalLink,
+  Eye,
   FileText,
   PlayCircle,
   RefreshCw,
@@ -10,7 +11,13 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_MAPEL_LIST, getMapelLabel } from '../constants';
-import { extractYouTubeEmbedUrl, gasGet, normalizeMateri } from '../services/gasApi';
+import {
+  extractYouTubeEmbedUrl,
+  gasGet,
+  normalizeMapelCode,
+  normalizeMateri,
+  toDrivePreviewUrl,
+} from '../services/gasApi';
 import { MateriItem } from '../types';
 
 interface RuangBelajarViewProps {
@@ -42,11 +49,14 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
   const [mapelFilter, setMapelFilter] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMateri, setSelectedMateri] = useState<MateriItem | null>(null);
+  const [showDocPreview, setShowDocPreview] = useState(false);
   const [loadingDirect, setLoadingDirect] = useState(false);
 
   const mapelChips = useMemo(() => {
     const merged = new Set<string>(REQUIRED_MAPEL_CHIPS);
-    (daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST).forEach((m) => merged.add(m));
+    (daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST).forEach((m) =>
+      merged.add(normalizeMapelCode(m))
+    );
     return Array.from(merged);
   }, [daftarMapel]);
 
@@ -80,16 +90,24 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
     return materi.filter((item) => {
       if (String(item.Status || 'Aktif').toLowerCase() === 'nonaktif') return false;
       if (semesterFilter !== 'Semua' && item.Semester !== semesterFilter) return false;
-      if (mapelFilter !== 'Semua' && item.Mapel !== mapelFilter) return false;
+      if (
+        mapelFilter !== 'Semua' &&
+        normalizeMapelCode(item.Mapel) !== normalizeMapelCode(mapelFilter)
+      ) {
+        return false;
+      }
       if (q) {
-        const hay = `${item.Judul_Materi} ${item.Topik || ''} ${item.Ringkasan_Materi} ${item.ID_Materi}`.toLowerCase();
+        const topikText = item.Bab_Topik || item.Topik || '';
+        const hay = `${item.Judul_Materi} ${topikText} ${item.Ringkasan_Materi} ${item.Isi_Materi} ${item.ID_Materi}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [materi, semesterFilter, mapelFilter, searchQuery]);
 
-  const embedUrl = extractYouTubeEmbedUrl(selectedMateri?.Video_URL);
+  const selectedVideoUrl = selectedMateri?.Link_Video_Youtube || selectedMateri?.Video_URL || '';
+  const selectedDocUrl = selectedMateri?.Link_Dokumen_Drive || selectedMateri?.Dokumen_URL || '';
+  const embedUrl = extractYouTubeEmbedUrl(selectedVideoUrl);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -197,63 +215,71 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredMateri.map((item) => (
-            <article
-              key={`${item.Mapel}-${item.ID_Materi}`}
-              className="group ui-smooth bg-[#ECFDF5]/60 backdrop-blur-sm rounded-2xl border border-[#A7F3D0] p-5 sm:p-6 flex flex-col justify-between shadow-[0_10px_24px_-6px_rgba(5,150,105,0.18)] hover:-translate-y-1 hover:border-[#6EE7B7] hover:shadow-[0_16px_32px_-6px_rgba(5,150,105,0.28)]"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className="px-2.5 py-1 rounded-full bg-white border border-[#A7F3D0] text-[11px] font-bold text-[#059669]">
-                    {getMapelLabel(item.Mapel)}
-                  </span>
-                  <span className="text-xs font-mono font-medium text-[#475569] tabular-nums">
-                    {item.Semester} · {item.ID_Materi}
-                  </span>
-                </div>
+          {filteredMateri.map((item) => {
+            const topikText = item.Bab_Topik || item.Topik || '';
+            const hasVideo = Boolean(item.Link_Video_Youtube || item.Video_URL);
+            const hasDoc = Boolean(item.Link_Dokumen_Drive || item.Dokumen_URL);
+            return (
+              <article
+                key={`${item.Mapel}-${item.ID_Materi}`}
+                className="group ui-smooth bg-[#ECFDF5]/60 backdrop-blur-sm rounded-2xl border border-[#A7F3D0] p-5 sm:p-6 flex flex-col justify-between shadow-[0_10px_24px_-6px_rgba(5,150,105,0.18)] hover:-translate-y-1 hover:border-[#6EE7B7] hover:shadow-[0_16px_32px_-6px_rgba(5,150,105,0.28)]"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <span className="px-2.5 py-1 rounded-full bg-white border border-[#A7F3D0] text-[11px] font-bold text-[#059669]">
+                      {getMapelLabel(item.Mapel)}
+                    </span>
+                    <span className="text-xs font-mono font-medium text-[#475569] tabular-nums">
+                      {item.Semester} · {item.ID_Materi}
+                    </span>
+                  </div>
 
-                <h2 className="text-lg font-bold text-[#0F172A] leading-snug mb-1.5">
-                  {item.Judul_Materi}
-                </h2>
+                  <h2 className="text-lg font-bold text-[#0F172A] leading-snug mb-1.5">
+                    {item.Judul_Materi}
+                  </h2>
 
-                {item.Topik && (
-                  <p className="text-xs font-semibold text-[#059669] mb-2 truncate">
-                    {item.Topik}
+                  {topikText && (
+                    <p className="text-xs font-semibold text-[#059669] mb-2 truncate">
+                      {topikText}
+                    </p>
+                  )}
+
+                  <p className="text-xs sm:text-sm text-[#475569] line-clamp-2 leading-relaxed mb-4">
+                    {item.Ringkasan_Materi || item.Isi_Materi || 'Klik Baca Materi untuk membuka isi.'}
                   </p>
-                )}
-
-                <p className="text-xs sm:text-sm text-[#475569] line-clamp-2 leading-relaxed mb-4">
-                  {item.Ringkasan_Materi || item.Isi_Materi || 'Klik Baca Materi untuk membuka isi.'}
-                </p>
-              </div>
-
-              <div className="pt-3.5 border-t border-[#A7F3D0]/70 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-semibold">
-                  {item.Video_URL && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80">
-                      <PlayCircle className="w-3.5 h-3.5" />
-                      Video
-                    </span>
-                  )}
-                  {item.Dokumen_URL && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]">
-                      <FileText className="w-3.5 h-3.5" />
-                      Dokumen
-                    </span>
-                  )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedMateri(item)}
-                  className="btn-depth inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] border border-transparent whitespace-nowrap shrink-0"
-                >
-                  <span>Baca Materi</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </article>
-          ))}
+                <div className="pt-3.5 border-t border-[#A7F3D0]/70 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold">
+                    {hasVideo && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80">
+                        <PlayCircle className="w-3.5 h-3.5" />
+                        Video
+                      </span>
+                    )}
+                    {hasDoc && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]">
+                        <FileText className="w-3.5 h-3.5" />
+                        Dokumen
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDocPreview(false);
+                      setSelectedMateri(item);
+                    }}
+                    className="btn-depth inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] border border-transparent whitespace-nowrap shrink-0"
+                  >
+                    <span>Baca Materi</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -317,14 +343,14 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                 </div>
               </section>
 
-              {selectedMateri.Video_URL && (
+              {selectedVideoUrl && (
                 <section>
                   <div className="flex items-center justify-between gap-3 mb-2">
                     <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
                       Video Pembelajaran YouTube
                     </h3>
                     <a
-                      href={selectedMateri.Video_URL}
+                      href={selectedVideoUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-700 hover:underline"
@@ -345,7 +371,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                     </div>
                   ) : (
                     <a
-                      href={selectedMateri.Video_URL}
+                      href={selectedVideoUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn-depth inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700"
@@ -358,21 +384,41 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                 </section>
               )}
 
-              {selectedMateri.Dokumen_URL && (
-                <section className="pt-2 border-t border-slate-100">
-                  <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
+              {selectedDocUrl && (
+                <section className="pt-2 border-t border-slate-100 space-y-3">
+                  <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
                     Dokumen Pendukung (Google Drive)
                   </h3>
-                  <a
-                    href={selectedMateri.Dokumen_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn-depth inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
-                  >
-                    <FileText className="w-4 h-4" />
-                    <span>Buka Dokumen Drive</span>
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowDocPreview((v) => !v)}
+                      className="btn-depth inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800"
+                    >
+                      <Eye className="w-4 h-4" />
+                      <span>{showDocPreview ? 'Tutup Pratinjau' : 'Pratinjau Dokumen'}</span>
+                    </button>
+                    <a
+                      href={selectedDocUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-depth inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
+                    >
+                      <FileText className="w-4 h-4" />
+                      <span>Buka Dokumen Drive</span>
+                      <ExternalLink className="w-4 h-4" />
+                    </a>
+                  </div>
+                  {showDocPreview && (
+                    <div className="w-full h-96 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                      <iframe
+                        src={toDrivePreviewUrl(selectedDocUrl)}
+                        title={`Pratinjau ${selectedMateri.Judul_Materi}`}
+                        className="w-full h-full bg-white"
+                        allow="autoplay"
+                      />
+                    </div>
+                  )}
                 </section>
               )}
             </div>

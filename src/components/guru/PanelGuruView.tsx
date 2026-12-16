@@ -14,8 +14,15 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
-import { gasPost, writeLocalEvalFlags } from '../../services/gasApi';
-import { GasingSoalItem, PortalData } from '../../types';
+import { gasPost, writeLocalEvalFlags, writeLocalPengaturan } from '../../services/gasApi';
+import {
+  AdministrasiDocItem,
+  GasingSoalItem,
+  MateriItem,
+  PengaturanData,
+  PortalData,
+  SoalItem,
+} from '../../types';
 import { GuruAdminDriveTab } from './GuruAdminDriveTab';
 import { exportToJson } from './GuruExportHelpers';
 import { GuruGasingTab } from './GuruGasingTab';
@@ -32,6 +39,12 @@ interface PanelGuruViewProps {
   guruArea: GuruArea;
   onGuruAreaChange: (area: GuruArea) => void;
   onUnlockChange: (unlocked: boolean) => void;
+  onPengaturanChange?: (patch: Partial<PengaturanData>) => void;
+  onMateriChange?: (updater: MateriItem[] | ((prev: MateriItem[]) => MateriItem[])) => void;
+  onSoalChange?: (updater: SoalItem[] | ((prev: SoalItem[]) => SoalItem[])) => void;
+  onAdministrasiChange?: (
+    updater: AdministrasiDocItem[] | ((prev: AdministrasiDocItem[]) => AdministrasiDocItem[])
+  ) => void;
   onGasingSoalChange?: (
     updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])
   ) => void;
@@ -45,6 +58,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   guruArea,
   onGuruAreaChange,
   onUnlockChange,
+  onPengaturanChange,
+  onMateriChange,
+  onSoalChange,
+  onAdministrasiChange,
   onGasingSoalChange,
   onRefreshData,
   onNotify,
@@ -52,6 +69,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [akademikTab, setAkademikTab] = useState<AkademikSubTab>('rekap');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [savingPin, setSavingPin] = useState(false);
   const [savingEvalFlags, setSavingEvalFlags] = useState(false);
   const sectionContentRef = useRef<HTMLDivElement>(null);
 
@@ -113,7 +131,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
 
     writeLocalEvalFlags({ keamananKetat: nextStrict, tampilkanKunci: nextKunci });
 
-    await gasPost('savePengaturan', {
+    const pengPayload: Record<string, unknown> = {
       PIN_GURU: pinToSave,
       KKTP: nextKktp,
       TOKEN_GLOBAL: String(data.pengaturan.TOKEN_GLOBAL || ''),
@@ -129,6 +147,11 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       STRICT_MODE: nextStrict,
       TAMPILKAN_KUNCI: nextKunci,
       KUNCI_JAWABAN_AKTIF: nextKunci,
+    };
+
+    await gasPost('savePengaturan', {
+      pengaturan: pengPayload,
+      ...pengPayload,
     });
   };
 
@@ -188,21 +211,78 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
     }
   };
 
+  const handleSavePinOnly = async () => {
+    const pinBaru = newPin.trim();
+    if (pinBaru.length < 4) {
+      onNotify('warning', 'PIN terlalu pendek', 'PIN baru wajib minimal 4 digit/karakter.');
+      return;
+    }
+
+    setSavingPin(true);
+    try {
+      await gasPost('savePengaturan', {
+        pengaturan: { PIN_GURU: pinBaru },
+        PIN_GURU: pinBaru,
+      });
+
+      writeLocalPengaturan({ PIN_GURU: pinBaru });
+      onPengaturanChange?.({ PIN_GURU: pinBaru });
+      setNewPin('');
+      onNotify('success', 'PIN Guru berhasil diperbarui', 'PIN baru langsung aktif untuk akses Panel Guru.');
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal menyimpan PIN baru', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
   const handleSavePengaturan = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPin.trim() && newPin.trim().length < 4) {
+    const pinBaru = newPin.trim();
+    if (pinBaru && pinBaru.length < 4) {
       onNotify('warning', 'PIN terlalu pendek', 'Gunakan minimal 4 karakter untuk PIN baru.');
       return;
     }
 
     setSavingSettings(true);
     try {
-      const pinToSave = newPin.trim() ? newPin.trim() : expectedPin;
-      await persistPengaturan({ pinVal: pinToSave });
+      const pengObj: Record<string, unknown> = {
+        NAMA_KEPSEK: namaKepsek.trim(),
+        NIP_KEPSEK: nipKepsek.trim(),
+        NAMA_GURU: namaGuru.trim(),
+        NIP_GURU: nipGuru.trim(),
+        KKTP: Number(kktp || 75),
+        TOKEN_GLOBAL: String(data.pengaturan.TOKEN_GLOBAL || ''),
+        TOKEN_UH: String(data.pengaturan.TOKEN_UH || ''),
+        TOKEN_STS: String(data.pengaturan.TOKEN_STS || ''),
+        TOKEN_SAS: String(data.pengaturan.TOKEN_SAS || ''),
+        TOKEN_SAT: String(data.pengaturan.TOKEN_SAT || ''),
+        KEAMANAN_KETAT: keamananKetat,
+        TAMPILKAN_KUNCI: tampilkanKunci,
+        ...(pinBaru ? { PIN_GURU: pinBaru } : {}),
+      };
 
+      await gasPost('savePengaturan', {
+        pengaturan: pengObj,
+        ...pengObj,
+        PIN_GURU: pinBaru || expectedPin,
+        STRICT_MODE: keamananKetat,
+        KUNCI_JAWABAN_AKTIF: tampilkanKunci,
+      });
+
+      const localPatch: Partial<PengaturanData> = {
+        NAMA_KEPSEK: namaKepsek.trim(),
+        NIP_KEPSEK: nipKepsek.trim(),
+        NAMA_GURU: namaGuru.trim(),
+        NIP_GURU: nipGuru.trim(),
+        ...(pinBaru ? { PIN_GURU: pinBaru } : {}),
+      };
+      writeLocalPengaturan(localPatch);
+      onPengaturanChange?.(localPatch);
       setNewPin('');
-      await onRefreshData();
       onNotify('success', 'Pengaturan kelas disimpan', 'Perubahan PIN dan pengesahan laporan berhasil diperbarui.');
+      await onRefreshData();
     } catch (err) {
       onNotify('error', 'Gagal menyimpan pengaturan', err instanceof Error ? err.message : undefined);
     } finally {
@@ -489,6 +569,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           >
             <GuruAdminDriveTab
               administrasi={data.administrasi}
+              onAdministrasiChange={onAdministrasiChange}
               onRefreshData={onRefreshData}
               onNotify={onNotify}
             />
@@ -703,6 +784,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       materi={data.materi}
                       soal={data.soal}
                       daftarMapel={data.daftarMapel}
+                      onMateriChange={onMateriChange}
+                      onSoalChange={onSoalChange}
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
                     />
@@ -714,6 +797,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       materi={data.materi}
                       soal={data.soal}
                       daftarMapel={data.daftarMapel}
+                      onMateriChange={onMateriChange}
+                      onSoalChange={onSoalChange}
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
                     />
@@ -724,8 +809,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       logEvaluasi={data.logEvaluasi}
                       raportSem1={data.raportSem1}
                       raportSem2={data.raportSem2}
+                      administrasi={data.administrasi}
                       pengaturan={data.pengaturan}
                       daftarMapel={data.daftarMapel}
+                      onAdministrasiChange={onAdministrasiChange}
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
                       initialSection={akademikTab === 'raport' ? 'raport1' : 'evaluasi'}
@@ -766,8 +853,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 </h2>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <div className="space-y-3">
+                <label className="block text-xs font-semibold text-slate-700">
                   Ubah PIN Guru (Kosongkan jika tidak diubah)
                 </label>
                 <input
@@ -777,6 +864,15 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                   placeholder="PIN baru minimal 4 digit"
                   className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-200 rounded-xl"
                 />
+                <button
+                  type="button"
+                  disabled={savingPin || savingSettings}
+                  onClick={handleSavePinOnly}
+                  className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-indigo-700 hover:bg-indigo-800 border border-indigo-600 rounded-xl disabled:opacity-50"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{savingPin ? 'Menyimpan PIN...' : 'Simpan PIN Baru'}</span>
+                </button>
               </div>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">

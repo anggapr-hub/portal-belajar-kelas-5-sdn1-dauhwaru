@@ -11,7 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { fileToBase64 } from '../../services/gasApi';
+import { buildDriveImageCandidates, fileToBase64 } from '../../services/gasApi';
 import { HasilGasingItem } from '../../types';
 
 interface GasingAnnotationModalProps {
@@ -43,26 +43,6 @@ const SIZE_OPTIONS = [
   { label: 'Tebal', value: 10 },
 ];
 
-function extractDriveId(url: string): string | null {
-  const m1 = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
-  if (m1?.[1]) return m1[1];
-  const m2 = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (m2?.[1]) return m2[1];
-  return null;
-}
-
-function buildImageCandidates(rawUrl?: string): string[] {
-  if (!rawUrl) return [];
-  const trimmed = rawUrl.trim();
-  const id = extractDriveId(trimmed);
-  if (!id) return [trimmed];
-  return [
-    `https://lh3.googleusercontent.com/d/${id}=w1600`,
-    `https://drive.google.com/thumbnail?id=${id}&sz=w1600`,
-    trimmed,
-  ];
-}
-
 export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   item,
   saving,
@@ -78,8 +58,8 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
 
   // Background image loading (supports Drive URLs + local override + CORS compositing)
-  const rawPhotoUrl = item.Foto_Siswa_URL || item.File_URL || '';
-  const candidates = useMemo(() => buildImageCandidates(rawPhotoUrl), [rawPhotoUrl]);
+  const rawPhotoUrl = item.Link_Foto_Drive || item.Foto_Siswa_URL || item.File_URL || '';
+  const candidates = useMemo(() => buildDriveImageCandidates(rawPhotoUrl), [rawPhotoUrl]);
   const [candidateIdx, setCandidateIdx] = useState(0);
   const [localBgUrl, setLocalBgUrl] = useState<string | null>(null);
   const [corsBgImage, setCorsBgImage] = useState<HTMLImageElement | null>(null);

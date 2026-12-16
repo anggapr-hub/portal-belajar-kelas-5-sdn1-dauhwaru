@@ -9,7 +9,17 @@ import { TopBar } from './components/TopBar';
 import { GuruArea, PanelGuruView } from './components/guru/PanelGuruView';
 import { DEFAULT_MAPEL_LIST } from './constants';
 import { fetchAllPortalData } from './services/gasApi';
-import { AppView, GasingSoalItem, MateriItem, PortalData, SyncStatus, ToastMessage } from './types';
+import {
+  AdministrasiDocItem,
+  AppView,
+  GasingSoalItem,
+  MateriItem,
+  PengaturanData,
+  PortalData,
+  SoalItem,
+  SyncStatus,
+  ToastMessage,
+} from './types';
 
 const INITIAL_DATA: PortalData = {
   pengaturan: {
@@ -118,10 +128,43 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [examLocked, refreshData]);
 
-  const handleMateriDirectRefresh = useCallback((freshList: MateriItem[]) => {
+  const handleMateriChange = useCallback(
+    (updater: MateriItem[] | ((prev: MateriItem[]) => MateriItem[])) => {
+      setData((prev) => ({
+        ...prev,
+        materi: typeof updater === 'function' ? updater(prev.materi) : updater,
+      }));
+    },
+    []
+  );
+
+  const handleSoalChange = useCallback(
+    (updater: SoalItem[] | ((prev: SoalItem[]) => SoalItem[])) => {
+      setData((prev) => ({
+        ...prev,
+        soal: typeof updater === 'function' ? updater(prev.soal) : updater,
+      }));
+    },
+    []
+  );
+
+  const handleAdministrasiChange = useCallback(
+    (updater: AdministrasiDocItem[] | ((prev: AdministrasiDocItem[]) => AdministrasiDocItem[])) => {
+      setData((prev) => ({
+        ...prev,
+        administrasi: typeof updater === 'function' ? updater(prev.administrasi) : updater,
+      }));
+    },
+    []
+  );
+
+  const handlePengaturanChange = useCallback((patch: Partial<PengaturanData>) => {
     setData((prev) => ({
       ...prev,
-      materi: freshList,
+      pengaturan: {
+        ...prev.pengaturan,
+        ...patch,
+      },
     }));
   }, []);
 
@@ -190,7 +233,7 @@ export default function App() {
             <RuangBelajarView
               materi={data.materi}
               daftarMapel={data.daftarMapel}
-              onRefreshMateri={handleMateriDirectRefresh}
+              onRefreshMateri={handleMateriChange}
               onNotify={notify}
             />
           )}
@@ -223,6 +266,10 @@ export default function App() {
               guruArea={guruArea}
               onGuruAreaChange={handleGuruAreaChange}
               onUnlockChange={setGuruUnlocked}
+              onPengaturanChange={handlePengaturanChange}
+              onMateriChange={handleMateriChange}
+              onSoalChange={handleSoalChange}
+              onAdministrasiChange={handleAdministrasiChange}
               onGasingSoalChange={handleGasingSoalChange}
               onRefreshData={() => refreshData(true)}
               onNotify={notify}

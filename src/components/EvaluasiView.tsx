@@ -15,7 +15,14 @@ import {
   X,
 } from 'lucide-react';
 import { BULAN_INDO, DEFAULT_MAPEL_LIST, JENIS_TES_OPTIONS, getMapelLabel } from '../constants';
-import { formatWaktuIndo, gasPost, parseDetailJawaban, resolveActiveToken } from '../services/gasApi';
+import {
+  formatWaktuIndo,
+  gasPost,
+  isNonPgTipe,
+  normalizeMapelCode,
+  parseDetailJawaban,
+  resolveActiveToken,
+} from '../services/gasApi';
 import {
   DetailJawabanItem,
   JenisTes,
@@ -23,6 +30,7 @@ import {
   PengaturanData,
   SoalItem,
 } from '../types';
+import { DriveImage } from './DriveImage';
 
 interface EvaluasiViewProps {
   soal: SoalItem[];
@@ -137,7 +145,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
       if (item.Semester && item.Semester !== semester) return false;
       const itemJenis = String(item.Jenis_Tes || '').toUpperCase();
       if (itemJenis && itemJenis !== 'SEMUA' && !itemJenis.includes(jenisTes)) return false;
-      if (item.Mapel !== selectedMapel) return false;
+      if (normalizeMapelCode(item.Mapel) !== normalizeMapelCode(selectedMapel)) return false;
       return true;
     });
   }, [soal, semester, jenisTes, selectedMapel]);
@@ -183,12 +191,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           const ans = (currentAnswers[q.ID_Soal] || '').trim();
           const bobot = Number(q.Bobot || 1);
 
-          if (q.Tipe_Soal === 'Uraian') {
+          if (isNonPgTipe(q.Tipe_Soal)) {
             hasUraian = true;
             return {
               idSoal: q.ID_Soal,
               pertanyaan: q.Pertanyaan,
-              tipe: 'Uraian',
+              tipe: q.Tipe_Soal || 'Uraian',
               jawabanSiswa: ans,
               kunciJawaban: q.Kunci_Jawaban || '',
               benar: null,
@@ -239,6 +247,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           Skor: skorAkhir,
           Pelanggaran_Tab: currentViolations,
           Detail_Jawaban: JSON.stringify(detailJawaban),
+          Status_Koreksi: hasUraian ? 'Menunggu Koreksi Guru' : 'Selesai',
         });
 
         if (document.fullscreenElement && document.exitFullscreen) {
@@ -262,7 +271,9 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           autoReason ? 'Evaluasi Terkirim Otomatis' : 'Evaluasi Berhasil Dikirim',
           autoReason
             ? `${autoReason} Jawaban Anda telah disimpan ke server.`
-            : `Skor Pilihan Ganda Anda: ${skorAkhir}. Data berhasil dicatat.`
+            : hasUraian
+            ? 'Jawaban disimpan. Soal uraian/isian akan dikoreksi oleh guru.'
+            : `Skor Akhir Anda: ${skorAkhir}. Data berhasil dicatat.`
         );
 
         await onRefreshData();
@@ -368,7 +379,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
     const questionsToUse = strictMode ? shuffleArray(paketQuestions) : [...paketQuestions];
     const prepared: PreparedSoal[] = questionsToUse.map((q) => {
-      if (q.Tipe_Soal === 'Uraian') {
+      if (isNonPgTipe(q.Tipe_Soal)) {
         return { soal: q, options: [] };
       }
       const rawOpts: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> = [
@@ -416,7 +427,10 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         if (filterResultJenis !== 'Semua' && !String(row.Jenis_Tes).toUpperCase().includes(filterResultJenis)) {
           return false;
         }
-        if (filterResultMapel !== 'Semua' && row.Mapel !== filterResultMapel) {
+        if (
+          filterResultMapel !== 'Semua' &&
+          normalizeMapelCode(row.Mapel) !== normalizeMapelCode(filterResultMapel)
+        ) {
           return false;
         }
         if (q) {
@@ -478,7 +492,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           <div className="flex items-center justify-between gap-3 mb-4 pb-4 border-b border-slate-100">
             <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-800 tabular-nums">
               Soal {currentIdx + 1}/{preparedQuestions.length} ·{' '}
-              {currentQ.Tipe_Soal === 'Uraian' ? 'Uraian / Isian' : 'Pilihan Ganda'}
+              {isNonPgTipe(currentQ.Tipe_Soal) ? currentQ.Tipe_Soal : 'Pilihan Ganda'}
             </span>
             {currentQ.Kisi_Kisi && (
               <span className="text-xs text-slate-500 truncate max-w-xs" title={currentQ.Kisi_Kisi}>
@@ -493,31 +507,30 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
           {currentQ.Gambar_URL && (
             <div className="mb-6">
-              <img
+              <DriveImage
                 src={currentQ.Gambar_URL}
                 alt={`Ilustrasi soal ${currentIdx + 1}`}
-                referrerPolicy="no-referrer"
                 className="max-h-72 rounded-xl border border-slate-200 object-contain"
               />
             </div>
           )}
 
-          {currentQ.Tipe_Soal === 'Uraian' ? (
+          {isNonPgTipe(currentQ.Tipe_Soal) ? (
             <div>
               <label
                 htmlFor="uraian-answer"
                 className="block text-xs font-semibold text-slate-700 mb-2"
               >
-                Jawaban Uraian:
+                Jawaban {currentQ.Tipe_Soal}:
               </label>
               <textarea
                 id="uraian-answer"
-                rows={5}
+                rows={currentQ.Tipe_Soal.toLowerCase().includes('isian') ? 2 : 5}
                 value={answers[currentQ.ID_Soal] || ''}
                 onChange={(e) =>
                   setAnswers((prev) => ({ ...prev, [currentQ.ID_Soal]: e.target.value }))
                 }
-                placeholder="Ketik jawaban uraian..."
+                placeholder={`Ketik jawaban ${currentQ.Tipe_Soal.toLowerCase()}...`}
                 className="w-full p-3.5 text-sm sm:text-base border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 bg-slate-50 focus:bg-white ui-smooth"
               />
             </div>
@@ -676,19 +689,27 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       Evaluasi Selesai · {lastResult.idHasil}
                     </p>
                     <div className="flex flex-wrap items-center gap-3 mt-1">
-                      <h2 className="text-xl font-bold text-slate-900">
-                        Skor PG:{' '}
-                        <span className="font-mono tabular-nums text-emerald-800">
-                          {lastResult.skor}
+                      {lastResult.hasUraian && lastResult.totalPG === 0 ? (
+                        <h2 className="text-lg font-bold text-amber-800">
+                          Menunggu Koreksi Guru
+                        </h2>
+                      ) : (
+                        <h2 className="text-xl font-bold text-slate-900">
+                          {lastResult.hasUraian ? 'Skor PG Sementara:' : 'Skor Akhir:'}{' '}
+                          <span className="font-mono tabular-nums text-emerald-800">
+                            {lastResult.skor}
+                          </span>
+                        </h2>
+                      )}
+                      {lastResult.totalPG > 0 && (
+                        <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                          Benar {lastResult.benarPG}/{lastResult.totalPG} · Tab{' '}
+                          {lastResult.pelanggaran}/3
                         </span>
-                      </h2>
-                      <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                        Benar {lastResult.benarPG}/{lastResult.totalPG} · Tab{' '}
-                        {lastResult.pelanggaran}/3
-                      </span>
+                      )}
                       {lastResult.hasUraian && (
                         <span className="text-xs font-semibold text-amber-800">
-                          · Menunggu koreksi uraian
+                          · Menunggu koreksi guru (Uraian/Isian)
                         </span>
                       )}
                     </div>
@@ -723,15 +744,16 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {lastResult.detailJawaban.map((item, idx) => {
+                      const nonPg = isNonPgTipe(item.tipe);
                       const ansOptText =
-                        item.tipe === 'PG' ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
+                        !nonPg ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
                       const keyOptText =
-                        item.tipe === 'PG' ? getOptionText(item.idSoal, item.kunciJawaban) : '';
+                        !nonPg ? getOptionText(item.idSoal, item.kunciJawaban) : '';
                       return (
                         <div
                           key={`${item.idSoal}-${idx}`}
                           className={`rounded-xl border p-4 space-y-2 ${
-                            item.tipe === 'Uraian'
+                            nonPg
                               ? 'bg-amber-50/50 border-amber-200'
                               : item.benar
                               ? 'bg-emerald-50/60 border-emerald-200'
@@ -744,14 +766,14 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             </span>
                             <span
                               className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                item.tipe === 'Uraian'
+                                nonPg
                                   ? 'bg-amber-100 text-amber-800'
                                   : item.benar
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : 'bg-rose-100 text-rose-800'
                               }`}
                             >
-                              {item.tipe === 'Uraian'
+                              {nonPg
                                 ? 'Dinilai Guru'
                                 : item.benar
                                 ? 'Benar'
@@ -1141,7 +1163,9 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     {filteredHasil.map((row) => {
                       const tuntas = Number(row.Skor) >= kktp;
                       const detail = parseDetailJawaban(row.Detail_Jawaban);
-                      const hasPendingEssay = detail.some((d) => d.tipe === 'Uraian' && d.benar === null);
+                      const hasPendingEssay =
+                        row.Status_Koreksi !== 'Sudah Dikoreksi' &&
+                        detail.some((d) => isNonPgTipe(d.tipe) && d.benar === null);
                       return (
                         <tr key={row.ID_Hasil} className="hover:bg-blue-50/40 ui-smooth">
                           <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
@@ -1156,22 +1180,31 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </td>
                           <td className="py-3 px-4 text-slate-600">{row.Paket_Soal}</td>
                           <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-slate-900">
-                            {row.Skor}
+                            {hasPendingEssay && Number(row.Skor) === 0 ? '-' : row.Skor}
                           </td>
                           <td className="py-3 px-4">
                             <span
                               className={`inline-flex items-center gap-1.5 text-xs font-bold ${
-                                tuntas ? 'text-emerald-700' : 'text-amber-700'
+                                hasPendingEssay
+                                  ? 'text-amber-700'
+                                  : tuntas
+                                  ? 'text-emerald-700'
+                                  : 'text-amber-700'
                               }`}
                             >
-                              {tuntas ? (
+                              {hasPendingEssay ? (
+                                <Clock className="w-3.5 h-3.5" />
+                              ) : tuntas ? (
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                               ) : (
                                 <AlertTriangle className="w-3.5 h-3.5" />
                               )}
                               <span>
-                                {tuntas ? 'Tuntas' : 'Perlu Bimbingan'}
-                                {hasPendingEssay ? ' (Ada Uraian)' : ''}
+                                {hasPendingEssay
+                                  ? 'Menunggu Koreksi Guru'
+                                  : tuntas
+                                  ? 'Tuntas'
+                                  : 'Perlu Bimbingan'}
                               </span>
                             </span>
                           </td>
@@ -1225,15 +1258,16 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
                 <div className="p-6 overflow-y-auto space-y-3">
                   {parseDetailJawaban(reviewRow.Detail_Jawaban).map((item, idx) => {
+                    const nonPg = isNonPgTipe(item.tipe);
                     const ansOptText =
-                      item.tipe === 'PG' ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
+                      !nonPg ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
                     const keyOptText =
-                      item.tipe === 'PG' ? getOptionText(item.idSoal, item.kunciJawaban) : '';
+                      !nonPg ? getOptionText(item.idSoal, item.kunciJawaban) : '';
                     return (
                       <div
                         key={`${item.idSoal}-${idx}`}
                         className={`rounded-xl border p-4 space-y-2 ${
-                          item.tipe === 'Uraian'
+                          nonPg
                             ? 'bg-amber-50/50 border-amber-200'
                             : item.benar
                             ? 'bg-emerald-50/60 border-emerald-200'
@@ -1246,15 +1280,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </span>
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              item.tipe === 'Uraian'
+                              nonPg
                                 ? 'bg-amber-100 text-amber-800'
                                 : item.benar
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {item.tipe === 'Uraian'
-                              ? 'Uraian'
+                            {nonPg
+                              ? item.tipe
                               : item.benar
                               ? 'Benar'
                               : 'Kurang Tepat'}

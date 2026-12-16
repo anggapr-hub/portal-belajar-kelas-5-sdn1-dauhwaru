@@ -21,11 +21,14 @@ export interface MateriItem {
   ID_Materi: string;
   Semester: string;
   Mapel: string;
+  Bab_Topik?: string;
   Topik?: string;
   Judul_Materi: string;
   Ringkasan_Materi: string;
   Isi_Materi: string;
+  Link_Video_Youtube?: string;
   Video_URL?: string;
+  Link_Dokumen_Drive?: string;
   Dokumen_URL?: string;
   Status?: string;
   Tanggal?: string;
@@ -38,8 +41,9 @@ export interface SoalItem {
   Jenis_Tes: string;
   Mapel: string;
   Paket_Soal: string;
+  Bab_Topik?: string;
   Status: string;
-  Tipe_Soal: 'PG' | 'Uraian' | string;
+  Tipe_Soal: 'PG' | 'Uraian' | 'Isian Singkat' | string;
   Pertanyaan: string;
   Gambar_URL?: string;
   Opsi_A?: string;
@@ -55,7 +59,7 @@ export interface SoalItem {
 export interface DetailJawabanItem {
   idSoal: string;
   pertanyaan: string;
-  tipe: 'PG' | 'Uraian' | string;
+  tipe: 'PG' | 'Uraian' | 'Isian Singkat' | string;
   jawabanSiswa: string;
   kunciJawaban?: string;
   benar?: boolean | null;
@@ -111,10 +115,12 @@ export interface HasilGasingItem {
   ID_Paket: string;
   Nama_Siswa: string;
   No_Absen: string | number;
+  Link_Foto_Drive?: string;
   Foto_Siswa_URL?: string;
   File_URL?: string;
   Nilai_Guru?: string | number;
   Catatan_Guru?: string;
+  Link_Foto_Koreksi?: string;
   Foto_Koreksi_URL?: string;
   Status?: string;
   [key: string]: unknown;
@@ -126,8 +132,11 @@ export interface AdministrasiDocItem {
   Tahun_Pelajaran: string;
   Semester: string;
   Kategori: string;
+  Judul_Dokumen?: string;
   Judul: string;
+  Link_Drive?: string;
   File_URL: string;
+  Catatan?: string;
   Keterangan?: string;
   MimeType?: string;
   [key: string]: unknown;

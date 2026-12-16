@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   Camera,
@@ -21,6 +21,7 @@ import {
   parseGasingQuestions,
 } from '../services/gasApi';
 import { GasingSoalItem, HasilGasingItem } from '../types';
+import { DriveImage } from './DriveImage';
 
 interface GasingViewProps {
   gasingSoal: GasingSoalItem[];
@@ -48,6 +49,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
 
   // Results search
   const [searchQuery, setSearchQuery] = useState('');
+  const questionsSectionRef = useRef<HTMLDivElement>(null);
 
   const activePackages = useMemo(() => {
     return gasingSoal.filter((item) => {
@@ -114,6 +116,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
         fileBase64: encoded.base64,
         fileName: encoded.fileName,
         mimeType: encoded.mimeType,
+        targetFolder: '04_Aset_Soal_&_GASING/GASING_01_Hasil_Siswa',
       });
 
       setSelectedFile(null);
@@ -241,7 +244,15 @@ export const GasingView: React.FC<GasingViewProps> = ({
                       <button
                         key={`${pkgId || 'pkg'}-${idx}`}
                         type="button"
-                        onClick={() => setSelectedPaketId(pkgId)}
+                        onClick={() => {
+                          setSelectedPaketId(pkgId);
+                          window.setTimeout(() => {
+                            questionsSectionRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }, 60);
+                        }}
                         className={`ui-smooth text-left p-4 rounded-xl border ${
                           selected
                             ? 'border-[#0D9488] bg-[#F0FDFA] shadow-[0_8px_18px_-4px_rgba(13,148,136,0.26)]'
@@ -260,7 +271,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
             </div>
 
             {currentPaket && (
-              <div className="surface-card rounded-2xl p-6">
+              <div ref={questionsSectionRef} className="surface-card rounded-2xl p-6 scroll-mt-24">
                 <div className="pb-4 mb-5 border-b border-slate-100">
                   <p className="text-xs font-bold text-amber-700 mb-1">
                     {currentPaket.Semester} · {getGasingPackageId(currentPaket) || '-'}
@@ -379,24 +390,43 @@ export const GasingView: React.FC<GasingViewProps> = ({
               </div>
 
               <div>
-                <span className="block text-xs font-semibold text-slate-700 mb-1.5">
+                <span className="block text-xs font-semibold text-slate-700 mb-2">
                   Foto Buku Tulis <span className="text-rose-600">*</span>
                 </span>
-                <label className="flex flex-col items-center justify-center p-6 border-2 border-dashed border-emerald-300/90 rounded-xl bg-emerald-50/40 hover:bg-emerald-50/80 hover:border-emerald-500 ui-smooth cursor-pointer text-center">
-                  <Camera className="w-7 h-7 text-emerald-700 mb-2" />
-                  <span className="text-sm font-semibold text-slate-800">
-                    {selectedFile ? selectedFile.name : 'Pilih atau Ambil Foto Jawaban'}
-                  </span>
-                  <span className="text-xs text-slate-500 mt-1">
-                    JPG, PNG, WEBP · Maks. 15 MB
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="sr-only"
-                  />
-                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-emerald-300/90 rounded-xl bg-emerald-50/40 hover:bg-emerald-50/80 hover:border-emerald-500 ui-smooth cursor-pointer text-center">
+                    <Camera className="w-6 h-6 text-emerald-700 mb-1.5" />
+                    <span className="text-xs sm:text-sm font-bold text-slate-800">
+                      Ambil Foto Kamera
+                    </span>
+                    <span className="text-[11px] text-slate-500 mt-0.5">Langsung jepret</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handleFileChange}
+                      className="sr-only"
+                    />
+                  </label>
+                  <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-teal-300/90 rounded-xl bg-teal-50/40 hover:bg-teal-50/80 hover:border-teal-500 ui-smooth cursor-pointer text-center">
+                    <ImageIcon className="w-6 h-6 text-teal-700 mb-1.5" />
+                    <span className="text-xs sm:text-sm font-bold text-slate-800">
+                      Pilih dari Galeri
+                    </span>
+                    <span className="text-[11px] text-slate-500 mt-0.5">JPG, PNG · Maks. 15 MB</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleFileChange}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                {selectedFile && (
+                  <p className="text-xs font-medium text-emerald-800 mt-2 truncate">
+                    File terpilih: {selectedFile.name}
+                  </p>
+                )}
               </div>
 
               {previewUrl && (
@@ -464,7 +494,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
               {filteredHasil.map((item) => {
                 const nilaiStr = String(item.Nilai_Guru ?? '').trim();
                 const sudahDinilai = nilaiStr !== '';
-                const fotoSiswa = item.Foto_Siswa_URL || item.File_URL;
+                const fotoSiswa = item.Link_Foto_Drive || item.Foto_Siswa_URL || item.File_URL;
+                const fotoKoreksi = item.Link_Foto_Koreksi || item.Foto_Koreksi_URL;
                 return (
                   <article
                     key={item.ID_Gasing}
@@ -505,6 +536,19 @@ export const GasingView: React.FC<GasingViewProps> = ({
                           <p className="leading-relaxed whitespace-pre-line">{item.Catatan_Guru}</p>
                         </div>
                       )}
+
+                      {fotoKoreksi && (
+                        <div className="mb-3 rounded-xl overflow-hidden border border-emerald-200 bg-emerald-50/40 p-2">
+                          <p className="text-[11px] font-bold text-emerald-800 mb-1.5">
+                            Pratinjau Hasil Koreksi Guru:
+                          </p>
+                          <DriveImage
+                            src={fotoKoreksi}
+                            alt={`Hasil koreksi ${item.Nama_Siswa}`}
+                            className="w-full max-h-48 object-contain rounded-lg bg-white"
+                          />
+                        </div>
+                      )}
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
@@ -520,9 +564,9 @@ export const GasingView: React.FC<GasingViewProps> = ({
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
-                      {item.Foto_Koreksi_URL && (
+                      {fotoKoreksi && (
                         <a
-                          href={item.Foto_Koreksi_URL}
+                          href={fotoKoreksi}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800"

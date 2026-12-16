@@ -152,7 +152,7 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
 
     setSaving(true);
     try {
-      await gasPost('savePengaturan', {
+      const pengPayload = {
         PIN_GURU: String(pengaturan.PIN_GURU || '123456').trim(),
         KKTP: effectiveKktp,
         TOKEN_GLOBAL: serialized,
@@ -169,6 +169,10 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
         STRICT_MODE: effectiveStrict,
         TAMPILKAN_KUNCI: effectiveKunci,
         KUNCI_JAWABAN_AKTIF: effectiveKunci,
+      };
+      await gasPost('savePengaturan', {
+        pengaturan: pengPayload,
+        ...pengPayload,
       });
 
       await onRefreshData();

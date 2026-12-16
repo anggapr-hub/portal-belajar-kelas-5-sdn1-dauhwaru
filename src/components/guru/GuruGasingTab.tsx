@@ -19,6 +19,7 @@ import {
   parseGasingQuestions,
 } from '../../services/gasApi';
 import { GasingSoalItem, HasilGasingItem } from '../../types';
+import { DriveImage } from '../DriveImage';
 import { GasingAnnotationModal } from './GasingAnnotationModal';
 
 interface GuruGasingTabProps {
@@ -177,9 +178,11 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         ID_Gasing: gradingItem.ID_Gasing,
         Nilai_Guru: payload.nilaiGuru,
         Catatan_Guru: payload.catatanGuru,
+        Status: 'Sudah Dikoreksi',
         fileBase64: payload.fileBase64,
         fileName: payload.fileName,
         mimeType: payload.mimeType,
+        targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
       });
 
       onNotify(
@@ -296,7 +299,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredSubmissions.map((item) => {
-                    const fotoSiswa = item.Foto_Siswa_URL || item.File_URL;
+                    const fotoSiswa = item.Link_Foto_Drive || item.Foto_Siswa_URL || item.File_URL;
+                    const fotoKoreksi = item.Link_Foto_Koreksi || item.Foto_Koreksi_URL;
                     const sudahDinilai = String(item.Nilai_Guru ?? '').trim() !== '';
                     return (
                       <tr key={item.ID_Gasing} className="hover:bg-slate-50/70">
@@ -311,31 +315,47 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           {item.Semester} · <span className="font-mono">{item.ID_Paket}</span>
                         </td>
                         <td className="py-3 px-4">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {fotoSiswa ? (
-                              <a
-                                href={fotoSiswa}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                          <div className="flex items-center gap-3">
+                            {fotoSiswa && (
+                              <button
+                                type="button"
+                                onClick={() => setGradingItem(item)}
+                                title="Klik untuk melihat & mengoreksi foto"
+                                className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0 hover:border-emerald-500 transition-colors"
                               >
-                                <span>Foto Siswa</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            ) : (
-                              <span className="text-xs text-slate-400">-</span>
+                                <DriveImage
+                                  src={fotoSiswa}
+                                  alt={`Thumbnail ${item.Nama_Siswa}`}
+                                  className="w-full h-full object-cover"
+                                />
+                              </button>
                             )}
-                            {item.Foto_Koreksi_URL && (
-                              <a
-                                href={item.Foto_Koreksi_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
-                              >
-                                <span>Hasil Coretan</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            )}
+                            <div className="flex flex-col gap-1">
+                              {fotoSiswa ? (
+                                <a
+                                  href={fotoSiswa}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                                >
+                                  <span>Foto Siswa</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              ) : (
+                                <span className="text-xs text-slate-400">-</span>
+                              )}
+                              {fotoKoreksi && (
+                                <a
+                                  href={fotoKoreksi}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+                                >
+                                  <span>Hasil Coretan</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
                           </div>
                         </td>
                         <td className="py-3 px-4">

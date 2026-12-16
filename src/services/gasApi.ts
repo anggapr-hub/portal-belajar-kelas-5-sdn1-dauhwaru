@@ -48,46 +48,159 @@ export function normalizeSemester(val: unknown): string {
   return raw;
 }
 
+export function normalizeMapelCode(val: unknown): string {
+  const raw = asStr(val).trim();
+  if (!raw) return 'Bhs_Indonesia';
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (
+    cleaned === 'bhs indonesia' ||
+    cleaned === 'bahasa indonesia' ||
+    cleaned === 'b indonesia' ||
+    cleaned === 'b. indonesia' ||
+    cleaned === 'bindo'
+  ) {
+    return 'Bhs_Indonesia';
+  }
+  if (cleaned === 'matematika' || cleaned === 'mtk' || cleaned === 'mat') {
+    return 'Matematika';
+  }
+  if (
+    cleaned === 'ipas' ||
+    cleaned === 'ilmu pengetahuan alam dan sosial' ||
+    cleaned === 'ipa' ||
+    cleaned === 'ips'
+  ) {
+    return 'IPAS';
+  }
+  if (
+    cleaned === 'pkn' ||
+    cleaned === 'ppkn' ||
+    cleaned.includes('pendidikan pancasila') ||
+    cleaned === 'pancasila'
+  ) {
+    return 'PKN';
+  }
+  if (cleaned === 'kka kls 5' || cleaned === 'kka kelas 5' || cleaned === 'kka 5') {
+    return 'KKA_Kls_5';
+  }
+  if (cleaned === 'kka kls 6' || cleaned === 'kka kelas 6' || cleaned === 'kka 6') {
+    return 'KKA_Kls_6';
+  }
+  if (cleaned === 'seni rupa' || cleaned === 'seni') {
+    return 'Seni_Rupa';
+  }
+  if (
+    cleaned === 'bahasa bali' ||
+    cleaned === 'bhs bali' ||
+    cleaned === 'b bali' ||
+    cleaned === 'b. bali' ||
+    cleaned === 'bali'
+  ) {
+    return 'Bahasa_Bali';
+  }
+  return raw;
+}
+
+export function isNonPgTipe(tipe?: string): boolean {
+  const s = asStr(tipe).trim().toLowerCase();
+  return s.includes('uraian') || s.includes('isian') || s.includes('essay');
+}
+
+export function extractGoogleDriveId(url?: string): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  const m1 = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (m1?.[1]) return m1[1];
+  const m2 = trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (m2?.[1] && trimmed.includes('google.com')) return m2[1];
+  const m3 = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (m3?.[1]) return m3[1];
+  return null;
+}
+
+export function buildDriveImageCandidates(rawUrl?: string): string[] {
+  if (!rawUrl) return [];
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return [];
+  const id = extractGoogleDriveId(trimmed);
+  if (!id) return [trimmed];
+  return [
+    `https://lh3.googleusercontent.com/d/${id}=w1600`,
+    `https://drive.google.com/uc?export=view&id=${id}`,
+    `https://drive.google.com/thumbnail?id=${id}&sz=w1600`,
+    trimmed,
+  ];
+}
+
+export function toDrivePreviewUrl(rawUrl?: string): string {
+  if (!rawUrl) return '';
+  const trimmed = rawUrl.trim();
+  const id = extractGoogleDriveId(trimmed);
+  if (id) {
+    return `https://drive.google.com/file/d/${id}/preview`;
+  }
+  return trimmed;
+}
+
 export function normalizeMateri(raw: Record<string, unknown>, idx: number): MateriItem {
+  const topik = asStr(pick(raw, ['Bab_Topik', 'bab_topik', 'Topik', 'Bab', 'Topik_Materi', 'topik'], ''));
+  const videoUrl = asStr(
+    pick(raw, ['Link_Video_Youtube', 'link_video_youtube', 'Video_URL', 'Link_YouTube', 'Link_Video', 'YouTube', 'Video'], '')
+  );
+  const dokumenUrl = asStr(
+    pick(raw, ['Link_Dokumen_Drive', 'link_dokumen_drive', 'Dokumen_URL', 'Link_Drive', 'Link_Dokumen', 'Dokumen', 'Drive_URL'], '')
+  );
   return {
     ...raw,
-    ID_Materi: asStr(pick(raw, ['ID_Materi', 'Kode_Materi', 'Kode', 'id', 'ID'], `MTR-${idx + 1}`)),
+    ID_Materi: asStr(pick(raw, ['ID_Materi', 'id_materi', 'Kode_Materi', 'Kode', 'id', 'ID'], `MTR-${idx + 1}`)),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Mapel: asStr(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mapel'], 'Bhs_Indonesia')),
-    Topik: asStr(pick(raw, ['Topik', 'Bab', 'Topik_Materi', 'topik'], '')),
-    Judul_Materi: asStr(pick(raw, ['Judul_Materi', 'Judul', 'judul', 'title'], 'Materi Tanpa Judul')),
-    Ringkasan_Materi: asStr(pick(raw, ['Ringkasan_Materi', 'Ringkasan', 'ringkasan', 'Deskripsi'], '')),
-    Isi_Materi: asStr(pick(raw, ['Isi_Materi', 'Isi', 'Konten', 'konten', 'Materi'], '')),
-    Video_URL: asStr(pick(raw, ['Video_URL', 'Link_YouTube', 'Link_Video', 'YouTube', 'Video'], '')),
-    Dokumen_URL: asStr(pick(raw, ['Dokumen_URL', 'Link_Drive', 'Link_Dokumen', 'Dokumen', 'Drive_URL'], '')),
+    Mapel: normalizeMapelCode(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mapel'], 'Bhs_Indonesia')),
+    Bab_Topik: topik,
+    Topik: topik,
+    Judul_Materi: asStr(pick(raw, ['Judul_Materi', 'judul_materi', 'Judul', 'judul', 'title'], 'Materi Tanpa Judul')),
+    Ringkasan_Materi: asStr(pick(raw, ['Ringkasan_Materi', 'ringkasan_materi', 'Ringkasan', 'ringkasan', 'Deskripsi'], '')),
+    Isi_Materi: asStr(pick(raw, ['Isi_Materi', 'isi_materi', 'Isi', 'Konten', 'konten', 'Materi', 'Uraian'], '')),
+    Link_Video_Youtube: videoUrl,
+    Video_URL: videoUrl,
+    Link_Dokumen_Drive: dokumenUrl,
+    Dokumen_URL: dokumenUrl,
     Status: asStr(pick(raw, ['Status', 'status'], 'Aktif')),
     Tanggal: asStr(pick(raw, ['Tanggal', 'Waktu', 'Updated_At'], '')),
   };
 }
 
 export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalItem {
-  const tipeRaw = asStr(pick(raw, ['Tipe_Soal', 'Tipe', 'Jenis_Soal', 'tipe'], 'PG')).toLowerCase();
-  const tipe: 'PG' | 'Uraian' =
-    tipeRaw.includes('uraian') || tipeRaw.includes('isian') || tipeRaw.includes('essay') ? 'Uraian' : 'PG';
+  const tipeRaw = asStr(pick(raw, ['Tipe_Soal', 'tipe_soal', 'Tipe', 'Jenis_Soal', 'tipe'], 'PG')).toLowerCase();
+  const tipe: 'PG' | 'Uraian' | 'Isian Singkat' = tipeRaw.includes('isian')
+    ? 'Isian Singkat'
+    : tipeRaw.includes('uraian') || tipeRaw.includes('essay')
+    ? 'Uraian'
+    : 'PG';
 
   return {
     ...raw,
-    ID_Soal: asStr(pick(raw, ['ID_Soal', 'Kode_Soal', 'id', 'ID'], `SL-${idx + 1}`)),
+    ID_Soal: asStr(pick(raw, ['ID_Soal', 'id_soal', 'Kode_Soal', 'id', 'ID'], `SL-${idx + 1}`)),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'Jenis_Evaluasi', 'Kategori_Tes', 'Jenis'], 'UH')),
-    Mapel: asStr(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mapel'], 'Bhs_Indonesia')),
-    Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'Paket', 'paket'], 'Paket 1')),
+    Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'jenis_tes', 'Jenis_Evaluasi', 'Kategori_Tes', 'Jenis'], 'UH')),
+    Mapel: normalizeMapelCode(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mapel'], 'Bhs_Indonesia')),
+    Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'paket_soal', 'Paket', 'paket'], 'Paket 1')),
+    Bab_Topik: asStr(pick(raw, ['Bab_Topik', 'bab_topik', 'Topik', 'Bab'], '')),
     Status: asStr(pick(raw, ['Status', 'status'], 'Aktif')),
     Tipe_Soal: tipe,
-    Pertanyaan: asStr(pick(raw, ['Pertanyaan', 'Soal', 'Teks_Soal', 'pertanyaan'], '')),
-    Gambar_URL: asStr(pick(raw, ['Gambar_URL', 'Link_Gambar', 'Gambar', 'Image_URL'], '')),
-    Opsi_A: asStr(pick(raw, ['Opsi_A', 'Pilihan_A', 'A', 'opsiA'], '')),
-    Opsi_B: asStr(pick(raw, ['Opsi_B', 'Pilihan_B', 'B', 'opsiB'], '')),
-    Opsi_C: asStr(pick(raw, ['Opsi_C', 'Pilihan_C', 'C', 'opsiC'], '')),
-    Opsi_D: asStr(pick(raw, ['Opsi_D', 'Pilihan_D', 'D', 'opsiD'], '')),
-    Kunci_Jawaban: asStr(pick(raw, ['Kunci_Jawaban', 'Kunci', 'Jawaban_Benar', 'kunci'], '')),
-    Kisi_Kisi: asStr(pick(raw, ['Kisi_Kisi', 'Indikator', 'Kisi', 'Kompetensi'], '')),
-    Bobot: asNum(pick(raw, ['Bobot', 'Skor_Maks', 'Poin'], 1), 1),
+    Pertanyaan: asStr(pick(raw, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], '')),
+    Gambar_URL: asStr(pick(raw, ['Gambar_URL', 'gambar_url', 'Link_Gambar', 'Gambar', 'Image_URL'], '')),
+    Opsi_A: asStr(pick(raw, ['Opsi_A', 'opsi_a', 'Pilihan_A', 'A', 'opsiA'], '')),
+    Opsi_B: asStr(pick(raw, ['Opsi_B', 'opsi_b', 'Pilihan_B', 'B', 'opsiB'], '')),
+    Opsi_C: asStr(pick(raw, ['Opsi_C', 'opsi_c', 'Pilihan_C', 'C', 'opsiC'], '')),
+    Opsi_D: asStr(pick(raw, ['Opsi_D', 'opsi_d', 'Pilihan_D', 'D', 'opsiD'], '')),
+    Kunci_Jawaban: asStr(pick(raw, ['Kunci_Jawaban', 'kunci_jawaban', 'Kunci', 'Jawaban_Benar', 'kunci'], '')),
+    Kisi_Kisi: asStr(pick(raw, ['Kisi_Kisi', 'kisi_kisi', 'Indikator', 'Kisi', 'Kompetensi'], '')),
+    Bobot: asNum(pick(raw, ['Bobot', 'bobot', 'Skor_Maks', 'Poin'], 1), 1),
   };
 }
 
@@ -255,24 +368,52 @@ export function normalizeGasingSoal(raw: Record<string, unknown>, idx: number): 
 }
 
 export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number): HasilGasingItem {
-  const rawNilai = pick(raw, ['Nilai_Guru', 'Nilai', 'Skor'], '');
+  const rawNilai = pick(raw, ['Nilai_Guru', 'nilai_guru', 'Nilai', 'Skor'], '');
+  const fotoSiswa = asStr(
+    pick(
+      raw,
+      [
+        'Link_Foto_Drive',
+        'link_foto_drive',
+        'Foto_Siswa_URL',
+        'Link_Foto',
+        'File_URL',
+        'Foto_URL',
+        'URL_Foto',
+        'Drive_URL',
+      ],
+      ''
+    )
+  );
+  const fotoKoreksi = asStr(
+    pick(
+      raw,
+      [
+        'Link_Foto_Koreksi',
+        'link_foto_koreksi',
+        'Foto_Koreksi_URL',
+        'Koreksi_URL',
+        'Link_Koreksi',
+        'File_Koreksi_URL',
+      ],
+      ''
+    )
+  );
   return {
     ...raw,
-    ID_Gasing: asStr(pick(raw, ['ID_Gasing', 'ID', 'id'], `HG-${idx + 1}`)),
+    ID_Gasing: asStr(pick(raw, ['ID_Gasing', 'id_gasing', 'ID', 'id'], `HG-${idx + 1}`)),
     Waktu: asStr(pick(raw, ['Waktu', 'Tanggal', 'Timestamp'], '')),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    ID_Paket: asStr(pick(raw, ['ID_Paket', 'Paket', 'ID_Soal'], '')),
-    Nama_Siswa: asStr(pick(raw, ['Nama_Siswa', 'Nama', 'Siswa'], '')),
-    No_Absen: asStr(pick(raw, ['No_Absen', 'Absen', 'No'], '')),
-    Foto_Siswa_URL: asStr(
-      pick(raw, ['Foto_Siswa_URL', 'Link_Foto', 'File_URL', 'Foto_URL', 'URL_Foto', 'Drive_URL'], '')
-    ),
-    File_URL: asStr(pick(raw, ['File_URL', 'Foto_Siswa_URL', 'Link_Foto', 'URL'], '')),
+    ID_Paket: asStr(pick(raw, ['ID_Paket', 'id_paket', 'Paket', 'ID_Soal'], '')),
+    Nama_Siswa: asStr(pick(raw, ['Nama_Siswa', 'nama_siswa', 'Nama', 'Siswa'], '')),
+    No_Absen: asStr(pick(raw, ['No_Absen', 'no_absen', 'Absen', 'No'], '')),
+    Link_Foto_Drive: fotoSiswa,
+    Foto_Siswa_URL: fotoSiswa,
+    File_URL: fotoSiswa,
     Nilai_Guru: typeof rawNilai === 'number' ? rawNilai : asStr(rawNilai, ''),
-    Catatan_Guru: asStr(pick(raw, ['Catatan_Guru', 'Catatan', 'Feedback'], '')),
-    Foto_Koreksi_URL: asStr(
-      pick(raw, ['Foto_Koreksi_URL', 'Koreksi_URL', 'Link_Koreksi', 'File_Koreksi_URL'], '')
-    ),
+    Catatan_Guru: asStr(pick(raw, ['Catatan_Guru', 'catatan_guru', 'Catatan', 'Feedback'], '')),
+    Link_Foto_Koreksi: fotoKoreksi,
+    Foto_Koreksi_URL: fotoKoreksi,
     Status: asStr(pick(raw, ['Status', 'status'], '')),
   };
 }
@@ -284,7 +425,7 @@ export function normalizeLogEvaluasi(raw: Record<string, unknown>, idx: number):
     Waktu: asStr(pick(raw, ['Waktu', 'Tanggal', 'Timestamp'], '')),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
     Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'Jenis', 'Kategori'], 'UH')),
-    Mapel: asStr(pick(raw, ['Mapel', 'Mata_Pelajaran'], '')),
+    Mapel: normalizeMapelCode(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mapel'], '')),
     Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'Paket'], '')),
     Nama_Siswa: asStr(pick(raw, ['Nama_Siswa', 'Nama', 'Siswa'], '')),
     No_Absen: asStr(pick(raw, ['No_Absen', 'Absen'], '')),
@@ -298,16 +439,24 @@ export function normalizeLogEvaluasi(raw: Record<string, unknown>, idx: number):
 }
 
 export function normalizeAdminDoc(raw: Record<string, unknown>, idx: number): AdministrasiDocItem {
+  const judul = asStr(
+    pick(raw, ['Judul_Dokumen', 'judul_dokumen', 'Judul', 'Nama_Dokumen', 'Nama_File'], 'Dokumen Administrasi')
+  );
+  const fileUrl = asStr(pick(raw, ['Link_Drive', 'link_drive', 'File_URL', 'URL', 'Drive_URL', 'Link'], ''));
+  const catatan = asStr(pick(raw, ['Catatan', 'catatan', 'Keterangan', 'Deskripsi'], ''));
   return {
     ...raw,
-    ID_Admin: asStr(pick(raw, ['ID_Admin', 'ID_Doc', 'ID', 'id'], `ADM-${idx + 1}`)),
+    ID_Admin: asStr(pick(raw, ['ID_Admin', 'id_admin', 'ID_Doc', 'ID', 'id'], `ADM-${idx + 1}`)),
     Waktu: asStr(pick(raw, ['Waktu', 'Tanggal', 'Timestamp'], '')),
-    Tahun_Pelajaran: asStr(pick(raw, ['Tahun_Pelajaran', 'Tahun_Ajaran', 'Tahun'], '2025 - 2026')),
+    Tahun_Pelajaran: asStr(pick(raw, ['Tahun_Pelajaran', 'tahun_pelajaran', 'Tahun_Ajaran', 'Tahun'], '2025 - 2026')),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Kategori: asStr(pick(raw, ['Kategori', 'Jenis_Dokumen', 'Kategori_Dokumen'], 'Lainnya')),
-    Judul: asStr(pick(raw, ['Judul', 'Nama_Dokumen', 'Nama_File', 'Judul_Dokumen'], 'Dokumen Administrasi')),
-    File_URL: asStr(pick(raw, ['File_URL', 'Link_Drive', 'URL', 'Drive_URL', 'Link'], '')),
-    Keterangan: asStr(pick(raw, ['Keterangan', 'Catatan', 'Deskripsi'], '')),
+    Kategori: asStr(pick(raw, ['Kategori', 'kategori', 'Jenis_Dokumen', 'Kategori_Dokumen'], 'Lainnya')),
+    Judul_Dokumen: judul,
+    Judul: judul,
+    Link_Drive: fileUrl,
+    File_URL: fileUrl,
+    Catatan: catatan,
+    Keterangan: catatan,
   };
 }
 
@@ -395,6 +544,7 @@ export async function gasPost<T = Record<string, unknown>>(
 }
 
 const EVAL_FLAGS_STORAGE_KEY = 'portal_k5_eval_flags_v1';
+const PENGATURAN_STORAGE_KEY = 'portal_k5_pengaturan_v1';
 
 export function readLocalEvalFlags(): { keamananKetat?: boolean; tampilkanKunci?: boolean } {
   try {
@@ -414,6 +564,48 @@ export function writeLocalEvalFlags(flags: { keamananKetat: boolean; tampilkanKu
   }
 }
 
+export function readLocalPengaturan(): Partial<PengaturanData> {
+  try {
+    const raw = localStorage.getItem(PENGATURAN_STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as Partial<PengaturanData>;
+  } catch {
+    return {};
+  }
+}
+
+export function writeLocalPengaturan(patch: Partial<PengaturanData>): void {
+  try {
+    const current = readLocalPengaturan();
+    localStorage.setItem(PENGATURAN_STORAGE_KEY, JSON.stringify({ ...current, ...patch }));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function parsePengaturanObject(rawVal: unknown): Record<string, unknown> {
+  if (!rawVal) return {};
+  if (Array.isArray(rawVal)) {
+    const out: Record<string, unknown> = {};
+    (rawVal as Array<Record<string, unknown>>).forEach((row) => {
+      if (row && typeof row === 'object') {
+        const k = asStr(pick(row, ['Key', 'key', 'Nama', 'Parameter', 'Setting', 'Kode'], ''), '').trim();
+        const v = row.Value ?? row.value ?? row.Nilai ?? row.nilai ?? row.Isi ?? '';
+        if (k) {
+          out[k] = v;
+        } else {
+          Object.assign(out, row);
+        }
+      }
+    });
+    return out;
+  }
+  if (typeof rawVal === 'object') {
+    return rawVal as Record<string, unknown>;
+  }
+  return {};
+}
+
 function parseOptionalBool(val: unknown): boolean | undefined {
   if (val === undefined || val === null || val === '') return undefined;
   if (typeof val === 'boolean') return val;
@@ -426,8 +618,9 @@ function parseOptionalBool(val: unknown): boolean | undefined {
 export async function fetchAllPortalData(): Promise<PortalData> {
   const raw = await gasGet<Record<string, unknown>>('getAllData');
 
-  const rawPengaturan = (raw.pengaturan ?? {}) as Record<string, unknown>;
+  const rawPengaturan = parsePengaturanObject(raw.pengaturan);
   const localFlags = readLocalEvalFlags();
+  const localPengaturan = readLocalPengaturan();
 
   const strictFromServer = parseOptionalBool(
     rawPengaturan.KEAMANAN_KETAT ?? rawPengaturan.STRICT_MODE ?? rawPengaturan.Mode_Keamanan_Ketat
@@ -439,18 +632,50 @@ export async function fetchAllPortalData(): Promise<PortalData> {
   );
   const tampilkanKunciBool = kunciFromServer ?? localFlags.tampilkanKunci ?? false;
 
+  const serverPin = asStr(pick(rawPengaturan, ['PIN_GURU', 'pin_guru', 'PIN'], ''), '').trim();
+  const localPin = asStr(localPengaturan.PIN_GURU, '').trim();
+  const resolvedPin = serverPin || localPin || '123456';
+
+  const resolvedKepsek = asStr(
+    pick(rawPengaturan, ['NAMA_KEPSEK', 'nama_kepsek', 'Kepala_Sekolah'], ''),
+    ''
+  ).trim() || asStr(localPengaturan.NAMA_KEPSEK, '');
+  const resolvedNipKepsek = asStr(
+    pick(rawPengaturan, ['NIP_KEPSEK', 'nip_kepsek'], ''),
+    ''
+  ).trim() || asStr(localPengaturan.NIP_KEPSEK, '');
+  const resolvedGuru = asStr(
+    pick(rawPengaturan, ['NAMA_GURU', 'nama_guru', 'Wali_Kelas'], ''),
+    ''
+  ).trim() || asStr(localPengaturan.NAMA_GURU, '');
+  const resolvedNipGuru = asStr(
+    pick(rawPengaturan, ['NIP_GURU', 'nip_guru'], ''),
+    ''
+  ).trim() || asStr(localPengaturan.NIP_GURU, '');
+
   const pengaturan: PengaturanData = {
+    ...localPengaturan,
     ...rawPengaturan,
-    PIN_GURU: asStr(rawPengaturan.PIN_GURU, '123456'),
-    KKTP: asNum(rawPengaturan.KKTP, 75),
+    PIN_GURU: resolvedPin,
+    KKTP: asNum(rawPengaturan.KKTP ?? localPengaturan.KKTP, 75),
     TOKEN_GLOBAL: asStr(rawPengaturan.TOKEN_GLOBAL, ''),
-    NAMA_KEPSEK: asStr(rawPengaturan.NAMA_KEPSEK, ''),
-    NIP_KEPSEK: asStr(rawPengaturan.NIP_KEPSEK, ''),
-    NAMA_GURU: asStr(rawPengaturan.NAMA_GURU, ''),
-    NIP_GURU: asStr(rawPengaturan.NIP_GURU, ''),
+    NAMA_KEPSEK: resolvedKepsek,
+    NIP_KEPSEK: resolvedNipKepsek,
+    NAMA_GURU: resolvedGuru,
+    NIP_GURU: resolvedNipGuru,
     KEAMANAN_KETAT: strictBool,
     TAMPILKAN_KUNCI: tampilkanKunciBool,
   };
+
+  if (serverPin || resolvedKepsek || resolvedGuru) {
+    writeLocalPengaturan({
+      ...(serverPin ? { PIN_GURU: serverPin } : {}),
+      ...(resolvedKepsek ? { NAMA_KEPSEK: resolvedKepsek } : {}),
+      ...(resolvedNipKepsek ? { NIP_KEPSEK: resolvedNipKepsek } : {}),
+      ...(resolvedGuru ? { NAMA_GURU: resolvedGuru } : {}),
+      ...(resolvedNipGuru ? { NIP_GURU: resolvedNipGuru } : {}),
+    });
+  }
 
   const materiArr = Array.isArray(raw.materi)
     ? (raw.materi as Array<Record<string, unknown>>).map(normalizeMateri)
@@ -479,7 +704,7 @@ export async function fetchAllPortalData(): Promise<PortalData> {
 
   const daftarMapel =
     Array.isArray(raw.daftarMapel) && raw.daftarMapel.length > 0
-      ? (raw.daftarMapel as string[])
+      ? Array.from(new Set((raw.daftarMapel as string[]).map((m) => normalizeMapelCode(m))))
       : DEFAULT_MAPEL_LIST;
 
   return {

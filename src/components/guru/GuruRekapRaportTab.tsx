@@ -1,16 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Download,
+  ExternalLink,
   Eye,
   FileSpreadsheet,
   FileText,
+  Folder,
   Printer,
   RefreshCw,
+  Trash2,
+  Upload,
   X,
 } from 'lucide-react';
-import { DEFAULT_MAPEL_LIST, getMapelLabel } from '../../constants';
-import { formatWaktuIndo, gasPost, parseDetailJawaban } from '../../services/gasApi';
-import { DetailJawabanItem, LogEvaluasiItem, PengaturanData, RaportRow } from '../../types';
+import { DEFAULT_MAPEL_LIST, TAHUN_PELAJARAN_PRESETS, getMapelLabel } from '../../constants';
+import {
+  fileToBase64,
+  formatWaktuIndo,
+  gasPost,
+  isNonPgTipe,
+  normalizeMapelCode,
+  parseDetailJawaban,
+  toDrivePreviewUrl,
+} from '../../services/gasApi';
+import {
+  AdministrasiDocItem,
+  DetailJawabanItem,
+  LogEvaluasiItem,
+  PengaturanData,
+  RaportRow,
+} from '../../types';
 import {
   buildDocHtmlDocument,
   downloadBlob,
@@ -23,8 +41,12 @@ interface GuruRekapRaportTabProps {
   logEvaluasi: LogEvaluasiItem[];
   raportSem1: RaportRow[];
   raportSem2: RaportRow[];
+  administrasi?: AdministrasiDocItem[];
   pengaturan: PengaturanData;
   daftarMapel: string[];
+  onAdministrasiChange?: (
+    updater: AdministrasiDocItem[] | ((prev: AdministrasiDocItem[]) => AdministrasiDocItem[])
+  ) => void;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
   initialSection?: 'evaluasi' | 'raport1' | 'raport2';
@@ -34,8 +56,10 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   logEvaluasi,
   raportSem1,
   raportSem2,
+  administrasi = [],
   pengaturan,
   daftarMapel,
+  onAdministrasiChange,
   onRefreshData,
   onNotify,
   initialSection = 'evaluasi',
@@ -64,6 +88,29 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   // KOP Preview modal
   const [showKopPreview, setShowKopPreview] = useState(false);
 
+  // Arsip Evaluasi & Raport (Google Drive)
+  const [arsipTahun, setArsipTahun] = useState<string>(TAHUN_PELAJARAN_PRESETS[0]);
+  const [arsipSemester, setArsipSemester] = useState<'Semester 1' | 'Semester 2'>(
+    initialSection === 'raport2' ? 'Semester 2' : 'Semester 1'
+  );
+  const [arsipJudul, setArsipJudul] = useState('');
+  const [arsipCatatan, setArsipCatatan] = useState('');
+  const [arsipFile, setArsipFile] = useState<File | null>(null);
+  const [previewArsipDoc, setPreviewArsipDoc] = useState<AdministrasiDocItem | null>(null);
+
+  useEffect(() => {
+    if (section === 'raport1') setArsipSemester('Semester 1');
+    if (section === 'raport2') setArsipSemester('Semester 2');
+  }, [section]);
+
+  const nilaiArchives = useMemo(() => {
+    return administrasi.filter(
+      (doc) =>
+        doc.Kategori === 'Daftar_Nilai' ||
+        /nilai|raport|evaluasi|ulangan/i.test(`${doc.Judul_Dokumen || doc.Judul} ${doc.Kategori}`)
+    );
+  }, [administrasi]);
+
   const filteredEvaluasi = useMemo(() => {
     return [...logEvaluasi]
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
@@ -71,7 +118,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         if (filterJenis !== 'SEMUA' && !String(r.Jenis_Tes).toUpperCase().includes(filterJenis)) {
           return false;
         }
-        if (filterMapel !== 'Semua' && r.Mapel !== filterMapel) return false;
+        if (filterMapel !== 'Semua' && normalizeMapelCode(r.Mapel) !== normalizeMapelCode(filterMapel)) {
+          return false;
+        }
         return true;
       });
   }, [logEvaluasi, filterJenis, filterMapel]);
@@ -136,15 +185,15 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       const updatedDetails: DetailJawabanItem[] = details.map((d) => {
         const bobot = Number(d.bobot || 1);
         totalBobot += bobot;
-        const skorItem =
-          d.tipe === 'Uraian'
-            ? Math.min(bobot, Math.max(0, Number(essayScores[d.idSoal] || 0)))
-            : Number(d.benar ? bobot : 0);
+        const nonPg = isNonPgTipe(d.tipe);
+        const skorItem = nonPg
+          ? Math.min(bobot, Math.max(0, Number(essayScores[d.idSoal] || 0)))
+          : Number(d.benar ? bobot : 0);
         earned += skorItem;
         return {
           ...d,
           skorItem,
-          benar: d.tipe === 'Uraian' ? skorItem >= bobot * 0.5 : d.benar,
+          benar: nonPg ? skorItem >= bobot * 0.5 : d.benar,
         };
       });
       const finalScore = totalBobot > 0 ? Math.round((earned / totalBobot) * 100) : gradingRow.Skor;
@@ -156,7 +205,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         Status_Koreksi: 'Sudah Dikoreksi',
       });
 
-      onNotify('success', 'Koreksi uraian disimpan', `Skor akhir ${gradingRow.Nama_Siswa}: ${finalScore}`);
+      onNotify('success', 'Koreksi jawaban disimpan', `Skor akhir ${gradingRow.Nama_Siswa}: ${finalScore}`);
       setGradingRow(null);
       await onRefreshData();
     } catch (err) {
@@ -165,6 +214,91 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         'Gagal menyimpan koreksi uraian',
         err instanceof Error ? err.message : 'Pastikan endpoint backend mendukung koreksi uraian.'
       );
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
+  const handleArsipFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      onNotify('warning', 'Ukuran file melebihi batas', 'Maksimal ukuran file unggahan adalah 15 MB.');
+      return;
+    }
+    setArsipFile(file);
+    if (!arsipJudul.trim()) {
+      setArsipJudul(file.name.replace(/\.[^/.]+$/, ''));
+    }
+  };
+
+  const handleUploadArsipNilai = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!arsipJudul.trim()) {
+      onNotify('warning', 'Judul arsip wajib diisi');
+      return;
+    }
+    if (!arsipFile) {
+      onNotify('warning', 'Pilih berkas hasil evaluasi/raport terlebih dahulu');
+      return;
+    }
+
+    setSavingAction(true);
+    try {
+      const enc = await fileToBase64(arsipFile);
+      const res = await gasPost<Record<string, unknown>>('uploadAdminDoc', {
+        Tahun_Pelajaran: arsipTahun,
+        Semester: arsipSemester,
+        Kategori: 'Daftar_Nilai',
+        Judul_Dokumen: arsipJudul.trim(),
+        Judul: arsipJudul.trim(),
+        Catatan: arsipCatatan.trim(),
+        Keterangan: arsipCatatan.trim(),
+        Link_Drive: '',
+        File_URL: '',
+        fileBase64: enc.base64,
+        fileName: enc.fileName,
+        mimeType: enc.mimeType,
+        targetFolder: '02_Administrasi_Guru',
+      });
+
+      const returnedUrl = String(res.data?.Link_Drive ?? res.data?.File_URL ?? res.data?.url ?? '').trim();
+      const createdItem: AdministrasiDocItem = {
+        ID_Admin: String(res.data?.ID_Admin ?? `ADM-${Date.now().toString().slice(-5)}`),
+        Waktu: new Date().toISOString(),
+        Tahun_Pelajaran: arsipTahun,
+        Semester: arsipSemester,
+        Kategori: 'Daftar_Nilai',
+        Judul_Dokumen: arsipJudul.trim(),
+        Judul: arsipJudul.trim(),
+        Link_Drive: returnedUrl,
+        File_URL: returnedUrl,
+        Catatan: arsipCatatan.trim(),
+        Keterangan: arsipCatatan.trim(),
+      };
+      onAdministrasiChange?.((prev) => [createdItem, ...prev]);
+
+      onNotify('success', 'Arsip nilai berhasil diunggah ke Drive', arsipJudul.trim());
+      setArsipJudul('');
+      setArsipCatatan('');
+      setArsipFile(null);
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal mengunggah arsip nilai', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
+  const handleDeleteArsip = async (doc: AdministrasiDocItem) => {
+    setSavingAction(true);
+    try {
+      await gasPost('deleteAdminDoc', { ID_Admin: doc.ID_Admin });
+      onAdministrasiChange?.((prev) => prev.filter((d) => d.ID_Admin !== doc.ID_Admin));
+      onNotify('success', 'Arsip dihapus', `${doc.Judul_Dokumen || doc.Judul} telah dihapus.`);
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal menghapus arsip', err instanceof Error ? err.message : undefined);
     } finally {
       setSavingAction(false);
     }
@@ -430,7 +564,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {filteredEvaluasi.map((row) => {
                       const details = parseDetailJawaban(row.Detail_Jawaban);
-                      const hasEssay = details.some((d) => d.tipe === 'Uraian');
+                      const hasEssay = details.some((d) => isNonPgTipe(d.tipe));
                       const tuntas = Number(row.Skor) >= kktp;
                       return (
                         <tr key={row.ID_Hasil} className="hover:bg-slate-50/70">
@@ -676,6 +810,154 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         </div>
       )}
 
+      {/* Arsip Dokumen Hasil Evaluasi & Raport (Google Drive) */}
+      <div className="surface-card rounded-2xl p-5 sm:p-6 space-y-5 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              Arsip Dokumen Hasil Evaluasi &amp; Raport (Google Drive)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Unggah rekap nilai atau berkas raport (PDF/Word/Excel) ke folder Google Drive 02_Administrasi_Guru untuk pratinjau langsung.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-slate-600 tabular-nums">
+            {nilaiArchives.length} berkas tersimpan
+          </span>
+        </div>
+
+        <form onSubmit={handleUploadArsipNilai} className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+          <div className="lg:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Tahun Pelajaran</label>
+            <select
+              value={arsipTahun}
+              onChange={(e) => setArsipTahun(e.target.value)}
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            >
+              {TAHUN_PELAJARAN_PRESETS.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="lg:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Semester</label>
+            <select
+              value={arsipSemester}
+              onChange={(e) => setArsipSemester(e.target.value as 'Semester 1' | 'Semester 2')}
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            >
+              <option value="Semester 1">Semester 1</option>
+              <option value="Semester 2">Semester 2</option>
+            </select>
+          </div>
+          <div className="lg:col-span-3">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Judul Arsip</label>
+            <input
+              type="text"
+              value={arsipJudul}
+              onChange={(e) => setArsipJudul(e.target.value)}
+              placeholder="Contoh: Rekap Raport Semester 1"
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            />
+          </div>
+          <div className="lg:col-span-3">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Berkas (≤15 MB)</label>
+            <label className="flex items-center gap-2 px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-dashed border-slate-300 hover:border-blue-400 rounded-xl cursor-pointer truncate">
+              <Upload className="w-4 h-4 text-blue-600 shrink-0" />
+              <span className="truncate text-slate-700">
+                {arsipFile ? arsipFile.name : 'Pilih PDF / Word / Excel'}
+              </span>
+              <input
+                type="file"
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png"
+                onChange={handleArsipFileSelect}
+                className="sr-only"
+              />
+            </label>
+          </div>
+          <div className="lg:col-span-2">
+            <button
+              type="submit"
+              disabled={savingAction}
+              className="btn-depth w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl disabled:opacity-50"
+            >
+              <Upload className="w-4 h-4" />
+              <span>{savingAction ? 'Mengunggah...' : 'Unggah'}</span>
+            </button>
+          </div>
+          <div className="lg:col-span-12">
+            <input
+              type="text"
+              value={arsipCatatan}
+              onChange={(e) => setArsipCatatan(e.target.value)}
+              placeholder="Catatan arsip (opsional)..."
+              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl"
+            />
+          </div>
+        </form>
+
+        {nilaiArchives.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-xl">
+            <Folder className="w-7 h-7 text-slate-300 mx-auto mb-1.5" />
+            Belum ada arsip dokumen hasil evaluasi atau raport yang diunggah.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {nilaiArchives.map((doc) => {
+              const docTitle = doc.Judul_Dokumen || doc.Judul;
+              const docNote = doc.Catatan || doc.Keterangan;
+              const docUrl = doc.Link_Drive || doc.File_URL;
+              return (
+                <div key={doc.ID_Admin} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-blue-700 tabular-nums">
+                      {doc.Tahun_Pelajaran} · {doc.Semester}
+                      {doc.Waktu ? ` · ${formatWaktuIndo(doc.Waktu)}` : ''}
+                    </p>
+                    <p className="text-sm font-bold text-slate-900">{docTitle}</p>
+                    {docNote && <p className="text-xs text-slate-500">{docNote}</p>}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {docUrl && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewArsipDoc(doc)}
+                          className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Preview</span>
+                        </button>
+                        <a
+                          href={docUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl"
+                        >
+                          <span>Buka</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={savingAction}
+                      onClick={() => handleDeleteArsip(doc)}
+                      title="Hapus arsip"
+                      className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Modal Koreksi Uraian / Detail Jawaban */}
       {gradingRow && (
         <div
@@ -719,7 +1001,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   {d.kunciJawaban && (
                     <p className="text-xs text-slate-500">Kunci: {d.kunciJawaban}</p>
                   )}
-                  {d.tipe === 'Uraian' && (
+                  {isNonPgTipe(d.tipe) && (
                     <div className="pt-2 flex items-center gap-3">
                       <label className="text-xs font-semibold text-slate-700">
                         Skor Butir (0–{d.bobot || 1}):
@@ -851,6 +1133,61 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 <FileText className="w-4 h-4" />
                 <span>Unduh Detail (.doc)</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Preview Arsip Evaluasi & Raport Drive */}
+      {previewArsipDoc && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs no-print"
+          onClick={() => setPreviewArsipDoc(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-4xl w-full h-[85vh] flex flex-col overflow-hidden"
+          >
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-blue-700">
+                  {previewArsipDoc.Tahun_Pelajaran} · {previewArsipDoc.Semester}
+                </p>
+                <h3 className="text-base font-bold text-slate-900 truncate">
+                  {previewArsipDoc.Judul_Dokumen || previewArsipDoc.Judul}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {(previewArsipDoc.Link_Drive || previewArsipDoc.File_URL) && (
+                  <a
+                    href={previewArsipDoc.Link_Drive || previewArsipDoc.File_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl"
+                  >
+                    <span>Buka di Drive</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewArsipDoc(null)}
+                  className="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 bg-slate-100 p-2 sm:p-4">
+              <iframe
+                src={toDrivePreviewUrl(previewArsipDoc.Link_Drive || previewArsipDoc.File_URL)}
+                title={previewArsipDoc.Judul_Dokumen || previewArsipDoc.Judul}
+                className="w-full h-full rounded-xl border border-slate-200 bg-white"
+                allow="autoplay"
+              />
             </div>
           </div>
         </div>
