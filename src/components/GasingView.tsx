@@ -19,6 +19,11 @@ import {
   gasPost,
   getGasingPackageId,
   parseGasingQuestions,
+  resolveGasingFotoKoreksi,
+  resolveGasingFotoSiswa,
+  resolveGasingNamaSiswa,
+  resolveGasingNoAbsen,
+  toDriveFileOpenUrl,
 } from '../services/gasApi';
 import { GasingSoalItem, HasilGasingItem } from '../types';
 import { DriveImage } from './DriveImage';
@@ -111,8 +116,10 @@ export const GasingView: React.FC<GasingViewProps> = ({
       await gasPost('submitGasingSiswa', {
         Semester: currentPaket.Semester || 'Semester 1',
         ID_Paket: getGasingPackageId(currentPaket),
+        Judul_Paket: currentPaket.Judul || '',
         Nama_Siswa: namaSiswa.trim(),
         No_Absen: noAbsen.trim(),
+        Status: 'Belum Dikoreksi',
         fileBase64: encoded.base64,
         fileName: encoded.fileName,
         mimeType: encoded.mimeType,
@@ -494,8 +501,10 @@ export const GasingView: React.FC<GasingViewProps> = ({
               {filteredHasil.map((item) => {
                 const nilaiStr = String(item.Nilai_Guru ?? '').trim();
                 const sudahDinilai = nilaiStr !== '';
-                const fotoSiswa = item.Link_Foto_Drive || item.Foto_Siswa_URL || item.File_URL;
-                const fotoKoreksi = item.Link_Foto_Koreksi || item.Foto_Koreksi_URL;
+                const namaSiswaItem = resolveGasingNamaSiswa(item) || 'Siswa';
+                const noAbsenItem = resolveGasingNoAbsen(item) || '-';
+                const fotoSiswa = resolveGasingFotoSiswa(item);
+                const fotoKoreksi = resolveGasingFotoKoreksi(item);
                 return (
                   <article
                     key={item.ID_Gasing}
@@ -509,7 +518,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                             {formatWaktuIndo(item.Waktu)}
                           </p>
                           <h3 className="text-lg font-bold text-slate-900">
-                            {item.Nama_Siswa} (Absen {item.No_Absen})
+                            {namaSiswaItem} (Absen {noAbsenItem})
                           </h3>
                         </div>
 
@@ -554,7 +563,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
                       {fotoSiswa && (
                         <a
-                          href={fotoSiswa}
+                          href={toDriveFileOpenUrl(fotoSiswa)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
@@ -566,7 +575,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                       )}
                       {fotoKoreksi && (
                         <a
-                          href={fotoKoreksi}
+                          href={toDriveFileOpenUrl(fotoKoreksi)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800"

@@ -1,7 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { ExternalLink, Eye, Folder, Link as LinkIcon, Trash2, Upload, X } from 'lucide-react';
 import { ADMIN_CATEGORIES, TAHUN_PELAJARAN_PRESETS } from '../../constants';
-import { fileToBase64, formatWaktuIndo, gasPost, toDrivePreviewUrl } from '../../services/gasApi';
+import {
+  extractGoogleDriveId,
+  fileToBase64,
+  formatWaktuIndo,
+  gasPost,
+  getAdminDocSyncKeys,
+  markItemsDeleted,
+  toDriveFileOpenUrl,
+  toDrivePreviewUrl,
+} from '../../services/gasApi';
 import { AdministrasiDocItem } from '../../types';
 
 interface GuruAdminDriveTabProps {
@@ -151,9 +160,21 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   const handleDeleteDoc = async (doc: AdministrasiDocItem) => {
     setSaving(true);
     try {
-      await gasPost('deleteAdminDoc', { ID_Admin: doc.ID_Admin });
+      const docUrl = doc.Link_Drive || doc.File_URL || '';
+      const fileId = extractGoogleDriveId(docUrl) || '';
+      await gasPost('deleteAdminDoc', {
+        id: doc.ID_Admin,
+        ID_Admin: doc.ID_Admin,
+        kode: doc.ID_Admin,
+        fileId,
+        linkDrive: docUrl,
+        Link_Drive: docUrl,
+        File_URL: docUrl,
+        trashDriveFile: true,
+      });
+      markItemsDeleted('administrasi', getAdminDocSyncKeys(doc));
       onAdministrasiChange?.((prev) => prev.filter((d) => d.ID_Admin !== doc.ID_Admin));
-      onNotify('success', 'Dokumen dihapus', `${doc.Judul_Dokumen || doc.Judul} telah dihapus dari arsip.`);
+      onNotify('success', 'Dokumen dihapus', `${doc.Judul_Dokumen || doc.Judul} dan file Drive terkait telah dihapus.`);
       await onRefreshData();
     } catch (err) {
       onNotify('error', 'Gagal menghapus dokumen', err instanceof Error ? err.message : undefined);
@@ -415,7 +436,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                           <span>Preview</span>
                         </button>
                         <a
-                          href={docUrl}
+                          href={toDriveFileOpenUrl(docUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 border border-blue-600 rounded-xl"
@@ -466,7 +487,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               <div className="flex items-center gap-2 shrink-0">
                 {(previewDoc.Link_Drive || previewDoc.File_URL) && (
                   <a
-                    href={previewDoc.Link_Drive || previewDoc.File_URL}
+                    href={toDriveFileOpenUrl(previewDoc.Link_Drive || previewDoc.File_URL)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl"

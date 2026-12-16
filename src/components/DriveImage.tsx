@@ -5,6 +5,7 @@ interface DriveImageProps {
   src?: string;
   alt: string;
   className?: string;
+  fallback?: React.ReactNode;
   onAllFailed?: () => void;
 }
 
@@ -12,6 +13,7 @@ export const DriveImage: React.FC<DriveImageProps> = ({
   src,
   alt,
   className = '',
+  fallback = null,
   onAllFailed,
 }) => {
   const candidates = useMemo(() => buildDriveImageCandidates(src), [src]);
@@ -24,7 +26,7 @@ export const DriveImage: React.FC<DriveImageProps> = ({
   }, [src]);
 
   if (!src || candidates.length === 0 || failed) {
-    return null;
+    return <>{fallback}</>;
   }
 
   const currentUrl = candidates[idx];

@@ -13,9 +13,12 @@ import {
   AdministrasiDocItem,
   AppView,
   GasingSoalItem,
+  HasilGasingItem,
+  LogEvaluasiItem,
   MateriItem,
   PengaturanData,
   PortalData,
+  RaportRow,
   SoalItem,
   SyncStatus,
   ToastMessage,
@@ -178,6 +181,46 @@ export default function App() {
     []
   );
 
+  const handleLogEvaluasiChange = useCallback(
+    (updater: LogEvaluasiItem[] | ((prev: LogEvaluasiItem[]) => LogEvaluasiItem[])) => {
+      setData((prev) => ({
+        ...prev,
+        logEvaluasi: typeof updater === 'function' ? updater(prev.logEvaluasi) : updater,
+      }));
+    },
+    []
+  );
+
+  const handleHasilGasingChange = useCallback(
+    (updater: HasilGasingItem[] | ((prev: HasilGasingItem[]) => HasilGasingItem[])) => {
+      setData((prev) => ({
+        ...prev,
+        hasilGasing: typeof updater === 'function' ? updater(prev.hasilGasing) : updater,
+      }));
+    },
+    []
+  );
+
+  const handleRaportSem1Change = useCallback(
+    (updater: RaportRow[] | ((prev: RaportRow[]) => RaportRow[])) => {
+      setData((prev) => ({
+        ...prev,
+        raportSem1: typeof updater === 'function' ? updater(prev.raportSem1) : updater,
+      }));
+    },
+    []
+  );
+
+  const handleRaportSem2Change = useCallback(
+    (updater: RaportRow[] | ((prev: RaportRow[]) => RaportRow[])) => {
+      setData((prev) => ({
+        ...prev,
+        raportSem2: typeof updater === 'function' ? updater(prev.raportSem2) : updater,
+      }));
+    },
+    []
+  );
+
   const handleNavigate = (view: AppView) => {
     if (examLocked) return;
     if (view === 'beranda') {
@@ -271,6 +314,10 @@ export default function App() {
               onSoalChange={handleSoalChange}
               onAdministrasiChange={handleAdministrasiChange}
               onGasingSoalChange={handleGasingSoalChange}
+              onLogEvaluasiChange={handleLogEvaluasiChange}
+              onHasilGasingChange={handleHasilGasingChange}
+              onRaportSem1Change={handleRaportSem1Change}
+              onRaportSem2Change={handleRaportSem2Change}
               onRefreshData={() => refreshData(true)}
               onNotify={notify}
             />

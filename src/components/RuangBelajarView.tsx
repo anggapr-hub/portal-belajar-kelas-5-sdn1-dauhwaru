@@ -14,8 +14,11 @@ import { DEFAULT_MAPEL_LIST, getMapelLabel } from '../constants';
 import {
   extractYouTubeEmbedUrl,
   gasGet,
+  getMateriSyncKeys,
+  isItemMarkedDeleted,
   normalizeMapelCode,
   normalizeMateri,
+  toDriveFileOpenUrl,
   toDrivePreviewUrl,
 } from '../services/gasApi';
 import { MateriItem } from '../types';
@@ -66,10 +69,21 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
       const res = await gasGet<Record<string, unknown>>('getMateri');
       const rawList = Array.isArray(res.materi)
         ? (res.materi as Array<Record<string, unknown>>)
+        : Array.isArray(res.data)
+        ? (res.data as Array<Record<string, unknown>>)
         : Array.isArray(res)
         ? (res as Array<Record<string, unknown>>)
         : [];
-      const normalized = rawList.map(normalizeMateri);
+      const normalized = rawList
+        .map(normalizeMateri)
+        .filter(
+          (m) =>
+            (m.Judul_Materi !== 'Materi Tanpa Judul' ||
+              m.Ringkasan_Materi.trim() !== '' ||
+              m.Isi_Materi.trim() !== '' ||
+              (m.Bab_Topik || '').trim() !== '') &&
+            !isItemMarkedDeleted('materi', getMateriSyncKeys(m))
+        );
       if (onRefreshMateri) {
         onRefreshMateri(normalized);
       }
@@ -310,6 +324,11 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                 <h2 id="materi-modal-title" className="text-xl sm:text-2xl font-bold text-slate-900">
                   {selectedMateri.Judul_Materi}
                 </h2>
+                {(selectedMateri.Bab_Topik || selectedMateri.Topik) && (
+                  <p className="text-xs sm:text-sm font-semibold text-emerald-800 mt-1">
+                    Topik / Bab: {selectedMateri.Bab_Topik || selectedMateri.Topik}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -399,7 +418,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       <span>{showDocPreview ? 'Tutup Pratinjau' : 'Pratinjau Dokumen'}</span>
                     </button>
                     <a
-                      href={selectedDocUrl}
+                      href={toDriveFileOpenUrl(selectedDocUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn-depth inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"

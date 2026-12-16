@@ -4,19 +4,30 @@ import {
   Clock,
   Edit3,
   ExternalLink,
+  Image as ImageIcon,
   PenTool,
   Plus,
   Star,
   Trash2,
 } from 'lucide-react';
 import {
+  deepPick,
   extractGasingInstruksi,
   extractGasingRawSoal,
+  extractGoogleDriveId,
   formatGasingSoalForEdit,
   formatWaktuIndo,
   gasPost,
+  getGasingHasilSyncKeys,
   getGasingPackageId,
+  getGasingSoalSyncKeys,
+  markItemsDeleted,
   parseGasingQuestions,
+  resolveGasingFotoKoreksi,
+  resolveGasingFotoSiswa,
+  resolveGasingNamaSiswa,
+  resolveGasingNoAbsen,
+  toDriveFileOpenUrl,
 } from '../../services/gasApi';
 import { GasingSoalItem, HasilGasingItem } from '../../types';
 import { DriveImage } from '../DriveImage';
@@ -28,6 +39,9 @@ interface GuruGasingTabProps {
   onGasingSoalChange?: (
     updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])
   ) => void;
+  onHasilGasingChange?: (
+    updater: HasilGasingItem[] | ((prev: HasilGasingItem[]) => HasilGasingItem[])
+  ) => void;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
@@ -36,6 +50,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   gasingSoal,
   hasilGasing,
   onGasingSoalChange,
+  onHasilGasingChange,
   onRefreshData,
   onNotify,
 }) => {
@@ -144,10 +159,12 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
     try {
       await gasPost('deleteGasingSoal', {
         id: targetId,
+        kode: targetId,
         ID_Soal: targetId,
         ID_Paket: targetId,
       });
 
+      markItemsDeleted('gasingSoal', getGasingSoalSyncKeys(item));
       onGasingSoalChange?.((prev) =>
         prev.filter((p) => getGasingPackageId(p) !== targetId)
       );
@@ -164,17 +181,56 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
     }
   };
 
+  const handleDeleteHasilGasing = async (item: HasilGasingItem) => {
+    setSaving(true);
+    try {
+      const fotoSiswa = resolveGasingFotoSiswa(item);
+      const fotoKoreksi = resolveGasingFotoKoreksi(item);
+      const namaSiswa = resolveGasingNamaSiswa(item) || 'Siswa';
+      const siswaFileId = extractGoogleDriveId(fotoSiswa) || '';
+      const koreksiFileId = extractGoogleDriveId(fotoKoreksi) || '';
+      const fileIds = [siswaFileId, koreksiFileId].filter(Boolean);
+      const linkDrives = [fotoSiswa, fotoKoreksi].filter(Boolean);
+
+      await gasPost('deleteGasingHasil', {
+        id: item.ID_Gasing,
+        ID_Gasing: item.ID_Gasing,
+        kode: item.ID_Gasing,
+        fileId: siswaFileId || koreksiFileId,
+        koreksiFileId,
+        fileIds,
+        linkDrive: fotoSiswa || fotoKoreksi,
+        Link_Drive: fotoSiswa || fotoKoreksi,
+        Link_Foto_Drive: fotoSiswa,
+        Link_Foto_Koreksi: fotoKoreksi,
+        linkDrives,
+        trashDriveFile: true,
+      });
+
+      markItemsDeleted('gasingHasil', getGasingHasilSyncKeys(item));
+      onHasilGasingChange?.((prev) => prev.filter((h) => h.ID_Gasing !== item.ID_Gasing));
+      onNotify('success', 'Kiriman GASING dihapus', `Data ${namaSiswa} dan file Drive terkait telah dihapus.`);
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal menghapus kiriman GASING', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleAnnotationSubmit = async (payload: {
     nilaiGuru: string;
     catatanGuru: string;
     fileBase64: string;
     fileName: string;
     mimeType: string;
+    localPreviewDataUrl?: string;
   }) => {
     if (!gradingItem) return;
     setSaving(true);
     try {
-      await gasPost('gradeGasingGuru', {
+      const namaSiswa = resolveGasingNamaSiswa(gradingItem) || 'Siswa';
+      const res = await gasPost<Record<string, unknown>>('gradeGasingGuru', {
         ID_Gasing: gradingItem.ID_Gasing,
         Nilai_Guru: payload.nilaiGuru,
         Catatan_Guru: payload.catatanGuru,
@@ -185,10 +241,51 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
       });
 
+      const returnedKoreksiUrl = String(
+        deepPick(
+          res.data || res,
+          [
+            'Link_Foto_Koreksi',
+            'link_foto_koreksi',
+            'Foto_Koreksi_URL',
+            'foto_koreksi',
+            'hasil_koreksi',
+            'url_koreksi',
+            'koreksi_url',
+            'Link_Drive',
+            'File_URL',
+            'url',
+          ],
+          ''
+        )
+      ).trim();
+
+      const resolvedKoreksiUrl =
+        returnedKoreksiUrl ||
+        payload.localPreviewDataUrl ||
+        resolveGasingFotoKoreksi(gradingItem);
+
+      const updatedItem: HasilGasingItem = {
+        ...gradingItem,
+        Nilai_Guru: payload.nilaiGuru,
+        Catatan_Guru: payload.catatanGuru,
+        Status: 'Sudah Dikoreksi',
+        ...(resolvedKoreksiUrl
+          ? {
+              Link_Foto_Koreksi: resolvedKoreksiUrl,
+              Foto_Koreksi_URL: resolvedKoreksiUrl,
+            }
+          : {}),
+      };
+
+      onHasilGasingChange?.((prev) =>
+        prev.map((h) => (h.ID_Gasing === gradingItem.ID_Gasing ? updatedItem : h))
+      );
+
       onNotify(
         'success',
         'Koreksi GASING disimpan',
-        `Nilai ${payload.nilaiGuru} untuk ${gradingItem.Nama_Siswa} berhasil dikirim.`
+        `Nilai ${payload.nilaiGuru} untuk ${namaSiswa} berhasil dikirim.`
       );
       setGradingItem(null);
       await onRefreshData();
@@ -299,8 +396,10 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredSubmissions.map((item) => {
-                    const fotoSiswa = item.Link_Foto_Drive || item.Foto_Siswa_URL || item.File_URL;
-                    const fotoKoreksi = item.Link_Foto_Koreksi || item.Foto_Koreksi_URL;
+                    const noAbsen = resolveGasingNoAbsen(item);
+                    const namaSiswa = resolveGasingNamaSiswa(item);
+                    const fotoSiswa = resolveGasingFotoSiswa(item);
+                    const fotoKoreksi = resolveGasingFotoKoreksi(item);
                     const sudahDinilai = String(item.Nilai_Guru ?? '').trim() !== '';
                     return (
                       <tr key={item.ID_Gasing} className="hover:bg-slate-50/70">
@@ -308,32 +407,50 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           {formatWaktuIndo(item.Waktu)}
                         </td>
                         <td className="py-3 px-4 font-medium text-slate-900">
-                          <span className="font-mono text-slate-500 mr-1.5">#{item.No_Absen}</span>
-                          {item.Nama_Siswa}
+                          <span className="font-mono text-slate-500 mr-1.5">
+                            #{noAbsen || '-'}
+                          </span>
+                          <span>{namaSiswa || '-'}</span>
                         </td>
                         <td className="py-3 px-4 text-slate-600">
-                          {item.Semester} · <span className="font-mono">{item.ID_Paket}</span>
+                          {item.Semester} · <span className="font-mono">{item.ID_Paket || '-'}</span>
                         </td>
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-3">
+                          <div className="flex flex-wrap items-center gap-3">
                             {fotoSiswa && (
                               <button
                                 type="button"
                                 onClick={() => setGradingItem(item)}
-                                title="Klik untuk melihat & mengoreksi foto"
-                                className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0 hover:border-emerald-500 transition-colors"
+                                title="Klik untuk melihat & mengoreksi foto kiriman siswa"
+                                className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0 hover:border-emerald-500 transition-colors flex items-center justify-center"
                               >
                                 <DriveImage
                                   src={fotoSiswa}
-                                  alt={`Thumbnail ${item.Nama_Siswa}`}
+                                  alt={`Foto kiriman ${namaSiswa || 'siswa'}`}
                                   className="w-full h-full object-cover"
+                                  fallback={<ImageIcon className="w-4 h-4 text-slate-400" />}
+                                />
+                              </button>
+                            )}
+                            {fotoKoreksi && (
+                              <button
+                                type="button"
+                                onClick={() => setGradingItem(item)}
+                                title="Klik untuk melihat foto hasil koreksi guru"
+                                className="w-12 h-12 rounded-lg overflow-hidden border-2 border-emerald-400 bg-emerald-50 shrink-0 hover:border-emerald-600 transition-colors flex items-center justify-center"
+                              >
+                                <DriveImage
+                                  src={fotoKoreksi}
+                                  alt={`Hasil koreksi ${namaSiswa || 'siswa'}`}
+                                  className="w-full h-full object-cover"
+                                  fallback={<CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                                 />
                               </button>
                             )}
                             <div className="flex flex-col gap-1">
                               {fotoSiswa ? (
                                 <a
-                                  href={fotoSiswa}
+                                  href={toDriveFileOpenUrl(fotoSiswa)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
@@ -346,7 +463,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                               )}
                               {fotoKoreksi && (
                                 <a
-                                  href={fotoKoreksi}
+                                  href={toDriveFileOpenUrl(fotoKoreksi)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
@@ -379,14 +496,25 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           )}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setGradingItem(item)}
-                            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl"
-                          >
-                            <PenTool className="w-3.5 h-3.5" />
-                            <span>{sudahDinilai ? 'Edit Koreksi' : 'Corat-Coret & Nilai'}</span>
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setGradingItem(item)}
+                              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl"
+                            >
+                              <PenTool className="w-3.5 h-3.5" />
+                              <span>{sudahDinilai ? 'Edit Koreksi' : 'Corat-Coret & Nilai'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => handleDeleteHasilGasing(item)}
+                              title="Hapus kiriman & file Drive"
+                              className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth disabled:opacity-50"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );

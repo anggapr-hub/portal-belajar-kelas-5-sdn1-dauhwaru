@@ -14,12 +14,18 @@ import {
 } from 'lucide-react';
 import { DEFAULT_MAPEL_LIST, TAHUN_PELAJARAN_PRESETS, getMapelLabel } from '../../constants';
 import {
+  clearDeletedCategory,
+  extractGoogleDriveId,
   fileToBase64,
   formatWaktuIndo,
   gasPost,
+  getAdminDocSyncKeys,
+  getEvaluasiSyncKeys,
   isNonPgTipe,
+  markItemsDeleted,
   normalizeMapelCode,
   parseDetailJawaban,
+  toDriveFileOpenUrl,
   toDrivePreviewUrl,
 } from '../../services/gasApi';
 import {
@@ -47,6 +53,9 @@ interface GuruRekapRaportTabProps {
   onAdministrasiChange?: (
     updater: AdministrasiDocItem[] | ((prev: AdministrasiDocItem[]) => AdministrasiDocItem[])
   ) => void;
+  onLogEvaluasiChange?: (
+    updater: LogEvaluasiItem[] | ((prev: LogEvaluasiItem[]) => LogEvaluasiItem[])
+  ) => void;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
   initialSection?: 'evaluasi' | 'raport1' | 'raport2';
@@ -60,6 +69,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   pengaturan,
   daftarMapel,
   onAdministrasiChange,
+  onLogEvaluasiChange,
   onRefreshData,
   onNotify,
   initialSection = 'evaluasi',
@@ -152,6 +162,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     setSavingAction(true);
     try {
       await gasPost('rekapRaport', {});
+      clearDeletedCategory('raportSem1');
+      clearDeletedCategory('raportSem2');
       await onRefreshData();
       onNotify(
         'success',
@@ -293,12 +305,54 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const handleDeleteArsip = async (doc: AdministrasiDocItem) => {
     setSavingAction(true);
     try {
-      await gasPost('deleteAdminDoc', { ID_Admin: doc.ID_Admin });
+      const docUrl = doc.Link_Drive || doc.File_URL || '';
+      const fileId = extractGoogleDriveId(docUrl) || '';
+      await gasPost('deleteAdminDoc', {
+        id: doc.ID_Admin,
+        ID_Admin: doc.ID_Admin,
+        kode: doc.ID_Admin,
+        fileId,
+        linkDrive: docUrl,
+        Link_Drive: docUrl,
+        File_URL: docUrl,
+        trashDriveFile: true,
+      });
+      markItemsDeleted('administrasi', getAdminDocSyncKeys(doc));
       onAdministrasiChange?.((prev) => prev.filter((d) => d.ID_Admin !== doc.ID_Admin));
-      onNotify('success', 'Arsip dihapus', `${doc.Judul_Dokumen || doc.Judul} telah dihapus.`);
+      onNotify('success', 'Arsip dihapus', `${doc.Judul_Dokumen || doc.Judul} dan file Drive terkait telah dihapus.`);
       await onRefreshData();
     } catch (err) {
       onNotify('error', 'Gagal menghapus arsip', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingAction(false);
+    }
+  };
+
+  const handleDeleteEvaluasi = async (row: LogEvaluasiItem) => {
+    setSavingAction(true);
+    try {
+      await gasPost('deleteEvaluasi', {
+        id: row.ID_Hasil,
+        ID_Hasil: row.ID_Hasil,
+        kode: row.ID_Hasil,
+        Nama_Siswa: row.Nama_Siswa,
+        No_Absen: row.No_Absen,
+        Mapel: row.Mapel,
+        Jenis_Tes: row.Jenis_Tes,
+        Semester: row.Semester,
+        Waktu: row.Waktu,
+      });
+      markItemsDeleted('evaluasi', getEvaluasiSyncKeys(row));
+      onLogEvaluasiChange?.((prev) => prev.filter((e) => e.ID_Hasil !== row.ID_Hasil));
+      try {
+        await gasPost('rekapRaport', {});
+      } catch {
+        // Ignore if rekapRaport fails silently
+      }
+      onNotify('success', 'Hasil evaluasi dihapus', `${row.Nama_Siswa} (${row.Jenis_Tes}) telah dihapus.`);
+      await onRefreshData();
+    } catch (err) {
+      onNotify('error', 'Gagal menghapus hasil evaluasi', err instanceof Error ? err.message : undefined);
     } finally {
       setSavingAction(false);
     }
@@ -589,13 +643,24 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                             {row.Skor}
                           </td>
                           <td className="py-3 px-4 text-right no-print">
-                            <button
-                              type="button"
-                              onClick={() => openEssayGrading(row)}
-                              className="btn-depth px-3.5 py-1.5 text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
-                            >
-                              {hasEssay ? 'Koreksi Uraian' : 'Detail Jawaban'}
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEssayGrading(row)}
+                                className="btn-depth px-3.5 py-1.5 text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                              >
+                                {hasEssay ? 'Koreksi Uraian' : 'Detail Jawaban'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingAction}
+                                onClick={() => handleDeleteEvaluasi(row)}
+                                title="Hapus hasil evaluasi"
+                                className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth disabled:opacity-50"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -652,13 +717,24 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                               {r.Jenis_Tes} · {getMapelLabel(r.Mapel)} ({r.Paket_Soal})
                             </p>
                           </div>
-                          <div className="text-right">
-                            <p className="text-xl font-bold font-mono tabular-nums text-slate-900">
-                              {r.Skor}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              {Number(r.Skor) >= kktp ? 'Tuntas' : 'Perlu Bimbingan'}
-                            </p>
+                          <div className="flex items-center gap-3">
+                            <div className="text-right">
+                              <p className="text-xl font-bold font-mono tabular-nums text-slate-900">
+                                {r.Skor}
+                              </p>
+                              <p className="text-xs text-slate-500">
+                                {Number(r.Skor) >= kktp ? 'Tuntas' : 'Perlu Bimbingan'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={savingAction}
+                              onClick={() => handleDeleteEvaluasi(r)}
+                              title="Hapus hasil evaluasi"
+                              className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth disabled:opacity-50 no-print"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
                       ))}
@@ -931,7 +1007,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                           <span>Preview</span>
                         </button>
                         <a
-                          href={docUrl}
+                          href={toDriveFileOpenUrl(docUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl"
@@ -1162,7 +1238,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               <div className="flex items-center gap-2 shrink-0">
                 {(previewArsipDoc.Link_Drive || previewArsipDoc.File_URL) && (
                   <a
-                    href={previewArsipDoc.Link_Drive || previewArsipDoc.File_URL}
+                    href={toDriveFileOpenUrl(previewArsipDoc.Link_Drive || previewArsipDoc.File_URL)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl"

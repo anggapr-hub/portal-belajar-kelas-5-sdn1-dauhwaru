@@ -5,14 +5,24 @@ import {
   ExternalLink,
   Highlighter,
   PenTool,
+  RefreshCw,
   RotateCcw,
   Star,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { buildDriveImageCandidates, fileToBase64 } from '../../services/gasApi';
+import {
+  buildDriveImageCandidates,
+  fileToBase64,
+  resolveGasingFotoKoreksi,
+  resolveGasingFotoSiswa,
+  resolveGasingNamaSiswa,
+  resolveGasingNoAbsen,
+  toDriveFileOpenUrl,
+} from '../../services/gasApi';
 import { HasilGasingItem } from '../../types';
+import { DriveImage } from '../DriveImage';
 
 interface GasingAnnotationModalProps {
   item: HasilGasingItem;
@@ -24,6 +34,7 @@ interface GasingAnnotationModalProps {
     fileBase64: string;
     fileName: string;
     mimeType: string;
+    localPreviewDataUrl?: string;
   }) => Promise<void>;
 }
 
@@ -57,39 +68,91 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const [hasStrokes, setHasStrokes] = useState(false);
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
 
-  // Background image loading (supports Drive URLs + local override + CORS compositing)
-  const rawPhotoUrl = item.Link_Foto_Drive || item.Foto_Siswa_URL || item.File_URL || '';
+  // Resolve all possible field names (root & nested)
+  const resolvedAbsen = resolveGasingNoAbsen(item) || '-';
+  const resolvedNama = resolveGasingNamaSiswa(item) || 'Siswa';
+  const studentPhotoUrl = useMemo(() => resolveGasingFotoSiswa(item), [item]);
+  const existingKoreksiUrl = useMemo(() => resolveGasingFotoKoreksi(item), [item]);
+
+  const [bgSourceMode, setBgSourceMode] = useState<'siswa' | 'koreksi'>(
+    studentPhotoUrl ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa'
+  );
+
+  const rawPhotoUrl =
+    bgSourceMode === 'koreksi' && existingKoreksiUrl
+      ? existingKoreksiUrl
+      : studentPhotoUrl || existingKoreksiUrl;
+
+  const openPhotoUrl = useMemo(() => toDriveFileOpenUrl(rawPhotoUrl), [rawPhotoUrl]);
+  const openKoreksiUrl = useMemo(
+    () => toDriveFileOpenUrl(existingKoreksiUrl),
+    [existingKoreksiUrl]
+  );
   const candidates = useMemo(() => buildDriveImageCandidates(rawPhotoUrl), [rawPhotoUrl]);
   const [candidateIdx, setCandidateIdx] = useState(0);
+  const [allImgFailed, setAllImgFailed] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
   const [localBgUrl, setLocalBgUrl] = useState<string | null>(null);
   const [corsBgImage, setCorsBgImage] = useState<HTMLImageElement | null>(null);
   const [manualUploadFile, setManualUploadFile] = useState<File | null>(null);
 
-  const displayBgUrl = localBgUrl || candidates[candidateIdx] || '';
+  const displayBgUrl = localBgUrl || (!allImgFailed ? candidates[candidateIdx] || '' : '');
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Try loading background image with CORS so we can merge photo + teacher ink on export
+  useEffect(() => {
+    setBgSourceMode(studentPhotoUrl ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa');
+    setLocalBgUrl(null);
+    setManualUploadFile(null);
+  }, [item.ID_Gasing, studentPhotoUrl, existingKoreksiUrl]);
+
+  useEffect(() => {
+    setCandidateIdx(0);
+    setAllImgFailed(false);
+    setReloadTick(0);
+  }, [item.ID_Gasing, rawPhotoUrl]);
+
+  const handleReloadPhoto = useCallback(() => {
+    setLocalBgUrl(null);
+    setCandidateIdx(0);
+    setAllImgFailed(false);
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  // Try loading background image sequentially with CORS so we can merge photo + teacher ink on export
   useEffect(() => {
     setCorsBgImage(null);
-    if (!displayBgUrl) return;
+    const urlsToTry = localBgUrl ? [localBgUrl] : candidates;
+    if (urlsToTry.length === 0) return;
+
     let cancelled = false;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (!cancelled) setCorsBgImage(img);
+    let tryIdx = 0;
+
+    const attemptLoad = () => {
+      if (cancelled || tryIdx >= urlsToTry.length) return;
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => {
+        if (!cancelled) setCorsBgImage(img);
+      };
+      img.onerror = () => {
+        tryIdx += 1;
+        if (!cancelled && tryIdx < urlsToTry.length) {
+          attemptLoad();
+        }
+      };
+      img.src = urlsToTry[tryIdx];
     };
-    img.onerror = () => {
-      if (!cancelled) setCorsBgImage(null);
-    };
-    img.src = displayBgUrl;
+
+    attemptLoad();
     return () => {
       cancelled = true;
     };
-  }, [displayBgUrl]);
+  }, [localBgUrl, candidates, reloadTick]);
 
   // Initialize crisp canvas resolution
   useEffect(() => {
@@ -302,7 +365,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const exportAnnotatedPngBase64 = (): string | null => {
+  const exportAnnotatedPngDataUrl = (): string | null => {
     const drawCanvas = canvasRef.current;
     if (!drawCanvas) return null;
 
@@ -356,8 +419,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       ctx.restore();
     }
 
-    const dataUrl = exportCanvas.toDataURL('image/png');
-    return dataUrl.split(',')[1] || null;
+    return exportCanvas.toDataURL('image/png');
   };
 
   const handleSubmitForm = async (e: React.FormEvent) => {
@@ -367,11 +429,13 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     let fileBase64 = '';
     let fileName = '';
     let mimeType = '';
+    let localPreviewDataUrl = '';
 
     if (hasStrokes) {
-      const pngBase64 = exportAnnotatedPngBase64();
-      if (pngBase64) {
-        fileBase64 = pngBase64;
+      const dataUrl = exportAnnotatedPngDataUrl();
+      if (dataUrl) {
+        localPreviewDataUrl = dataUrl;
+        fileBase64 = dataUrl.split(',')[1] || '';
         fileName = `koreksi_${item.ID_Gasing}_${Date.now()}.png`;
         mimeType = 'image/png';
       }
@@ -380,6 +444,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       fileBase64 = enc.base64;
       fileName = enc.fileName;
       mimeType = enc.mimeType;
+      localPreviewDataUrl = localBgUrl || '';
     }
 
     await onSubmit({
@@ -388,6 +453,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       fileBase64,
       fileName,
       mimeType,
+      localPreviewDataUrl,
     });
   };
 
@@ -409,24 +475,34 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
           <div>
             <p className="text-xs text-slate-500">
               Koreksi Langsung GASING · {item.Semester} · Paket{' '}
-              <span className="font-mono">{item.ID_Paket}</span> · Absen {item.No_Absen}
+              <span className="font-mono">{item.ID_Paket || '-'}</span> · Absen {resolvedAbsen}
             </p>
             <h3 id="gasing-grade-title" className="text-lg font-bold text-slate-900">
-              {item.Nama_Siswa}
+              {resolvedNama}
             </h3>
           </div>
 
           <div className="flex items-center gap-2">
             {rawPhotoUrl && (
-              <a
-                href={rawPhotoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-lg hover:bg-sky-100"
-              >
-                <span>Buka Foto Asli</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
+              <>
+                <button
+                  type="button"
+                  onClick={handleReloadPhoto}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Muat Ulang Foto</span>
+                </button>
+                <a
+                  href={openPhotoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-lg hover:bg-sky-100"
+                >
+                  <span>Buka Foto Asli</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </>
             )}
             <button
               type="button"
@@ -585,16 +661,45 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
             >
               {displayBgUrl ? (
                 <img
+                  key={`${displayBgUrl}-${reloadTick}`}
                   src={displayBgUrl}
-                  alt={`Lembar jawaban ${item.Nama_Siswa}`}
+                  alt={`Lembar jawaban ${resolvedNama}`}
                   referrerPolicy="no-referrer"
+                  onLoad={() => setAllImgFailed(false)}
                   onError={() => {
-                    if (candidateIdx < candidates.length - 1) {
+                    if (!localBgUrl && candidateIdx < candidates.length - 1) {
                       setCandidateIdx((i) => i + 1);
+                    } else if (!localBgUrl) {
+                      setAllImgFailed(true);
                     }
                   }}
                   className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
                 />
+              ) : rawPhotoUrl ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs text-slate-600">
+                  <p className="font-semibold text-slate-700">
+                    Pratinjau foto Google Drive belum dapat dimuat di kanvas.
+                  </p>
+                  <div className="relative z-20 flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleReloadPhoto}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Muat Ulang Foto</span>
+                    </button>
+                    <a
+                      href={openPhotoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-sky-800 bg-white border border-sky-200 rounded-lg hover:bg-sky-50"
+                    >
+                      <span>Buka Foto Asli</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                </div>
               ) : (
                 <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500 pointer-events-none">
                   Tidak ada pratinjau foto · Gunakan kanvas ini untuk corat-coret langsung
@@ -615,16 +720,28 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
               <span>
                 Mendukung Mouse, Stylus / Pen-Touch (peka tekanan), dan Sentuhan Layar.
               </span>
-              <label className="inline-flex items-center gap-1.5 text-sky-700 font-medium cursor-pointer hover:underline">
-                <Upload className="w-3.5 h-3.5" />
-                <span>{manualUploadFile ? manualUploadFile.name : 'Muat foto dari perangkat'}</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleLocalPhotoPick}
-                  className="sr-only"
-                />
-              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                {rawPhotoUrl && (
+                  <button
+                    type="button"
+                    onClick={handleReloadPhoto}
+                    className="inline-flex items-center gap-1 text-emerald-700 font-medium hover:underline"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Muat ulang foto</span>
+                  </button>
+                )}
+                <label className="inline-flex items-center gap-1.5 text-sky-700 font-medium cursor-pointer hover:underline">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{manualUploadFile ? manualUploadFile.name : 'Muat foto dari perangkat'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLocalPhotoPick}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
             </div>
           </div>
 
@@ -699,6 +816,63 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                   ? 'Coretan pada kanvas akan otomatis digabung dan diunggah sebagai Foto Koreksi Guru.'
                   : 'Anda dapat langsung memberi nilai & catatan, atau mencoret-coret kanvas di sebelah kiri.'}
               </div>
+
+              {existingKoreksiUrl && (
+                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-emerald-900">
+                      Foto Koreksi Tersimpan
+                    </span>
+                    <a
+                      href={openKoreksiUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                    >
+                      <span>Buka</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  <div className="w-full h-28 rounded-lg overflow-hidden border border-emerald-200 bg-white flex items-center justify-center">
+                    <DriveImage
+                      src={existingKoreksiUrl}
+                      alt={`Hasil koreksi ${resolvedNama}`}
+                      className="w-full h-full object-contain"
+                      fallback={
+                        <span className="text-[11px] text-slate-500 px-2 text-center">
+                          Pratinjau koreksi tersimpan di Drive
+                        </span>
+                      }
+                    />
+                  </div>
+                  {studentPhotoUrl && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setBgSourceMode('siswa')}
+                        className={`flex-1 px-2 py-1 text-[11px] font-semibold rounded-lg border ${
+                          bgSourceMode === 'siswa'
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        Foto Siswa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBgSourceMode('koreksi')}
+                        className={`flex-1 px-2 py-1 text-[11px] font-semibold rounded-lg border ${
+                          bgSourceMode === 'koreksi'
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        Foto Koreksi
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-2 pt-3 border-t border-slate-200">

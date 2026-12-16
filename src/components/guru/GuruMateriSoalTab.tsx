@@ -1,7 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Edit3, FileQuestion, Image as ImageIcon, Plus, Trash2, Upload } from 'lucide-react';
 import { DEFAULT_MAPEL_LIST, JENIS_TES_OPTIONS, getMapelLabel } from '../../constants';
-import { fileToBase64, gasPost, isNonPgTipe, normalizeMapelCode } from '../../services/gasApi';
+import {
+  extractGoogleDriveId,
+  fileToBase64,
+  gasPost,
+  getMateriSyncKeys,
+  getSoalSyncKeys,
+  isNonPgTipe,
+  markItemsDeleted,
+  normalizeMapelCode,
+} from '../../services/gasApi';
 import { MateriItem, SoalItem } from '../../types';
 import { DriveImage } from '../DriveImage';
 
@@ -146,9 +155,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     }
     setSaving(true);
     try {
+      const activeMapel = normalizeMapelCode(selectedMapel);
       const id =
         materiForm.ID_Materi.trim() ||
-        `MTR-${selectedMapel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
+        `MTR-${activeMapel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
 
       let fileFields: Record<string, string> = {};
       if (materiFile) {
@@ -163,22 +173,36 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
       const payload = {
         ID_Materi: id,
+        id,
+        kode: id,
         Semester: materiForm.Semester,
-        Mapel: selectedMapel,
-        mapel: selectedMapel,
+        semester: materiForm.Semester,
+        Mapel: activeMapel,
+        mapel: activeMapel,
+        mata_pelajaran: activeMapel,
+        Mata_Pelajaran: activeMapel,
+        sheetName: activeMapel,
+        tab: activeMapel,
         Bab_Topik: materiForm.Topik.trim(),
+        bab_topik: materiForm.Topik.trim(),
         Topik: materiForm.Topik.trim(),
         Judul_Materi: materiForm.Judul_Materi.trim(),
+        judul_materi: materiForm.Judul_Materi.trim(),
         Judul: materiForm.Judul_Materi.trim(),
         Ringkasan_Materi: materiForm.Ringkasan_Materi.trim(),
+        ringkasan_materi: materiForm.Ringkasan_Materi.trim(),
         Ringkasan: materiForm.Ringkasan_Materi.trim(),
         Isi_Materi: materiForm.Isi_Materi.trim(),
+        isi_materi: materiForm.Isi_Materi.trim(),
         Isi: materiForm.Isi_Materi.trim(),
         Link_Video_Youtube: materiForm.Video_URL.trim(),
+        link_video_youtube: materiForm.Video_URL.trim(),
         Video_URL: materiForm.Video_URL.trim(),
         Link_Dokumen_Drive: materiForm.Dokumen_URL.trim(),
+        link_dokumen_drive: materiForm.Dokumen_URL.trim(),
         Dokumen_URL: materiForm.Dokumen_URL.trim(),
         Status: materiForm.Status,
+        status: materiForm.Status,
         ...fileFields,
       };
 
@@ -190,7 +214,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       const savedMateri: MateriItem = {
         ID_Materi: id,
         Semester: materiForm.Semester,
-        Mapel: selectedMapel,
+        Mapel: activeMapel,
         Bab_Topik: materiForm.Topik.trim(),
         Topik: materiForm.Topik.trim(),
         Judul_Materi: materiForm.Judul_Materi.trim(),
@@ -208,7 +232,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         return exists ? prev.map((m) => (m.ID_Materi === id ? savedMateri : m)) : [savedMateri, ...prev];
       });
 
-      onNotify('success', 'Materi disimpan', `${materiForm.Judul_Materi} (${getMapelLabel(selectedMapel)})`);
+      onNotify('success', 'Materi disimpan', `${materiForm.Judul_Materi} (${getMapelLabel(activeMapel)})`);
       resetMateriForm();
       await onRefreshData();
     } catch (err) {
@@ -219,15 +243,41 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   };
 
   const handleDeleteMateri = async (item: MateriItem) => {
+    const targetId = String(item.ID_Materi || item.id || item.kode || '').trim();
+    if (!targetId) {
+      onNotify('error', 'Gagal menghapus materi', 'Kode/ID Materi tidak ditemukan.');
+      return;
+    }
     setSaving(true);
     try {
+      const targetMapel = normalizeMapelCode(item.Mapel || selectedMapel);
+      const docUrl = item.Link_Dokumen_Drive || item.Dokumen_URL || '';
+      const docFileId = extractGoogleDriveId(docUrl) || '';
+
       await gasPost('deleteMateri', {
-        ID_Materi: item.ID_Materi,
-        Mapel: item.Mapel,
-        mapel: item.Mapel,
+        id: targetId,
+        ID_Materi: targetId,
+        kode: targetId,
+        Mapel: targetMapel,
+        mapel: targetMapel,
+        mata_pelajaran: targetMapel,
+        Mata_Pelajaran: targetMapel,
+        sheetName: targetMapel,
+        tab: targetMapel,
+        fileId: docFileId,
+        linkDrive: docUrl,
+        Link_Drive: docUrl,
+        Link_Dokumen_Drive: docUrl,
+        Dokumen_URL: docUrl,
+        trashDriveFile: true,
       });
+
+      markItemsDeleted('materi', getMateriSyncKeys(item));
       onMateriChange?.((prev) => prev.filter((m) => m.ID_Materi !== item.ID_Materi));
-      onNotify('success', 'Materi dihapus', `Kode ${item.ID_Materi} telah dihapus.`);
+      if (materiForm.ID_Materi === item.ID_Materi) {
+        resetMateriForm();
+      }
+      onNotify('success', 'Materi dihapus', `Kode ${targetId} telah dihapus.`);
       await onRefreshData();
     } catch (err) {
       onNotify('error', 'Gagal menghapus materi', err instanceof Error ? err.message : undefined);
@@ -244,9 +294,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     }
     setSaving(true);
     try {
+      const activeMapel = normalizeMapelCode(selectedMapel);
       const id =
         soalForm.ID_Soal.trim() ||
-        `SL-${selectedMapel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
+        `SL-${activeMapel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
 
       let imageFields: Record<string, string> = {};
       if (soalImageFile) {
@@ -261,12 +312,21 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
       const payload = {
         ID_Soal: id,
+        id,
+        kode: id,
         Semester: soalForm.Semester,
+        semester: soalForm.Semester,
         Jenis_Tes: soalForm.Jenis_Tes,
-        Mapel: selectedMapel,
-        mapel: selectedMapel,
+        jenis_tes: soalForm.Jenis_Tes,
+        Mapel: activeMapel,
+        mapel: activeMapel,
+        mata_pelajaran: activeMapel,
+        Mata_Pelajaran: activeMapel,
+        sheetName: activeMapel,
+        tab: activeMapel,
         Paket_Soal: soalForm.Paket_Soal.trim() || 'Paket 1',
         Bab_Topik: soalForm.Bab_Topik.trim(),
+        bab_topik: soalForm.Bab_Topik.trim(),
         Tipe_Soal: soalForm.Tipe_Soal,
         Pertanyaan: soalForm.Pertanyaan.trim(),
         Opsi_A: soalForm.Opsi_A,
@@ -278,6 +338,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Gambar_URL: soalForm.Gambar_URL.trim(),
         Status: soalForm.Status,
         Kisi_Kisi: soalForm.Kisi_Kisi.trim(),
+        kisi_kisi: soalForm.Kisi_Kisi.trim(),
         ...imageFields,
       };
 
@@ -290,7 +351,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         ID_Soal: id,
         Semester: soalForm.Semester,
         Jenis_Tes: soalForm.Jenis_Tes,
-        Mapel: selectedMapel,
+        Mapel: activeMapel,
         Paket_Soal: soalForm.Paket_Soal.trim() || 'Paket 1',
         Bab_Topik: soalForm.Bab_Topik.trim(),
         Status: soalForm.Status,
@@ -311,7 +372,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         return exists ? prev.map((s) => (s.ID_Soal === id ? savedSoal : s)) : [savedSoal, ...prev];
       });
 
-      onNotify('success', 'Soal disimpan', `ID ${id} (${getMapelLabel(selectedMapel)})`);
+      onNotify('success', 'Soal disimpan', `ID ${id} (${getMapelLabel(activeMapel)})`);
       resetSoalForm();
       await onRefreshData();
     } catch (err) {
@@ -322,15 +383,40 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   };
 
   const handleDeleteSoal = async (item: SoalItem) => {
+    const targetId = String(item.ID_Soal || item.id || item.kode || '').trim();
+    if (!targetId) {
+      onNotify('error', 'Gagal menghapus soal', 'ID Soal tidak ditemukan.');
+      return;
+    }
     setSaving(true);
     try {
+      const targetMapel = normalizeMapelCode(item.Mapel || selectedMapel);
+      const imgUrl = item.Gambar_URL || '';
+      const imgFileId = extractGoogleDriveId(imgUrl) || '';
+
       await gasPost('deleteSoal', {
-        ID_Soal: item.ID_Soal,
-        Mapel: item.Mapel,
-        mapel: item.Mapel,
+        id: targetId,
+        ID_Soal: targetId,
+        kode: targetId,
+        Mapel: targetMapel,
+        mapel: targetMapel,
+        mata_pelajaran: targetMapel,
+        Mata_Pelajaran: targetMapel,
+        sheetName: targetMapel,
+        tab: targetMapel,
+        fileId: imgFileId,
+        linkDrive: imgUrl,
+        Link_Drive: imgUrl,
+        Gambar_URL: imgUrl,
+        trashDriveFile: true,
       });
+
+      markItemsDeleted('soal', getSoalSyncKeys(item));
       onSoalChange?.((prev) => prev.filter((s) => s.ID_Soal !== item.ID_Soal));
-      onNotify('success', 'Soal dihapus', `ID ${item.ID_Soal} telah dihapus.`);
+      if (soalForm.ID_Soal === item.ID_Soal) {
+        resetSoalForm();
+      }
+      onNotify('success', 'Soal dihapus', `ID ${targetId} telah dihapus.`);
       await onRefreshData();
     } catch (err) {
       onNotify('error', 'Gagal menghapus soal', err instanceof Error ? err.message : undefined);
@@ -348,7 +434,11 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           <button
             key={code}
             type="button"
-            onClick={() => setSelectedMapel(code)}
+            onClick={() => {
+              setSelectedMapel(code);
+              if (materiForm.ID_Materi) resetMateriForm();
+              if (soalForm.ID_Soal) resetSoalForm();
+            }}
             className={`tab-capsule px-3.5 py-1.5 text-xs sm:text-sm font-bold whitespace-nowrap ${
               selectedMapel === code
                 ? mode === 'materi'

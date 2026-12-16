@@ -13,17 +13,22 @@ import {
   Save,
   Settings,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
 import { gasPost, writeLocalEvalFlags, writeLocalPengaturan } from '../../services/gasApi';
 import {
   AdministrasiDocItem,
   GasingSoalItem,
+  HasilGasingItem,
+  LogEvaluasiItem,
   MateriItem,
   PengaturanData,
   PortalData,
+  RaportRow,
   SoalItem,
 } from '../../types';
 import { GuruAdminDriveTab } from './GuruAdminDriveTab';
+import { BulkDeleteCategoryId, GuruBulkDeleteModal } from './GuruBulkDeleteModal';
 import { exportToJson } from './GuruExportHelpers';
 import { GuruGasingTab } from './GuruGasingTab';
 import { GuruMateriSoalTab } from './GuruMateriSoalTab';
@@ -48,6 +53,14 @@ interface PanelGuruViewProps {
   onGasingSoalChange?: (
     updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])
   ) => void;
+  onLogEvaluasiChange?: (
+    updater: LogEvaluasiItem[] | ((prev: LogEvaluasiItem[]) => LogEvaluasiItem[])
+  ) => void;
+  onHasilGasingChange?: (
+    updater: HasilGasingItem[] | ((prev: HasilGasingItem[]) => HasilGasingItem[])
+  ) => void;
+  onRaportSem1Change?: (updater: RaportRow[] | ((prev: RaportRow[]) => RaportRow[])) => void;
+  onRaportSem2Change?: (updater: RaportRow[] | ((prev: RaportRow[]) => RaportRow[])) => void;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
@@ -63,11 +76,16 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   onSoalChange,
   onAdministrasiChange,
   onGasingSoalChange,
+  onLogEvaluasiChange,
+  onHasilGasingChange,
+  onRaportSem1Change,
+  onRaportSem2Change,
   onRefreshData,
   onNotify,
 }) => {
   const [pinInput, setPinInput] = useState('');
   const [akademikTab, setAkademikTab] = useState<AkademikSubTab>('rekap');
+  const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
   const [savingEvalFlags, setSavingEvalFlags] = useState(false);
@@ -453,6 +471,16 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {guruArea === 'akademik' && (
+            <button
+              type="button"
+              onClick={() => setShowBulkDeleteModal(true)}
+              className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-xl"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Hapus Data</span>
+            </button>
+          )}
           {guruArea !== 'hub' && (
             <button
               type="button"
@@ -813,6 +841,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       pengaturan={data.pengaturan}
                       daftarMapel={data.daftarMapel}
                       onAdministrasiChange={onAdministrasiChange}
+                      onLogEvaluasiChange={onLogEvaluasiChange}
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
                       initialSection={akademikTab === 'raport' ? 'raport1' : 'evaluasi'}
@@ -824,6 +853,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       gasingSoal={data.gasingSoal}
                       hasilGasing={data.hasilGasing}
                       onGasingSoalChange={onGasingSoalChange}
+                      onHasilGasingChange={onHasilGasingChange}
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
                     />
@@ -965,6 +995,25 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           </motion.form>
         )}
       </AnimatePresence>
+
+      <GuruBulkDeleteModal
+        open={showBulkDeleteModal}
+        onClose={() => setShowBulkDeleteModal(false)}
+        data={data}
+        initialCategory={
+          (akademikTab === 'rekap' ? 'evaluasi' : akademikTab) as BulkDeleteCategoryId
+        }
+        onMateriChange={onMateriChange}
+        onSoalChange={onSoalChange}
+        onLogEvaluasiChange={onLogEvaluasiChange}
+        onGasingSoalChange={onGasingSoalChange}
+        onHasilGasingChange={onHasilGasingChange}
+        onAdministrasiChange={onAdministrasiChange}
+        onRaportSem1Change={onRaportSem1Change}
+        onRaportSem2Change={onRaportSem2Change}
+        onRefreshData={onRefreshData}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

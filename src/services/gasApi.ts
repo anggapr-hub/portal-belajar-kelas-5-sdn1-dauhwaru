@@ -22,6 +22,71 @@ function pick(obj: Record<string, unknown>, keys: string[], fallback: unknown = 
   return fallback;
 }
 
+function normalizeLookupKey(key: string): string {
+  return key.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function collectCandidateObjects(root: Record<string, unknown>): Array<Record<string, unknown>> {
+  const result: Array<Record<string, unknown>> = [root];
+  const nestedKeys = ['data', 'submission', 'item', 'raw', 'payload', 'row'];
+  for (const nk of nestedKeys) {
+    const val = root[nk];
+    if (val && typeof val === 'object' && !Array.isArray(val)) {
+      result.push(val as Record<string, unknown>);
+    }
+  }
+  return result;
+}
+
+export function deepPick(
+  obj: unknown,
+  keys: string[],
+  fallback: unknown = ''
+): unknown {
+  if (!obj || typeof obj !== 'object') return fallback;
+  const containers = collectCandidateObjects(obj as Record<string, unknown>);
+
+  // Pass 1: exact or case-insensitive key match across root & nested containers
+  for (const container of containers) {
+    const lowerMap = new Map<string, string>();
+    Object.keys(container).forEach((actualKey) => {
+      lowerMap.set(actualKey.toLowerCase(), actualKey);
+    });
+    for (const k of keys) {
+      const matchedKey =
+        container[k] !== undefined ? k : lowerMap.get(k.toLowerCase());
+      if (matchedKey !== undefined) {
+        const val = container[matchedKey];
+        if (val !== undefined && val !== null && String(val).trim() !== '') {
+          return val;
+        }
+      }
+    }
+  }
+
+  // Pass 2: normalized alphanumeric match (handles No. Absen vs no_absen vs noAbsen)
+  for (const container of containers) {
+    const normMap = new Map<string, string>();
+    Object.keys(container).forEach((actualKey) => {
+      const norm = normalizeLookupKey(actualKey);
+      if (norm && !normMap.has(norm)) {
+        normMap.set(norm, actualKey);
+      }
+    });
+    for (const k of keys) {
+      const matchedKey = normMap.get(normalizeLookupKey(k));
+      if (matchedKey !== undefined) {
+        const val = container[matchedKey];
+        if (val !== undefined && val !== null && String(val).trim() !== '') {
+          return val;
+        }
+      }
+    }
+  }
+
+  return fallback;
+}
+
 function asStr(val: unknown, fallback = ''): string {
   if (val === undefined || val === null) return fallback;
   return String(val);
@@ -111,30 +176,87 @@ export function isNonPgTipe(tipe?: string): boolean {
   return s.includes('uraian') || s.includes('isian') || s.includes('essay');
 }
 
+export function normalizeImageSource(rawUrl?: string): string {
+  if (!rawUrl) return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
+    return trimmed;
+  }
+  if (/^\/9j\//.test(trimmed)) {
+    return `data:image/jpeg;base64,${trimmed}`;
+  }
+  if (/^iVBORw0KGgo/.test(trimmed)) {
+    return `data:image/png;base64,${trimmed}`;
+  }
+  if (/^R0lGOD/.test(trimmed)) {
+    return `data:image/gif;base64,${trimmed}`;
+  }
+  if (/^UklGR/.test(trimmed)) {
+    return `data:image/webp;base64,${trimmed}`;
+  }
+  if (!trimmed.startsWith('http') && trimmed.length > 80 && /[+/=]/.test(trimmed)) {
+    return `data:image/jpeg;base64,${trimmed}`;
+  }
+  return trimmed;
+}
+
 export function extractGoogleDriveId(url?: string): string | null {
   if (!url) return null;
   const trimmed = url.trim();
-  const m1 = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (!trimmed) return null;
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    /^(?:\/9j\/|iVBORw0KGgo|R0lGOD|UklGR)/.test(trimmed)
+  ) {
+    return null;
+  }
+  const m1 = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
   if (m1?.[1]) return m1[1];
-  const m2 = trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/);
-  if (m2?.[1] && trimmed.includes('google.com')) return m2[1];
-  const m3 = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  const m2 = trimmed.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (m2?.[1] && (trimmed.includes('google.com') || trimmed.includes('googleusercontent.com'))) {
+    return m2[1];
+  }
+  const m3 = trimmed.match(/(?:^|[?&])id=([a-zA-Z0-9_-]{10,})/);
   if (m3?.[1]) return m3[1];
+  if (/^[a-zA-Z0-9_-]{15,80}$/.test(trimmed)) {
+    return trimmed;
+  }
   return null;
 }
 
 export function buildDriveImageCandidates(rawUrl?: string): string[] {
-  if (!rawUrl) return [];
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return [];
-  const id = extractGoogleDriveId(trimmed);
-  if (!id) return [trimmed];
-  return [
+  const normalized = normalizeImageSource(rawUrl);
+  if (!normalized) return [];
+  if (normalized.startsWith('data:') || normalized.startsWith('blob:')) {
+    return [normalized];
+  }
+  const id = extractGoogleDriveId(normalized);
+  if (!id) return [normalized];
+  const list = [
+    `https://drive.google.com/thumbnail?id=${id}&sz=w1600`,
     `https://lh3.googleusercontent.com/d/${id}=w1600`,
     `https://drive.google.com/uc?export=view&id=${id}`,
-    `https://drive.google.com/thumbnail?id=${id}&sz=w1600`,
-    trimmed,
+    `https://drive.google.com/uc?id=${id}`,
   ];
+  if (normalized.startsWith('http') && !/drive\.google\.com\/file\/d\/[^/]+\/view/i.test(normalized)) {
+    list.push(normalized);
+  }
+  return Array.from(new Set(list));
+}
+
+export function toDriveFileOpenUrl(rawUrl?: string): string {
+  const normalized = normalizeImageSource(rawUrl);
+  if (!normalized) return '';
+  if (normalized.startsWith('http') || normalized.startsWith('data:') || normalized.startsWith('blob:')) {
+    return normalized;
+  }
+  const id = extractGoogleDriveId(normalized);
+  if (id) {
+    return `https://drive.google.com/file/d/${id}/view`;
+  }
+  return normalized;
 }
 
 export function toDrivePreviewUrl(rawUrl?: string): string {
@@ -157,14 +279,16 @@ export function normalizeMateri(raw: Record<string, unknown>, idx: number): Mate
   );
   return {
     ...raw,
-    ID_Materi: asStr(pick(raw, ['ID_Materi', 'id_materi', 'Kode_Materi', 'Kode', 'id', 'ID'], `MTR-${idx + 1}`)),
+    ID_Materi: asStr(pick(raw, ['ID_Materi', 'id_materi', 'Kode_Materi', 'kode', 'Kode', 'id', 'ID'], `MTR-${idx + 1}`)),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Mapel: normalizeMapelCode(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mapel'], 'Bhs_Indonesia')),
+    Mapel: normalizeMapelCode(
+      pick(raw, ['Mapel', 'Mata_Pelajaran', 'mata_pelajaran', 'mapel', 'Sheet', 'Tab', 'sheetName', 'tab'], 'Bhs_Indonesia')
+    ),
     Bab_Topik: topik,
     Topik: topik,
-    Judul_Materi: asStr(pick(raw, ['Judul_Materi', 'judul_materi', 'Judul', 'judul', 'title'], 'Materi Tanpa Judul')),
+    Judul_Materi: asStr(pick(raw, ['Judul_Materi', 'judul_materi', 'Judul', 'judul', 'title', 'Nama_Materi'], 'Materi Tanpa Judul')),
     Ringkasan_Materi: asStr(pick(raw, ['Ringkasan_Materi', 'ringkasan_materi', 'Ringkasan', 'ringkasan', 'Deskripsi'], '')),
-    Isi_Materi: asStr(pick(raw, ['Isi_Materi', 'isi_materi', 'Isi', 'Konten', 'konten', 'Materi', 'Uraian'], '')),
+    Isi_Materi: asStr(pick(raw, ['Isi_Materi', 'isi_materi', 'Isi', 'isi', 'Konten', 'konten', 'Materi', 'Uraian'], '')),
     Link_Video_Youtube: videoUrl,
     Video_URL: videoUrl,
     Link_Dokumen_Drive: dokumenUrl,
@@ -184,11 +308,13 @@ export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalIt
 
   return {
     ...raw,
-    ID_Soal: asStr(pick(raw, ['ID_Soal', 'id_soal', 'Kode_Soal', 'id', 'ID'], `SL-${idx + 1}`)),
+    ID_Soal: asStr(pick(raw, ['ID_Soal', 'id_soal', 'Kode_Soal', 'kode', 'id', 'ID'], `SL-${idx + 1}`)),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'jenis_tes', 'Jenis_Evaluasi', 'Kategori_Tes', 'Jenis'], 'UH')),
-    Mapel: normalizeMapelCode(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mapel'], 'Bhs_Indonesia')),
-    Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'paket_soal', 'Paket', 'paket'], 'Paket 1')),
+    Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'jenis_tes', 'Jenis_Evaluasi', 'Kategori_Tes', 'Jenis'], 'UH')).trim(),
+    Mapel: normalizeMapelCode(
+      pick(raw, ['Mapel', 'Mata_Pelajaran', 'mata_pelajaran', 'mapel', 'Sheet', 'Tab', 'sheetName', 'tab'], 'Bhs_Indonesia')
+    ),
+    Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'paket_soal', 'Paket', 'paket'], 'Paket 1')).trim() || 'Paket 1',
     Bab_Topik: asStr(pick(raw, ['Bab_Topik', 'bab_topik', 'Topik', 'Bab'], '')),
     Status: asStr(pick(raw, ['Status', 'status'], 'Aktif')),
     Tipe_Soal: tipe,
@@ -367,68 +493,113 @@ export function normalizeGasingSoal(raw: Record<string, unknown>, idx: number): 
   };
 }
 
+export const GASING_ABSEN_KEYS = [
+  'No_Absen',
+  'no_absen',
+  'absen',
+  'noAbsen',
+  'nomor_absen',
+  'No',
+];
+
+export const GASING_NAMA_KEYS = [
+  'Nama_Siswa',
+  'nama_siswa',
+  'nama',
+  'namaSiswa',
+  'student_name',
+  'Siswa',
+];
+
+export const GASING_FOTO_SISWA_KEYS = [
+  'Link_Foto_Drive',
+  'link_foto_drive',
+  'Foto_Siswa_URL',
+  'foto_url',
+  'url_foto',
+  'foto',
+  'gambar',
+  'file_url',
+  'base64',
+  'dataUrl',
+  'Link_Foto',
+  'Foto_URL',
+  'Drive_URL',
+  'Photo_URL',
+  'Link',
+  'URL',
+];
+
+export const GASING_FOTO_KOREKSI_KEYS = [
+  'Link_Foto_Koreksi',
+  'link_foto_koreksi',
+  'Foto_Koreksi_URL',
+  'foto_koreksi',
+  'hasil_koreksi',
+  'url_koreksi',
+  'koreksi_url',
+  'Link_Koreksi',
+  'File_Koreksi_URL',
+  'koreksi_base64',
+  'koreksiDataUrl',
+];
+
+export function resolveGasingNoAbsen(item: unknown): string {
+  return asStr(deepPick(item, GASING_ABSEN_KEYS, '')).trim();
+}
+
+export function resolveGasingNamaSiswa(item: unknown): string {
+  return asStr(deepPick(item, GASING_NAMA_KEYS, '')).trim();
+}
+
+export function resolveGasingFotoSiswa(item: unknown): string {
+  return normalizeImageSource(asStr(deepPick(item, GASING_FOTO_SISWA_KEYS, ''), ''));
+}
+
+export function resolveGasingFotoKoreksi(item: unknown): string {
+  return normalizeImageSource(asStr(deepPick(item, GASING_FOTO_KOREKSI_KEYS, ''), ''));
+}
+
 export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number): HasilGasingItem {
-  const rawNilai = pick(raw, ['Nilai_Guru', 'nilai_guru', 'Nilai', 'Skor'], '');
-  const fotoSiswa = asStr(
-    pick(
-      raw,
-      [
-        'Link_Foto_Drive',
-        'link_foto_drive',
-        'Foto_Siswa_URL',
-        'Link_Foto',
-        'File_URL',
-        'Foto_URL',
-        'URL_Foto',
-        'Drive_URL',
-      ],
-      ''
-    )
-  );
-  const fotoKoreksi = asStr(
-    pick(
-      raw,
-      [
-        'Link_Foto_Koreksi',
-        'link_foto_koreksi',
-        'Foto_Koreksi_URL',
-        'Koreksi_URL',
-        'Link_Koreksi',
-        'File_Koreksi_URL',
-      ],
-      ''
-    )
-  );
+  const rawNilai = deepPick(raw, ['Nilai_Guru', 'nilai_guru', 'Nilai', 'Skor'], '');
+  const fotoSiswa = resolveGasingFotoSiswa(raw);
+  const fotoKoreksi = resolveGasingFotoKoreksi(raw);
+  const noAbsen = resolveGasingNoAbsen(raw);
+  const namaSiswa = resolveGasingNamaSiswa(raw);
   return {
     ...raw,
-    ID_Gasing: asStr(pick(raw, ['ID_Gasing', 'id_gasing', 'ID', 'id'], `HG-${idx + 1}`)),
-    Waktu: asStr(pick(raw, ['Waktu', 'Tanggal', 'Timestamp'], '')),
-    Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    ID_Paket: asStr(pick(raw, ['ID_Paket', 'id_paket', 'Paket', 'ID_Soal'], '')),
-    Nama_Siswa: asStr(pick(raw, ['Nama_Siswa', 'nama_siswa', 'Nama', 'Siswa'], '')),
-    No_Absen: asStr(pick(raw, ['No_Absen', 'no_absen', 'Absen', 'No'], '')),
+    ID_Gasing: asStr(
+      deepPick(raw, ['ID_Gasing', 'id_gasing', 'kode', 'ID', 'id'], `HG-${idx + 1}`)
+    ).trim(),
+    Waktu: asStr(deepPick(raw, ['Waktu', 'Tanggal', 'Timestamp', 'createdAt'], '')),
+    Semester: normalizeSemester(deepPick(raw, ['Semester', 'semester'], 'Semester 1')),
+    ID_Paket: asStr(deepPick(raw, ['ID_Paket', 'id_paket', 'Paket', 'ID_Soal'], '')).trim(),
+    Nama_Siswa: namaSiswa,
+    No_Absen: noAbsen,
     Link_Foto_Drive: fotoSiswa,
     Foto_Siswa_URL: fotoSiswa,
     File_URL: fotoSiswa,
     Nilai_Guru: typeof rawNilai === 'number' ? rawNilai : asStr(rawNilai, ''),
-    Catatan_Guru: asStr(pick(raw, ['Catatan_Guru', 'catatan_guru', 'Catatan', 'Feedback'], '')),
+    Catatan_Guru: asStr(
+      deepPick(raw, ['Catatan_Guru', 'catatan_guru', 'Catatan', 'Feedback', 'catatan'], '')
+    ),
     Link_Foto_Koreksi: fotoKoreksi,
     Foto_Koreksi_URL: fotoKoreksi,
-    Status: asStr(pick(raw, ['Status', 'status'], '')),
+    Status: asStr(deepPick(raw, ['Status', 'status'], '')),
   };
 }
 
 export function normalizeLogEvaluasi(raw: Record<string, unknown>, idx: number): LogEvaluasiItem {
   return {
     ...raw,
-    ID_Hasil: asStr(pick(raw, ['ID_Hasil', 'ID', 'id'], `EV-${idx + 1}`)),
+    ID_Hasil: asStr(pick(raw, ['ID_Hasil', 'id_hasil', 'Kode_Hasil', 'kode', 'ID', 'id'], `EV-${idx + 1}`)),
     Waktu: asStr(pick(raw, ['Waktu', 'Tanggal', 'Timestamp'], '')),
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'Jenis', 'Kategori'], 'UH')),
-    Mapel: normalizeMapelCode(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mapel'], '')),
-    Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'Paket'], '')),
-    Nama_Siswa: asStr(pick(raw, ['Nama_Siswa', 'Nama', 'Siswa'], '')),
-    No_Absen: asStr(pick(raw, ['No_Absen', 'Absen'], '')),
+    Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'jenis_tes', 'Jenis', 'Kategori'], 'UH')).trim(),
+    Mapel: normalizeMapelCode(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mata_pelajaran', 'mapel'], '')),
+    Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'paket_soal', 'Paket'], '')).trim(),
+    Nama_Siswa: asStr(pick(raw, ['Nama_Siswa', 'nama_siswa', 'Nama', 'Siswa'], '')),
+    No_Absen: asStr(pick(raw, ['No_Absen', 'no_absen', 'Absen'], '')),
     NISN: asStr(pick(raw, ['NISN', 'nisn'], '')),
     Tanggal_Lahir: asStr(pick(raw, ['Tanggal_Lahir', 'Tgl_Lahir'], '')),
     Skor: asNum(pick(raw, ['Skor', 'Nilai', 'Score'], 0), 0),
@@ -545,6 +716,186 @@ export async function gasPost<T = Record<string, unknown>>(
 
 const EVAL_FLAGS_STORAGE_KEY = 'portal_k5_eval_flags_v1';
 const PENGATURAN_STORAGE_KEY = 'portal_k5_pengaturan_v1';
+const DELETED_REGISTRY_STORAGE_KEY = 'portal_k5_deleted_registry_v1';
+
+export type DeletedCategoryKey =
+  | 'materi'
+  | 'soal'
+  | 'evaluasi'
+  | 'gasingSoal'
+  | 'gasingHasil'
+  | 'administrasi'
+  | 'raportSem1'
+  | 'raportSem2';
+
+type DeletedRegistry = Record<DeletedCategoryKey, string[]>;
+
+const EMPTY_DELETED_REGISTRY: DeletedRegistry = {
+  materi: [],
+  soal: [],
+  evaluasi: [],
+  gasingSoal: [],
+  gasingHasil: [],
+  administrasi: [],
+  raportSem1: [],
+  raportSem2: [],
+};
+
+export function readDeletedRegistry(): DeletedRegistry {
+  try {
+    const raw = localStorage.getItem(DELETED_REGISTRY_STORAGE_KEY);
+    if (!raw) return { ...EMPTY_DELETED_REGISTRY };
+    const parsed = JSON.parse(raw) as Partial<DeletedRegistry>;
+    return {
+      materi: Array.isArray(parsed.materi) ? parsed.materi : [],
+      soal: Array.isArray(parsed.soal) ? parsed.soal : [],
+      evaluasi: Array.isArray(parsed.evaluasi) ? parsed.evaluasi : [],
+      gasingSoal: Array.isArray(parsed.gasingSoal) ? parsed.gasingSoal : [],
+      gasingHasil: Array.isArray(parsed.gasingHasil) ? parsed.gasingHasil : [],
+      administrasi: Array.isArray(parsed.administrasi) ? parsed.administrasi : [],
+      raportSem1: Array.isArray(parsed.raportSem1) ? parsed.raportSem1 : [],
+      raportSem2: Array.isArray(parsed.raportSem2) ? parsed.raportSem2 : [],
+    };
+  } catch {
+    return { ...EMPTY_DELETED_REGISTRY };
+  }
+}
+
+function writeDeletedRegistry(registry: DeletedRegistry): void {
+  try {
+    localStorage.setItem(DELETED_REGISTRY_STORAGE_KEY, JSON.stringify(registry));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getMateriSyncKeys(item: MateriItem): string[] {
+  const id = asStr(item.ID_Materi).trim();
+  const keys: string[] = [];
+  if (id) keys.push(`id:${id}`);
+  if (!id || /^MTR-\d+$/.test(id)) {
+    keys.push(`sig:${normalizeMapelCode(item.Mapel)}::${item.Semester}::${item.Judul_Materi}`);
+  }
+  return keys;
+}
+
+export function getSoalSyncKeys(item: SoalItem): string[] {
+  const id = asStr(item.ID_Soal).trim();
+  const keys: string[] = [];
+  if (id) keys.push(`id:${id}`);
+  if (!id || /^SL-\d+$/.test(id)) {
+    keys.push(
+      `sig:${normalizeMapelCode(item.Mapel)}::${item.Semester}::${item.Jenis_Tes}::${item.Pertanyaan.slice(0, 80)}`
+    );
+  }
+  return keys;
+}
+
+export function getEvaluasiSyncKeys(item: LogEvaluasiItem): string[] {
+  const id = asStr(item.ID_Hasil).trim();
+  const keys: string[] = [];
+  if (id && !/^EV-\d+$/.test(id)) {
+    keys.push(`id:${id}`);
+  } else if (id) {
+    keys.push(`id:${id}`);
+  }
+  const waktu = asStr(item.Waktu).trim();
+  const absen = asStr(item.No_Absen).trim();
+  const nama = asStr(item.Nama_Siswa).trim().toLowerCase();
+  const mapel = normalizeMapelCode(item.Mapel);
+  const jenis = asStr(item.Jenis_Tes).trim().toUpperCase();
+  if (waktu || nama) {
+    keys.push(`sig:${waktu}::${absen}::${nama}::${mapel}::${jenis}`);
+  }
+  return keys;
+}
+
+export function getGasingSoalSyncKeys(item: GasingSoalItem): string[] {
+  const id = getGasingPackageId(item);
+  const keys: string[] = [];
+  if (id) keys.push(`id:${id}`);
+  keys.push(`sig:${item.Semester}::${item.Judul}`);
+  return keys;
+}
+
+export function getGasingHasilSyncKeys(item: HasilGasingItem): string[] {
+  const id = asStr(item.ID_Gasing).trim();
+  const keys: string[] = [];
+  if (id) keys.push(`id:${id}`);
+  keys.push(
+    `sig:${asStr(item.Waktu).trim()}::${asStr(item.No_Absen).trim()}::${asStr(item.Nama_Siswa)
+      .trim()
+      .toLowerCase()}::${asStr(item.ID_Paket).trim()}`
+  );
+  return keys;
+}
+
+export function getAdminDocSyncKeys(item: AdministrasiDocItem): string[] {
+  const id = asStr(item.ID_Admin).trim();
+  const keys: string[] = [];
+  if (id) keys.push(`id:${id}`);
+  keys.push(
+    `sig:${asStr(item.Waktu).trim()}::${asStr(item.Kategori).trim()}::${asStr(
+      item.Judul_Dokumen || item.Judul
+    ).trim()}`
+  );
+  return keys;
+}
+
+export function getRaportRowSyncKeys(row: RaportRow): string[] {
+  return [
+    `row:${asStr(row.No_Absen).trim()}::${asStr(row.Nama_Siswa).trim().toLowerCase()}::${asStr(
+      row.Rata_Rata ?? ''
+    ).trim()}`,
+  ];
+}
+
+export function markItemsDeleted(category: DeletedCategoryKey, keys: string[]): void {
+  if (keys.length === 0) return;
+  const reg = readDeletedRegistry();
+  const merged = new Set([...reg[category], ...keys]);
+  reg[category] = Array.from(merged);
+  writeDeletedRegistry(reg);
+}
+
+export function clearDeletedCategory(category: DeletedCategoryKey): void {
+  const reg = readDeletedRegistry();
+  if (reg[category].length === 0) return;
+  reg[category] = [];
+  writeDeletedRegistry(reg);
+}
+
+export function isItemMarkedDeleted(category: DeletedCategoryKey, keys: string[]): boolean {
+  const reg = readDeletedRegistry();
+  if (reg[category].length === 0) return false;
+  const set = new Set(reg[category]);
+  return keys.some((k) => set.has(k));
+}
+
+function filterAndPruneDeleted<T>(
+  category: DeletedCategoryKey,
+  items: T[],
+  getKeys: (item: T) => string[],
+  reg: DeletedRegistry
+): T[] {
+  const deletedSet = new Set(reg[category]);
+  if (deletedSet.size === 0) return items;
+
+  const stillMatchedOnServer = new Set<string>();
+  const kept = items.filter((item) => {
+    const keys = getKeys(item);
+    const matched = keys.filter((k) => deletedSet.has(k));
+    if (matched.length > 0) {
+      matched.forEach((k) => stillMatchedOnServer.add(k));
+      return false;
+    }
+    return true;
+  });
+
+  // Prune keys no longer present in server data so localStorage stays clean
+  reg[category] = reg[category].filter((k) => stillMatchedOnServer.has(k));
+  return kept;
+}
 
 export function readLocalEvalFlags(): { keamananKetat?: boolean; tampilkanKunci?: boolean } {
   try {
@@ -677,30 +1028,86 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     });
   }
 
-  const materiArr = Array.isArray(raw.materi)
-    ? (raw.materi as Array<Record<string, unknown>>).map(normalizeMateri)
-    : [];
+  const reg = readDeletedRegistry();
 
-  const soalArr = Array.isArray(raw.soal)
-    ? (raw.soal as Array<Record<string, unknown>>).map(normalizeSoal)
+  const materiRawArr = Array.isArray(raw.materi)
+    ? (raw.materi as Array<Record<string, unknown>>)
+        .map(normalizeMateri)
+        .filter(
+          (m) =>
+            m.Judul_Materi !== 'Materi Tanpa Judul' ||
+            m.Ringkasan_Materi.trim() !== '' ||
+            m.Isi_Materi.trim() !== '' ||
+            (m.Bab_Topik || '').trim() !== ''
+        )
     : [];
+  const materiArr = filterAndPruneDeleted('materi', materiRawArr, getMateriSyncKeys, reg);
+
+  const soalRawArr = Array.isArray(raw.soal)
+    ? (raw.soal as Array<Record<string, unknown>>)
+        .map(normalizeSoal)
+        .filter((s) => s.Pertanyaan.trim() !== '')
+    : [];
+  const soalArr = filterAndPruneDeleted('soal', soalRawArr, getSoalSyncKeys, reg);
 
   const rawGasingSoal = raw.gasingSoal ?? raw.soalGasing ?? raw.Soal_GASING;
-  const gasingSoalArr = Array.isArray(rawGasingSoal)
+  const gasingSoalRawArr = Array.isArray(rawGasingSoal)
     ? (rawGasingSoal as Array<Record<string, unknown>>).map(normalizeGasingSoal)
     : [];
+  const gasingSoalArr = filterAndPruneDeleted(
+    'gasingSoal',
+    gasingSoalRawArr,
+    getGasingSoalSyncKeys,
+    reg
+  );
 
-  const logEvaluasiArr = Array.isArray(raw.logEvaluasi)
+  const logEvaluasiRawArr = Array.isArray(raw.logEvaluasi)
     ? (raw.logEvaluasi as Array<Record<string, unknown>>).map(normalizeLogEvaluasi)
     : [];
+  const logEvaluasiArr = filterAndPruneDeleted(
+    'evaluasi',
+    logEvaluasiRawArr,
+    getEvaluasiSyncKeys,
+    reg
+  );
 
-  const hasilGasingArr = Array.isArray(raw.hasilGasing)
+  const hasilGasingRawArr = Array.isArray(raw.hasilGasing)
     ? (raw.hasilGasing as Array<Record<string, unknown>>).map(normalizeHasilGasing)
     : [];
+  const hasilGasingArr = filterAndPruneDeleted(
+    'gasingHasil',
+    hasilGasingRawArr,
+    getGasingHasilSyncKeys,
+    reg
+  );
 
-  const administrasiArr = Array.isArray(raw.administrasi)
+  const administrasiRawArr = Array.isArray(raw.administrasi)
     ? (raw.administrasi as Array<Record<string, unknown>>).map(normalizeAdminDoc)
     : [];
+  const administrasiArr = filterAndPruneDeleted(
+    'administrasi',
+    administrasiRawArr,
+    getAdminDocSyncKeys,
+    reg
+  );
+
+  const raportSem1Raw = Array.isArray(raw.raportSem1) ? (raw.raportSem1 as RaportRow[]) : [];
+  const raportSem1Arr = filterAndPruneDeleted(
+    'raportSem1',
+    raportSem1Raw,
+    getRaportRowSyncKeys,
+    reg
+  );
+
+  const raportSem2Raw = Array.isArray(raw.raportSem2) ? (raw.raportSem2 as RaportRow[]) : [];
+  const raportSem2Arr = filterAndPruneDeleted(
+    'raportSem2',
+    raportSem2Raw,
+    getRaportRowSyncKeys,
+    reg
+  );
+
+  writeDeletedRegistry(reg);
 
   const daftarMapel =
     Array.isArray(raw.daftarMapel) && raw.daftarMapel.length > 0
@@ -713,8 +1120,8 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     logEvaluasi: logEvaluasiArr,
     hasilGasing: hasilGasingArr,
     administrasi: administrasiArr,
-    raportSem1: Array.isArray(raw.raportSem1) ? (raw.raportSem1 as RaportRow[]) : [],
-    raportSem2: Array.isArray(raw.raportSem2) ? (raw.raportSem2 as RaportRow[]) : [],
+    raportSem1: raportSem1Arr,
+    raportSem2: raportSem2Arr,
     materi: materiArr,
     soal: soalArr,
     gasingSoal: gasingSoalArr,

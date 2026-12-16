@@ -18,8 +18,10 @@ import { BULAN_INDO, DEFAULT_MAPEL_LIST, JENIS_TES_OPTIONS, getMapelLabel } from
 import {
   formatWaktuIndo,
   gasPost,
+  isItemMarkedDeleted,
   isNonPgTipe,
   normalizeMapelCode,
+  normalizeSemester,
   parseDetailJawaban,
   resolveActiveToken,
 } from '../services/gasApi';
@@ -117,6 +119,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const tokenRequired = activeTokenForTes !== '';
   const kktp = Number(pengaturan.KKTP || 75);
 
+  useEffect(() => {
+    if (lastResult && isItemMarkedDeleted('evaluasi', [`id:${lastResult.idHasil}`])) {
+      setLastResult(null);
+    }
+    if (reviewRow && !logEvaluasi.some((r) => r.ID_Hasil === reviewRow.ID_Hasil)) {
+      setReviewRow(null);
+    }
+  }, [logEvaluasi, lastResult, reviewRow]);
+
   const getOptionText = useCallback(
     (idSoal: string, key?: string): string => {
       if (!key) return '';
@@ -138,13 +149,27 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   violationsRef.current = violations;
   const submittingRef = useRef(submitting);
   submittingRef.current = submitting;
+  const questionCardRef = useRef<HTMLDivElement>(null);
+
+  const goToQuestion = useCallback((idx: number) => {
+    setCurrentIdx(idx);
+    window.setTimeout(() => {
+      questionCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  }, []);
 
   const activeSoalList = useMemo(() => {
     return soal.filter((item) => {
-      if (String(item.Status || 'Aktif').toLowerCase() !== 'aktif') return false;
-      if (item.Semester && item.Semester !== semester) return false;
-      const itemJenis = String(item.Jenis_Tes || '').toUpperCase();
-      if (itemJenis && itemJenis !== 'SEMUA' && !itemJenis.includes(jenisTes)) return false;
+      if (!String(item.Pertanyaan || '').trim()) return false;
+      const st = String(item.Status || 'Aktif').trim().toLowerCase();
+      if (st === 'nonaktif' || st === 'tidak aktif' || st === 'draft' || st === 'false' || st === '0') {
+        return false;
+      }
+      if (item.Semester && normalizeSemester(item.Semester) !== semester) return false;
+      const itemJenis = String(item.Jenis_Tes || '').trim().toUpperCase();
+      if (itemJenis && itemJenis !== 'SEMUA' && itemJenis !== 'ALL' && !itemJenis.includes(jenisTes)) {
+        return false;
+      }
       if (normalizeMapelCode(item.Mapel) !== normalizeMapelCode(selectedMapel)) return false;
       return true;
     });
@@ -153,7 +178,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const availablePakets = useMemo(() => {
     const set = new Set<string>();
     activeSoalList.forEach((s) => {
-      if (s.Paket_Soal) set.add(s.Paket_Soal);
+      const p = String(s.Paket_Soal || 'Paket 1').trim();
+      if (p) set.add(p);
     });
     return Array.from(set);
   }, [activeSoalList]);
@@ -168,7 +194,9 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
   const paketQuestions = useMemo(() => {
     if (!selectedPaket) return activeSoalList;
-    return activeSoalList.filter((s) => s.Paket_Soal === selectedPaket);
+    return activeSoalList.filter(
+      (s) => String(s.Paket_Soal || 'Paket 1').trim() === selectedPaket
+    );
   }, [activeSoalList, selectedPaket]);
 
   const finishAndSubmitExam = useCallback(
@@ -488,7 +516,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         </div>
 
         {/* Question Card */}
-        <div className="surface-card rounded-2xl p-6 sm:p-8 mb-6">
+        <div ref={questionCardRef} className="surface-card rounded-2xl p-6 sm:p-8 mb-6 scroll-mt-24">
           <div className="flex items-center justify-between gap-3 mb-4 pb-4 border-b border-slate-100">
             <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-800 tabular-nums">
               Soal {currentIdx + 1}/{preparedQuestions.length} ·{' '}
@@ -569,59 +597,82 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         </div>
 
         {/* Question Navigator & Submit */}
-        <div className="surface-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex flex-wrap gap-1.5">
-            {preparedQuestions.map((p, idx) => {
-              const isAnswered = (answers[p.soal.ID_Soal] || '').trim() !== '';
-              const isCurrent = idx === currentIdx;
-              return (
-                <button
-                  key={p.soal.ID_Soal}
-                  type="button"
-                  onClick={() => setCurrentIdx(idx)}
-                  className={`w-9 h-9 rounded-xl text-xs font-bold tabular-nums border ui-smooth ${
-                    isCurrent
-                      ? 'bg-slate-900 text-white border-slate-900 shadow-md'
-                      : isAnswered
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-300 shadow-xs'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  {idx + 1}
-                </button>
-              );
-            })}
+        <div className="surface-card rounded-2xl p-5 flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 text-[11px] font-semibold text-slate-600">
+            <span>Navigasi Nomor Soal (klik nomor untuk lompat langsung):</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 rounded bg-[#059669] border border-[#047857] inline-block" />
+                Sudah Dijawab
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-300 inline-block" />
+                Belum Dijawab
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 h-3.5 rounded bg-[#2563EB] ring-2 ring-[#93C5FD] inline-block" />
+                Sedang Dibuka
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              disabled={currentIdx === 0}
-              onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
-              className="btn-depth px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-40"
-            >
-              Sebelumnya
-            </button>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-wrap gap-2">
+              {preparedQuestions.map((p, idx) => {
+                const isAnswered = (answers[p.soal.ID_Soal] || '').trim() !== '';
+                const isCurrent = idx === currentIdx;
+                return (
+                  <button
+                    key={p.soal.ID_Soal}
+                    type="button"
+                    onClick={() => goToQuestion(idx)}
+                    aria-label={`Soal nomor ${idx + 1}${isAnswered ? ' (sudah dijawab)' : ' (belum dijawab)'}`}
+                    className={`w-10 h-10 rounded-xl text-xs font-bold tabular-nums border ui-smooth ${
+                      isAnswered
+                        ? isCurrent
+                          ? 'bg-[#059669] text-white border-[#047857] ring-2 ring-offset-2 ring-[#2563EB] shadow-md'
+                          : 'bg-[#059669] text-white border-[#047857] shadow-sm hover:bg-[#047857]'
+                        : isCurrent
+                        ? 'bg-[#2563EB] text-white border-[#1D4ED8] ring-2 ring-offset-2 ring-[#93C5FD] shadow-md'
+                        : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200/80'
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
+            </div>
 
-            {currentIdx < preparedQuestions.length - 1 ? (
+            <div className="flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setCurrentIdx((i) => Math.min(preparedQuestions.length - 1, i + 1))}
-                className="btn-depth px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 border border-blue-600 rounded-xl"
+                disabled={currentIdx === 0}
+                onClick={() => goToQuestion(Math.max(0, currentIdx - 1))}
+                className="btn-depth px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-40"
               >
-                Berikutnya
+                Sebelumnya
               </button>
-            ) : (
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => finishAndSubmitExam()}
-                className="btn-depth inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl disabled:opacity-60"
-              >
-                <Send className="w-4 h-4" />
-                <span>{submitting ? 'Mengirim...' : 'Selesai & Kirim'}</span>
-              </button>
-            )}
+
+              {currentIdx < preparedQuestions.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() => goToQuestion(Math.min(preparedQuestions.length - 1, currentIdx + 1))}
+                  className="btn-depth px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 border border-blue-600 rounded-xl"
+                >
+                  Berikutnya
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => finishAndSubmitExam()}
+                  className="btn-depth inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl disabled:opacity-60"
+                >
+                  <Send className="w-4 h-4" />
+                  <span>{submitting ? 'Mengirim...' : 'Selesai & Kirim'}</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>
