@@ -90,6 +90,9 @@ function resolvePgKunciLetter(q: SoalItem): string {
   return matched ? matched.key : upper;
 }
 
+const DEFAULT_JENIS_TES: JenisTes = 'UH';
+const DEFAULT_SEMESTER: 'Semester 1' | 'Semester 2' = 'Semester 1';
+
 export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   soal,
   logEvaluasi,
@@ -102,11 +105,9 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'kerjakan' | 'hasil'>('kerjakan');
 
-  // Setup state
-  const [jenisTes, setJenisTes] = useState<JenisTes>('UH');
-  const [semester, setSemester] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
+  // Setup state (Jenis Evaluasi & Semester use background defaults / active packet metadata)
   const [selectedMapel, setSelectedMapel] = useState<string>(daftarMapel[0] || DEFAULT_MAPEL_LIST[0]);
-  const [selectedPaket, setSelectedPaket] = useState<string>('');
+  const [selectedPaketKey, setSelectedPaketKey] = useState<string>('');
 
   // Student identity
   const [namaSiswa, setNamaSiswa] = useState('');
@@ -149,8 +150,6 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
   const strictMode = Boolean(pengaturan.KEAMANAN_KETAT ?? true);
   const showAnswerKey = Boolean(pengaturan.TAMPILKAN_KUNCI ?? false);
-  const activeTokenForTes = resolveActiveToken(pengaturan, jenisTes);
-  const tokenRequired = activeTokenForTes !== '';
   const kktp = Number(pengaturan.KKTP || 75);
 
   useEffect(() => {
@@ -203,52 +202,95 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     }, 40);
   }, []);
 
-  const activeSoalList = useMemo(() => {
+  const activeMapelSoal = useMemo(() => {
     return soal.filter((item) => {
       if (!String(item.Pertanyaan || '').trim()) return false;
       if (!isSoalStatusAktif(item.Status)) return false;
-      if (item.Semester && normalizeSemester(item.Semester) !== semester) return false;
-      const itemJenis = normalizeJenisTes(item.Jenis_Tes).toUpperCase();
-      if (
-        itemJenis &&
-        itemJenis !== 'SEMUA' &&
-        itemJenis !== 'ALL' &&
-        itemJenis !== jenisTes &&
-        !itemJenis.includes(jenisTes)
-      ) {
-        return false;
-      }
       if (normalizeMapelCode(item.Mapel) !== normalizeMapelCode(selectedMapel)) return false;
       return true;
     });
-  }, [soal, semester, jenisTes, selectedMapel]);
+  }, [soal, selectedMapel]);
 
-  const { availablePakets, paketCounts } = useMemo(() => {
-    const counts = new Map<string, number>();
-    activeSoalList.forEach((s) => {
-      const p = normalizePaketSoal(s.Paket_Soal);
-      if (p) counts.set(p, (counts.get(p) || 0) + 1);
+  const availablePaketGroups = useMemo(() => {
+    const jenisOrder: Record<string, number> = { UH: 1, STS: 2, SAS: 3, SAT: 4, SEMUA: 5 };
+    const map = new Map<
+      string,
+      {
+        key: string;
+        jenisTes: JenisTes;
+        semester: 'Semester 1' | 'Semester 2';
+        paketSoal: string;
+        items: SoalItem[];
+      }
+    >();
+
+    activeMapelSoal.forEach((s) => {
+      const rawJenis = normalizeJenisTes(s.Jenis_Tes).toUpperCase();
+      const resolvedJenis: JenisTes =
+        rawJenis === 'STS' || rawJenis === 'SAS' || rawJenis === 'SAT'
+          ? rawJenis
+          : DEFAULT_JENIS_TES;
+      const rawSem = s.Semester ? normalizeSemester(s.Semester) : DEFAULT_SEMESTER;
+      const resolvedSem: 'Semester 1' | 'Semester 2' =
+        rawSem === 'Semester 2' ? 'Semester 2' : DEFAULT_SEMESTER;
+      const paket = normalizePaketSoal(s.Paket_Soal);
+      const key = `${resolvedJenis}::${resolvedSem}::${paket}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          jenisTes: resolvedJenis,
+          semester: resolvedSem,
+          paketSoal: paket,
+          items: [],
+        });
+      }
+      map.get(key)!.items.push(s);
     });
-    const sorted = Array.from(counts.keys()).sort((a, b) =>
-      a.localeCompare(b, 'id', { numeric: true })
-    );
-    return { availablePakets: sorted, paketCounts: counts };
-  }, [activeSoalList]);
+
+    return Array.from(map.values()).sort((a, b) => {
+      const sa = a.semester.localeCompare(b.semester, 'id', { numeric: true });
+      if (sa !== 0) return sa;
+      const ja = jenisOrder[a.jenisTes] ?? 99;
+      const jb = jenisOrder[b.jenisTes] ?? 99;
+      if (ja !== jb) return ja - jb;
+      return a.paketSoal.localeCompare(b.paketSoal, 'id', { numeric: true });
+    });
+  }, [activeMapelSoal]);
 
   useEffect(() => {
-    if (availablePakets.length > 0 && !availablePakets.includes(selectedPaket)) {
-      setSelectedPaket(availablePakets[0]);
-    } else if (availablePakets.length === 0) {
-      setSelectedPaket('');
+    if (
+      availablePaketGroups.length > 0 &&
+      !availablePaketGroups.some((g) => g.key === selectedPaketKey)
+    ) {
+      const defaultMatch = availablePaketGroups.find(
+        (g) => g.jenisTes === DEFAULT_JENIS_TES && g.semester === DEFAULT_SEMESTER
+      );
+      setSelectedPaketKey((defaultMatch || availablePaketGroups[0]).key);
+    } else if (availablePaketGroups.length === 0) {
+      setSelectedPaketKey('');
     }
-  }, [availablePakets, selectedPaket]);
+  }, [availablePaketGroups, selectedPaketKey]);
 
-  const paketQuestions = useMemo(() => {
-    if (!selectedPaket || availablePakets.length === 0) return [];
-    return activeSoalList.filter(
-      (s) => normalizePaketSoal(s.Paket_Soal) === selectedPaket
-    );
-  }, [activeSoalList, availablePakets.length, selectedPaket]);
+  const selectedPaketGroup = useMemo(() => {
+    return availablePaketGroups.find((g) => g.key === selectedPaketKey) || null;
+  }, [availablePaketGroups, selectedPaketKey]);
+
+  const jenisTes: JenisTes = selectedPaketGroup?.jenisTes || DEFAULT_JENIS_TES;
+  const semester: 'Semester 1' | 'Semester 2' =
+    selectedPaketGroup?.semester || DEFAULT_SEMESTER;
+  const selectedPaket = selectedPaketGroup?.paketSoal || '';
+  const paketQuestions = useMemo(
+    () => selectedPaketGroup?.items || [],
+    [selectedPaketGroup]
+  );
+
+  const hasMultipleContexts = useMemo(() => {
+    const ctxSet = new Set(availablePaketGroups.map((g) => `${g.jenisTes}::${g.semester}`));
+    return ctxSet.size > 1;
+  }, [availablePaketGroups]);
+
+  const activeTokenForTes = resolveActiveToken(pengaturan, jenisTes);
+  const tokenRequired = activeTokenForTes !== '';
 
   const finishAndSubmitExam = useCallback(
     async (autoReason?: string) => {
@@ -783,7 +825,10 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             type="button"
             role="tab"
             aria-selected={activeTab === 'kerjakan'}
-            onClick={() => setActiveTab('kerjakan')}
+            onClick={() => {
+              setActiveTab('kerjakan');
+              setLastResult(null);
+            }}
             className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
               activeTab === 'kerjakan'
                 ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
@@ -813,8 +858,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
       {activeTab === 'kerjakan' ? (
         <div className="space-y-6 animate-view-enter">
-          {/* Result Summary after completion */}
-          {lastResult && (
+          {/* Focused Result Summary after completion vs Exam Setup Form */}
+          {lastResult ? (
             <div className="space-y-4">
               {!lastResult.hasUraian && lastResult.totalPG > 0 ? (
                 (() => {
@@ -833,11 +878,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     >
                       <div className="space-y-1">
                         <p
-                          className={`text-xs font-bold uppercase tracking-wider ${
+                          className={`text-xs font-bold tracking-wider ${
                             isTuntas ? 'text-emerald-800' : 'text-rose-800'
                           }`}
                         >
-                          Hasil Evaluasi Pilihan Ganda · {lastResult.idHasil}
+                          Hasil Evaluasi
                         </p>
                         <p className="text-sm font-semibold text-slate-800">
                           {lastResult.namaSiswa} (Absen {lastResult.noAbsen}) · {lastResult.jenisTes} ·{' '}
@@ -973,16 +1018,25 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab('hasil');
-                      triggerBackgroundSync();
-                    }}
-                    className="btn-depth px-4 py-2 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap shrink-0"
-                  >
-                    Lihat di Daftar Nilai
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('hasil');
+                        triggerBackgroundSync();
+                      }}
+                      className="btn-depth px-4 py-2 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap"
+                    >
+                      Lihat di Daftar Nilai
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLastResult(null)}
+                      className="btn-depth px-4 py-2 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl whitespace-nowrap"
+                    >
+                      Tutup Ringkasan
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1068,70 +1122,16 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 </div>
               )}
             </div>
-          )}
-
-          <form
-            onSubmit={handleStartExam}
-            className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
-          >
+          ) : (
+            <form
+              onSubmit={handleStartExam}
+              className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+            >
             {/* Left column: Test & Mapel Setup */}
             <div className="lg:col-span-7 surface-card rounded-2xl p-6 space-y-6 border-[#BFDBFE] shadow-[0_10px_24px_-6px_rgba(37,99,235,0.18)]">
               <div>
-                <h2 className="text-base font-bold text-[#0F172A] mb-3">
-                  1. Pilih Jenis Evaluasi &amp; Semester
-                </h2>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label
-                      htmlFor="eval-jenis"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Jenis Evaluasi
-                    </label>
-                    <select
-                      id="eval-jenis"
-                      value={jenisTes}
-                      onChange={(e) => {
-                        setJenisTes(e.target.value as JenisTes);
-                        triggerBackgroundSync();
-                      }}
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white"
-                    >
-                      {JENIS_TES_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="eval-semester"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Semester
-                    </label>
-                    <select
-                      id="eval-semester"
-                      value={semester}
-                      onChange={(e) => {
-                        setSemester(e.target.value as 'Semester 1' | 'Semester 2');
-                        triggerBackgroundSync();
-                      }}
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white"
-                    >
-                      <option value="Semester 1">Semester 1</option>
-                      <option value="Semester 2">Semester 2</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-5 border-t border-slate-100">
                 <h2 className="text-base font-bold text-slate-900 mb-3">
-                  2. Pilih Mata Pelajaran &amp; Paket Soal
+                  1. Pilih Mata Pelajaran &amp; Paket Soal
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1168,17 +1168,21 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     </label>
                     <select
                       id="eval-paket"
-                      value={selectedPaket}
-                      onChange={(e) => setSelectedPaket(e.target.value)}
-                      disabled={availablePakets.length === 0}
+                      value={selectedPaketKey}
+                      onChange={(e) => setSelectedPaketKey(e.target.value)}
+                      disabled={availablePaketGroups.length === 0}
                       className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white disabled:opacity-60"
                     >
-                      {availablePakets.length === 0 ? (
+                      {availablePaketGroups.length === 0 ? (
                         <option value="">Belum ada paket soal aktif</option>
                       ) : (
-                        availablePakets.map((p) => (
-                          <option key={p} value={p}>
-                            {p} ({paketCounts.get(p) || 0} soal)
+                        availablePaketGroups.map((g) => (
+                          <option key={g.key} value={g.key}>
+                            {hasMultipleContexts ||
+                            g.jenisTes !== DEFAULT_JENIS_TES ||
+                            g.semester !== DEFAULT_SEMESTER
+                              ? `${g.jenisTes} · ${g.paketSoal} (${g.items.length} soal)`
+                              : `${g.paketSoal} (${g.items.length} soal)`}
                           </option>
                         ))
                       )}
@@ -1197,7 +1201,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             <div className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-5 border-indigo-200/80 shadow-[0_12px_30px_-10px_rgba(67,56,202,0.16)]">
               <div>
                 <h2 className="text-base font-bold text-slate-900 mb-3">
-                  3. Identitas Siswa
+                  2. Identitas Siswa
                 </h2>
 
                 <div className="space-y-3.5">
@@ -1312,7 +1316,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 >
                   <Lock className="w-3.5 h-3.5 text-amber-600" />
                   <span>
-                    4. Token Evaluasi{' '}
+                    3. Token Evaluasi{' '}
                     {tokenRequired ? (
                       <span className="text-rose-600">* (Wajib dari Guru)</span>
                     ) : (
@@ -1360,6 +1364,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               </button>
             </div>
           </form>
+          )}
         </div>
       ) : (
         /* Cek Hasil & Nilai Saya */
