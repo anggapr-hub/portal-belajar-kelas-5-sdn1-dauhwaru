@@ -288,6 +288,7 @@ export default function App() {
               pengaturan={data.pengaturan}
               daftarMapel={data.daftarMapel}
               onExamLockChange={setExamLocked}
+              onLogEvaluasiChange={handleLogEvaluasiChange}
               onRefreshData={() => refreshData(true)}
               onNotify={notify}
             />

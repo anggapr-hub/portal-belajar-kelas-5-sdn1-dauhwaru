@@ -26,6 +26,7 @@ import {
   normalizePaketSoal,
   normalizeSemester,
   parseDetailJawaban,
+  recordPendingSavedEvaluasi,
   resolveActiveToken,
 } from '../services/gasApi';
 import {
@@ -43,6 +44,9 @@ interface EvaluasiViewProps {
   pengaturan: PengaturanData;
   daftarMapel: string[];
   onExamLockChange: (locked: boolean) => void;
+  onLogEvaluasiChange?: (
+    updater: LogEvaluasiItem[] | ((prev: LogEvaluasiItem[]) => LogEvaluasiItem[])
+  ) => void;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
@@ -68,12 +72,31 @@ function shuffleArray<T>(arr: T[]): T[] {
   return copy;
 }
 
+function resolvePgKunciLetter(q: SoalItem): string {
+  const rawKunci = String(q.Kunci_Jawaban || '').trim();
+  if (!rawKunci) return '';
+  const upper = rawKunci.toUpperCase();
+  if (/^[A-D]$/.test(upper)) return upper;
+  if (/^[A-D](?:\s|\.|\))/.test(upper)) return upper.charAt(0);
+
+  const lower = rawKunci.toLowerCase();
+  const candidates: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> = [
+    { key: 'A', text: String(q.Opsi_A || '').trim().toLowerCase() },
+    { key: 'B', text: String(q.Opsi_B || '').trim().toLowerCase() },
+    { key: 'C', text: String(q.Opsi_C || '').trim().toLowerCase() },
+    { key: 'D', text: String(q.Opsi_D || '').trim().toLowerCase() },
+  ];
+  const matched = candidates.find((c) => c.text !== '' && c.text === lower);
+  return matched ? matched.key : upper;
+}
+
 export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   soal,
   logEvaluasi,
   pengaturan,
   daftarMapel,
   onExamLockChange,
+  onLogEvaluasiChange,
   onRefreshData,
   onNotify,
 }) => {
@@ -103,6 +126,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [lastResult, setLastResult] = useState<{
     idHasil: string;
+    namaSiswa: string;
+    noAbsen: string;
+    jenisTes: JenisTes;
+    mapel: string;
+    paketSoal: string;
+    semester: string;
     skor: number;
     hasUraian: boolean;
     pelanggaran: number;
@@ -194,13 +223,16 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     });
   }, [soal, semester, jenisTes, selectedMapel]);
 
-  const availablePakets = useMemo(() => {
-    const set = new Set<string>();
+  const { availablePakets, paketCounts } = useMemo(() => {
+    const counts = new Map<string, number>();
     activeSoalList.forEach((s) => {
       const p = normalizePaketSoal(s.Paket_Soal);
-      if (p) set.add(p);
+      if (p) counts.set(p, (counts.get(p) || 0) + 1);
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+    const sorted = Array.from(counts.keys()).sort((a, b) =>
+      a.localeCompare(b, 'id', { numeric: true })
+    );
+    return { availablePakets: sorted, paketCounts: counts };
   }, [activeSoalList]);
 
   useEffect(() => {
@@ -256,7 +288,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
           totalPG += 1;
           totalBobotPG += bobot;
-          const kunci = String(q.Kunci_Jawaban || '').trim().toUpperCase();
+          const kunci = resolvePgKunciLetter(q);
           const isCorrect = ans.toUpperCase() === kunci && kunci !== '';
           if (isCorrect) {
             benarPG += 1;
@@ -279,25 +311,38 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           totalBobotPG > 0 ? Math.round((earnedBobotPG / totalBobotPG) * 100) : 0;
 
         const idHasil = `EV-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const waktuIso = new Date().toISOString();
         const tglLahirStr =
           tglLahir && blnLahir && thnLahir ? `${tglLahir} ${blnLahir} ${thnLahir}` : '';
+        const paketDipakai = selectedPaket || 'Paket 1';
+        const statusKoreksi = hasUraian ? 'Menunggu Koreksi Guru' : 'Selesai';
+        const detailJson = JSON.stringify(detailJawaban);
 
-        await gasPost('submitEvaluasi', {
+        const submittedPayload: LogEvaluasiItem = {
           ID_Hasil: idHasil,
-          Waktu: new Date().toISOString(),
+          Waktu: waktuIso,
           Semester: semester,
           Jenis_Tes: jenisTes,
           Mapel: selectedMapel,
-          Paket_Soal: selectedPaket || 'Paket 1',
+          Paket_Soal: paketDipakai,
           Nama_Siswa: namaSiswa.trim(),
           No_Absen: noAbsen.trim(),
           NISN: nisn.trim(),
           Tanggal_Lahir: tglLahirStr,
           Skor: skorAkhir,
           Pelanggaran_Tab: currentViolations,
-          Detail_Jawaban: JSON.stringify(detailJawaban),
-          Status_Koreksi: hasUraian ? 'Menunggu Koreksi Guru' : 'Selesai',
-        });
+          Detail_Jawaban: detailJson,
+          Status_Koreksi: statusKoreksi,
+          Catatan_Guru: '',
+        };
+
+        await gasPost('submitEvaluasi', submittedPayload);
+
+        recordPendingSavedEvaluasi(submittedPayload);
+        onLogEvaluasiChange?.((prev) => [
+          submittedPayload,
+          ...prev.filter((r) => r.ID_Hasil !== idHasil),
+        ]);
 
         if (document.fullscreenElement && document.exitFullscreen) {
           document.exitFullscreen().catch(() => {});
@@ -307,6 +352,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         onExamLockChange(false);
         setLastResult({
           idHasil,
+          namaSiswa: namaSiswa.trim(),
+          noAbsen: noAbsen.trim(),
+          jenisTes,
+          mapel: selectedMapel,
+          paketSoal: paketDipakai,
+          semester,
           skor: skorAkhir,
           hasUraian,
           pelanggaran: currentViolations,
@@ -315,6 +366,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           totalNonPg,
           detailJawaban,
         });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
 
         onNotify(
           autoReason ? 'warning' : 'success',
@@ -323,7 +375,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             ? `${autoReason} Jawaban Anda telah disimpan ke server.`
             : hasUraian
             ? 'Jawaban disimpan. Soal Jawaban Singkat / Uraian menunggu koreksi dari guru.'
-            : `Skor Akhir Anda: ${skorAkhir}. Data berhasil dicatat.`
+            : `Nilai Akhir Anda: ${skorAkhir} (${benarPG} dari ${totalPG} soal benar).`
         );
 
         await onRefreshData();
@@ -351,6 +403,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
       blnLahir,
       thnLahir,
       onExamLockChange,
+      onLogEvaluasiChange,
       onNotify,
       onRefreshData,
     ]
@@ -434,10 +487,10 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         return { uid, soal: q, options: [] };
       }
       const rawOpts: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> = [
-        { key: 'A' as const, text: q.Opsi_A || '' },
-        { key: 'B' as const, text: q.Opsi_B || '' },
-        { key: 'C' as const, text: q.Opsi_C || '' },
-        { key: 'D' as const, text: q.Opsi_D || '' },
+        { key: 'A' as const, text: String(q.Opsi_A ?? '') },
+        { key: 'B' as const, text: String(q.Opsi_B ?? '') },
+        { key: 'C' as const, text: String(q.Opsi_C ?? '') },
+        { key: 'D' as const, text: String(q.Opsi_D ?? '') },
       ].filter((o) => o.text.trim() !== '');
 
       const ordered = strictMode ? shuffleArray(rawOpts) : rawOpts;
@@ -743,7 +796,10 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             type="button"
             role="tab"
             aria-selected={activeTab === 'hasil'}
-            onClick={() => setActiveTab('hasil')}
+            onClick={() => {
+              setActiveTab('hasil');
+              triggerBackgroundSync();
+            }}
             className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
               activeTab === 'hasil'
                 ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
@@ -757,53 +813,178 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
       {activeTab === 'kerjakan' ? (
         <div className="space-y-6 animate-view-enter">
-          {/* Result Summary Banner after completion */}
+          {/* Result Summary after completion */}
           {lastResult && (
             <div className="space-y-4">
-              <div className="surface-card rounded-2xl border-emerald-300 bg-emerald-50/90 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_12px_28px_-8px_rgba(5,150,105,0.28)]">
-                <div className="flex items-center gap-4">
-                  <div className="p-3 rounded-xl bg-emerald-600 text-white shadow-sm shrink-0">
-                    <Award className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-emerald-800">
-                      Evaluasi Selesai · {lastResult.idHasil}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3 mt-1">
-                      {lastResult.hasUraian && lastResult.totalPG === 0 ? (
-                        <h2 className="text-lg font-bold text-amber-800">
-                          Menunggu Koreksi Guru
-                        </h2>
-                      ) : (
-                        <h2 className="text-xl font-bold text-slate-900">
-                          {lastResult.hasUraian ? 'Skor PG Sementara:' : 'Skor Akhir:'}{' '}
-                          <span className="font-mono tabular-nums text-emerald-800">
-                            {lastResult.skor}
+              {!lastResult.hasUraian && lastResult.totalPG > 0 ? (
+                (() => {
+                  const isTuntas = lastResult.skor >= kktp;
+                  const statusRemidi = isTuntas ? 'Tidak Remidi' : 'Remidi';
+                  const keteranganTuntas = isTuntas
+                    ? 'Tuntas / Lulus KKTP'
+                    : 'Belum Tuntas / Perlu Remidi';
+                  return (
+                    <div
+                      className={`surface-card rounded-2xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-5 ${
+                        isTuntas
+                          ? 'border-emerald-300 bg-emerald-50/90 shadow-[0_14px_32px_-10px_rgba(5,150,105,0.28)]'
+                          : 'border-rose-300 bg-rose-50/85 shadow-[0_14px_32px_-10px_rgba(225,29,72,0.22)]'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <p
+                          className={`text-xs font-bold uppercase tracking-wider ${
+                            isTuntas ? 'text-emerald-800' : 'text-rose-800'
+                          }`}
+                        >
+                          Hasil Evaluasi Pilihan Ganda · {lastResult.idHasil}
+                        </p>
+                        <p className="text-sm font-semibold text-slate-800">
+                          {lastResult.namaSiswa} (Absen {lastResult.noAbsen}) · {lastResult.jenisTes} ·{' '}
+                          {getMapelLabel(lastResult.mapel)} ({lastResult.paketSoal})
+                        </p>
+                      </div>
+
+                      {/* Large Centered Score */}
+                      <div className="py-2 flex flex-col items-center justify-center gap-2">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Nilai Akhir
+                        </span>
+                        <div
+                          className={`text-5xl sm:text-6xl font-extrabold font-mono tabular-nums leading-none ${
+                            isTuntas ? 'text-emerald-700' : 'text-rose-700'
+                          }`}
+                        >
+                          {lastResult.skor}
+                        </div>
+                        <div className="pt-1 flex flex-col items-center gap-1">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs sm:text-sm font-bold border ${
+                              isTuntas
+                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                : 'bg-rose-600 text-white border-rose-700'
+                            }`}
+                          >
+                            {isTuntas ? (
+                              <CheckCircle2 className="w-4 h-4" />
+                            ) : (
+                              <AlertTriangle className="w-4 h-4" />
+                            )}
+                            <span>{statusRemidi}</span>
                           </span>
-                        </h2>
-                      )}
-                      {lastResult.totalPG > 0 && (
-                        <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                          Benar {lastResult.benarPG}/{lastResult.totalPG} PG · Tab{' '}
-                          {lastResult.pelanggaran}/3
-                        </span>
-                      )}
-                      {lastResult.hasUraian && (
-                        <span className="text-xs font-semibold text-amber-800 tabular-nums">
-                          · {lastResult.totalNonPg} soal Jawaban Singkat / Uraian Menunggu Koreksi Guru
-                        </span>
-                      )}
+                          <span
+                            className={`text-xs sm:text-sm font-semibold ${
+                              isTuntas ? 'text-emerald-800' : 'text-rose-800'
+                            }`}
+                          >
+                            {keteranganTuntas}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Proportional Supporting Info */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+                        <div className="rounded-xl bg-white/90 border border-slate-200/80 px-4 py-3">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            Jawaban Benar
+                          </p>
+                          <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums mt-0.5">
+                            {lastResult.benarPG} dari {lastResult.totalPG} soal benar
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white/90 border border-slate-200/80 px-4 py-3">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            Batas KKTP
+                          </p>
+                          <p className="text-sm sm:text-base font-bold font-mono text-slate-900 tabular-nums mt-0.5">
+                            {kktp}
+                          </p>
+                        </div>
+                        <div className="rounded-xl bg-white/90 border border-slate-200/80 px-4 py-3">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            Status
+                          </p>
+                          <p
+                            className={`text-sm sm:text-base font-bold mt-0.5 ${
+                              isTuntas ? 'text-emerald-700' : 'text-rose-700'
+                            }`}
+                          >
+                            {statusRemidi}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('hasil');
+                            triggerBackgroundSync();
+                          }}
+                          className="btn-depth px-5 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap"
+                        >
+                          Lihat di Cek Hasil &amp; Nilai Saya
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLastResult(null)}
+                          className="btn-depth px-4 py-2.5 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl whitespace-nowrap"
+                        >
+                          Tutup Ringkasan
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="surface-card rounded-2xl border-emerald-300 bg-emerald-50/90 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_12px_28px_-8px_rgba(5,150,105,0.28)]">
+                  <div className="flex items-center gap-4">
+                    <div className="p-3 rounded-xl bg-emerald-600 text-white shadow-sm shrink-0">
+                      <Award className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-emerald-800">
+                        Evaluasi Selesai · {lastResult.idHasil}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-3 mt-1">
+                        {lastResult.hasUraian && lastResult.totalPG === 0 ? (
+                          <h2 className="text-lg font-bold text-amber-800">
+                            Menunggu Koreksi Guru
+                          </h2>
+                        ) : (
+                          <h2 className="text-xl font-bold text-slate-900">
+                            {lastResult.hasUraian ? 'Skor PG Sementara:' : 'Skor Akhir:'}{' '}
+                            <span className="font-mono tabular-nums text-emerald-800">
+                              {lastResult.skor}
+                            </span>
+                          </h2>
+                        )}
+                        {lastResult.totalPG > 0 && (
+                          <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                            Benar {lastResult.benarPG} dari {lastResult.totalPG} PG · Tab{' '}
+                            {lastResult.pelanggaran}/3
+                          </span>
+                        )}
+                        {lastResult.hasUraian && (
+                          <span className="text-xs font-semibold text-amber-800 tabular-nums">
+                            · {lastResult.totalNonPg} soal Jawaban Singkat / Uraian Menunggu Koreksi Guru
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('hasil');
+                      triggerBackgroundSync();
+                    }}
+                    className="btn-depth px-4 py-2 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap shrink-0"
+                  >
+                    Lihat di Daftar Nilai
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('hasil')}
-                  className="btn-depth px-4 py-2 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap shrink-0"
-                >
-                  Lihat di Daftar Nilai
-                </button>
-              </div>
+              )}
 
               {showAnswerKey && lastResult.detailJawaban.length > 0 && (
                 <div className="surface-card rounded-2xl p-5 sm:p-6 border-indigo-200/90 shadow-[0_12px_28px_-8px_rgba(67,56,202,0.16)] space-y-4">
@@ -997,7 +1178,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       ) : (
                         availablePakets.map((p) => (
                           <option key={p} value={p}>
-                            {p}
+                            {p} ({paketCounts.get(p) || 0} soal)
                           </option>
                         ))
                       )}
@@ -1256,7 +1437,10 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       const detail = parseDetailJawaban(row.Detail_Jawaban);
                       const statusLower = String(row.Status_Koreksi || '').trim().toLowerCase();
                       const isGraded = statusLower.includes('sudah dikoreksi');
-                      const hasPgItems = detail.some((d) => !isNonPgTipe(d.tipe));
+                      const pgItems = detail.filter((d) => !isNonPgTipe(d.tipe));
+                      const pgCorrectCount = pgItems.filter((d) => d.benar === true).length;
+                      const hasPgItems = pgItems.length > 0;
+                      const hasNonPgItems = detail.some((d) => isNonPgTipe(d.tipe));
                       const hasPendingEssay =
                         !isGraded &&
                         (statusLower.includes('menunggu') ||
@@ -1277,11 +1461,18 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </td>
                           <td className="py-3 px-4 text-slate-600">{row.Paket_Soal}</td>
                           <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-slate-900">
-                            {hasPendingEssay
-                              ? hasPgItems
-                                ? `${row.Skor} (PG)`
-                                : '-'
-                              : row.Skor}
+                            <div>
+                              {hasPendingEssay
+                                ? hasPgItems
+                                  ? `${row.Skor} (PG)`
+                                  : '-'
+                                : row.Skor}
+                            </div>
+                            {!hasPendingEssay && hasPgItems && !hasNonPgItems && (
+                              <div className="text-[11px] font-sans font-medium text-slate-500 tabular-nums">
+                                {pgCorrectCount}/{pgItems.length} benar
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             <span
@@ -1290,22 +1481,22 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                                   ? 'text-amber-700'
                                   : tuntas
                                   ? 'text-emerald-700'
-                                  : 'text-amber-700'
+                                  : 'text-rose-700'
                               }`}
                             >
                               {hasPendingEssay ? (
-                                <Clock className="w-3.5 h-3.5" />
+                                <Clock className="w-3.5 h-3.5 shrink-0" />
                               ) : tuntas ? (
-                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                               ) : (
-                                <AlertTriangle className="w-3.5 h-3.5" />
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                               )}
                               <span>
                                 {hasPendingEssay
                                   ? 'Menunggu Koreksi Guru'
                                   : tuntas
-                                  ? 'Tuntas'
-                                  : 'Perlu Bimbingan'}
+                                  ? 'Tidak Remidi · Tuntas / Lulus KKTP'
+                                  : 'Remidi · Belum Tuntas / Perlu Remidi'}
                               </span>
                             </span>
                           </td>

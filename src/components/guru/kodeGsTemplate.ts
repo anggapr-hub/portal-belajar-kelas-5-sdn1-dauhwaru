@@ -213,6 +213,9 @@ function doPost(e) {
       case 'upsertSoal':
         result = handleUpsertSoal_(env, payload);
         break;
+      case 'batchUpdateSoalStatus':
+        result = handleBatchUpdateSoalStatus_(env, payload);
+        break;
       case 'deleteSoal':
         result = handleDeleteSoal_(env, payload);
         break;
@@ -440,10 +443,24 @@ function readAllMateri_(ssMateri, filterMapel) {
 
 function readAllSoal_(ssBankSoal) {
   var out = [];
+  var seenSheets = {};
   MAPEL_LIST.forEach(function (mapel) {
+    seenSheets[mapel] = true;
     var rows = sheetToObjects_(ssBankSoal.getSheetByName(mapel));
     rows.forEach(function (r) {
       if (!r.Mapel) r.Mapel = mapel;
+      out.push(r);
+    });
+  });
+  ssBankSoal.getSheets().forEach(function (sh) {
+    var name = sh.getName();
+    if (seenSheets[name] || name === 'Soal_GASING' || name === 'Hasil_GASING' || name === 'Sheet1') {
+      return;
+    }
+    var mapelCode = normalizeMapel_(name) || name;
+    var rows = sheetToObjects_(sh);
+    rows.forEach(function (r) {
+      if (!r.Mapel) r.Mapel = mapelCode;
       out.push(r);
     });
   });
@@ -549,7 +566,32 @@ function handleDeleteMateri_(env, payload) {
 function handleUpsertSoal_(env, payload) {
   var mapel = normalizeMapel_(payload.Mapel || payload.mapel || payload.sheetName || payload.tab || 'Bhs_Indonesia');
   var sheet = ensureSheetWithHeaders_(env.ssBankSoal, mapel, HEADERS.SOAL);
-  var id = String(payload.ID_Soal || payload.id || payload.kode || ('SOAL-' + Date.now())).trim();
+  var id = String(
+    payload.ID_Soal ||
+      payload.id ||
+      payload.kode ||
+      ('SOAL-' + Date.now() + '-' + Math.floor(Math.random() * 10000))
+  ).trim();
+
+  // Jika mode buat soal baru (isNew: true), pastikan ID tidak pernah menimpa baris lama
+  if (payload.isNew === true && sheet.getLastRow() > 1) {
+    var lastCol = Math.max(sheet.getLastColumn(), 1);
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+      return String(h || '').trim();
+    });
+    var idColIdx = headers.indexOf('ID_Soal');
+    if (idColIdx !== -1) {
+      var existingVals = sheet.getRange(2, idColIdx + 1, sheet.getLastRow() - 1, 1).getValues();
+      var existingSet = {};
+      for (var i = 0; i < existingVals.length; i++) {
+        var val = String(existingVals[i][0] || '').trim();
+        if (val) existingSet[val] = true;
+      }
+      while (existingSet[id]) {
+        id = 'SOAL-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
+      }
+    }
+  }
 
   var imgUrl = String(payload.Gambar_URL || '').trim();
   if (payload.fileBase64) {
@@ -581,8 +623,56 @@ function handleUpsertSoal_(env, payload) {
     Bobot: Number(payload.Bobot || 1),
   };
 
-  upsertRowByKey_(sheet, ['ID_Soal', 'id', 'kode'], id, rowObj);
+  if (payload.isNew === true) {
+    var hdrs = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) {
+      return String(h || '').trim();
+    });
+    sheet.appendRow(hdrs.map(function (h) {
+      return rowObj[h] !== undefined ? rowObj[h] : '';
+    }));
+  } else {
+    upsertRowByKey_(sheet, ['ID_Soal', 'id', 'kode'], id, rowObj);
+  }
   return rowObj;
+}
+
+function handleBatchUpdateSoalStatus_(env, payload) {
+  var mapel = normalizeMapel_(payload.Mapel || payload.mapel || payload.sheetName || payload.tab || 'Bhs_Indonesia');
+  var sheet = ensureSheetWithHeaders_(env.ssBankSoal, mapel, HEADERS.SOAL);
+  var rawIds = Array.isArray(payload.IDs) ? payload.IDs : Array.isArray(payload.ids) ? payload.ids : [];
+  var idSet = {};
+  rawIds.forEach(function (itemId) {
+    var clean = String(itemId || '').trim();
+    if (clean) idSet[clean] = true;
+  });
+  var nextStatus = String(payload.Status || payload.status || 'Aktif');
+  var updated = 0;
+
+  if (sheet.getLastRow() > 1) {
+    var lastCol = Math.max(sheet.getLastColumn(), 1);
+    var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+      return String(h || '').trim();
+    });
+    var idCol = headers.indexOf('ID_Soal');
+    var statusCol = headers.indexOf('Status');
+    if (idCol !== -1 && statusCol !== -1) {
+      var numRows = sheet.getLastRow() - 1;
+      var idValues = sheet.getRange(2, idCol + 1, numRows, 1).getValues();
+      var statusRange = sheet.getRange(2, statusCol + 1, numRows, 1);
+      var statusValues = statusRange.getValues();
+      for (var i = 0; i < numRows; i++) {
+        var rowId = String(idValues[i][0] || '').trim();
+        if (rowId && idSet[rowId]) {
+          statusValues[i][0] = nextStatus;
+          updated += 1;
+        }
+      }
+      if (updated > 0) {
+        statusRange.setValues(statusValues);
+      }
+    }
+  }
+  return { updated: updated, status: nextStatus };
 }
 
 function handleDeleteSoal_(env, payload) {
@@ -992,20 +1082,24 @@ function sheetToObjects_(sheet) {
 }
 
 function upsertRowByKey_(sheet, keyFields, targetId, rowObj) {
+  var cleanTargetId = String(targetId || '').trim();
   var lastRow = sheet.getLastRow();
   var lastCol = Math.max(sheet.getLastColumn(), 1);
-  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
 
   var matchedRowIdx = -1;
-  if (lastRow > 1) {
+  if (cleanTargetId && lastRow > 1) {
     var data = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+    var lowerHeaders = headers.map(function (h) { return h.toLowerCase(); });
     var keyCols = keyFields
-      .map(function (f) { return headers.indexOf(f); })
+      .map(function (f) { return lowerHeaders.indexOf(String(f).toLowerCase()); })
       .filter(function (idx) { return idx !== -1; });
 
     for (var i = 0; i < data.length; i++) {
       for (var k = 0; k < keyCols.length; k++) {
-        if (String(data[i][keyCols[k]] || '').trim() === targetId) {
+        if (String(data[i][keyCols[k]] || '').trim() === cleanTargetId) {
           matchedRowIdx = i + 2;
           break;
         }

@@ -783,6 +783,116 @@ export async function gasPost<T = Record<string, unknown>>(
 const EVAL_FLAGS_STORAGE_KEY = 'portal_k5_eval_flags_v1';
 const PENGATURAN_STORAGE_KEY = 'portal_k5_pengaturan_v1';
 const DELETED_REGISTRY_STORAGE_KEY = 'portal_k5_deleted_registry_v1';
+const PENDING_SOAL_STORAGE_KEY = 'portal_k5_pending_soal_v1';
+const PENDING_SOAL_TTL_MS = 180_000;
+
+interface PendingSoalEntry {
+  savedAt: number;
+  isNew: boolean;
+  item: SoalItem;
+}
+
+function readPendingSavedSoal(): PendingSoalEntry[] {
+  try {
+    const raw = localStorage.getItem(PENDING_SOAL_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter(
+      (entry): entry is PendingSoalEntry =>
+        Boolean(entry) &&
+        typeof entry.savedAt === 'number' &&
+        now - entry.savedAt < PENDING_SOAL_TTL_MS &&
+        Boolean(entry.item?.ID_Soal)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingSavedSoal(entries: PendingSoalEntry[]): void {
+  try {
+    if (entries.length === 0) {
+      localStorage.removeItem(PENDING_SOAL_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(PENDING_SOAL_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function recordPendingSavedSoal(item: SoalItem, isNew = true): void {
+  const id = String(item.ID_Soal || '').trim();
+  if (!id) return;
+  const entries = readPendingSavedSoal().filter((e) => e.item.ID_Soal !== id);
+  entries.push({ savedAt: Date.now(), isNew, item });
+  writePendingSavedSoal(entries);
+}
+
+export function removePendingSavedSoalByIds(ids: string[]): void {
+  if (ids.length === 0) return;
+  const idSet = new Set(ids.map((id) => id.trim()).filter(Boolean));
+  if (idSet.size === 0) return;
+  const remaining = readPendingSavedSoal().filter((e) => !idSet.has(e.item.ID_Soal));
+  writePendingSavedSoal(remaining);
+}
+
+const PENDING_EVAL_STORAGE_KEY = 'portal_k5_pending_eval_v1';
+const PENDING_EVAL_TTL_MS = 180_000;
+
+interface PendingEvalEntry {
+  savedAt: number;
+  item: LogEvaluasiItem;
+}
+
+function readPendingSavedEvaluasi(): PendingEvalEntry[] {
+  try {
+    const raw = localStorage.getItem(PENDING_EVAL_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter(
+      (entry): entry is PendingEvalEntry =>
+        Boolean(entry) &&
+        typeof entry.savedAt === 'number' &&
+        now - entry.savedAt < PENDING_EVAL_TTL_MS &&
+        Boolean(entry.item?.ID_Hasil)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingSavedEvaluasi(entries: PendingEvalEntry[]): void {
+  try {
+    if (entries.length === 0) {
+      localStorage.removeItem(PENDING_EVAL_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(PENDING_EVAL_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function recordPendingSavedEvaluasi(item: LogEvaluasiItem): void {
+  const id = String(item.ID_Hasil || '').trim();
+  if (!id) return;
+  const entries = readPendingSavedEvaluasi().filter((e) => e.item.ID_Hasil !== id);
+  entries.push({ savedAt: Date.now(), item });
+  writePendingSavedEvaluasi(entries);
+}
+
+export function removePendingSavedEvaluasiByIds(ids: string[]): void {
+  if (ids.length === 0) return;
+  const idSet = new Set(ids.map((id) => id.trim()).filter(Boolean));
+  if (idSet.size === 0) return;
+  const remaining = readPendingSavedEvaluasi().filter((e) => !idSet.has(e.item.ID_Hasil));
+  writePendingSavedEvaluasi(remaining);
+}
 
 export type DeletedCategoryKey =
   | 'materi'
@@ -922,6 +1032,24 @@ export function markItemsDeleted(category: DeletedCategoryKey, keys: string[]): 
   const merged = new Set([...reg[category], ...keys]);
   reg[category] = Array.from(merged);
   writeDeletedRegistry(reg);
+
+  if (category === 'soal') {
+    const deletedIds = keys
+      .filter((k) => k.startsWith('id:'))
+      .map((k) => k.slice(3).trim())
+      .filter(Boolean);
+    if (deletedIds.length > 0) {
+      removePendingSavedSoalByIds(deletedIds);
+    }
+  } else if (category === 'evaluasi') {
+    const deletedIds = keys
+      .filter((k) => k.startsWith('id:'))
+      .map((k) => k.slice(3).trim())
+      .filter(Boolean);
+    if (deletedIds.length > 0) {
+      removePendingSavedEvaluasiByIds(deletedIds);
+    }
+  }
 }
 
 export function clearDeletedCategory(category: DeletedCategoryKey): void {
@@ -1114,7 +1242,51 @@ export async function fetchAllPortalData(): Promise<PortalData> {
         .map(normalizeSoal)
         .filter((s) => s.Pertanyaan.trim() !== '')
     : [];
-  const soalArr = filterAndPruneDeleted('soal', soalRawArr, getSoalSyncKeys, reg);
+  const soalAfterDelete = filterAndPruneDeleted('soal', soalRawArr, getSoalSyncKeys, reg);
+
+  // Merge recently saved soal items that might not yet appear in a lagged GAS read
+  const pendingEntries = readPendingSavedSoal();
+  let soalArr = soalAfterDelete;
+  if (pendingEntries.length > 0) {
+    const serverById = new Map<string, SoalItem>();
+    soalAfterDelete.forEach((s) => {
+      if (s.ID_Soal) serverById.set(s.ID_Soal, s);
+    });
+    const survivingPending: PendingSoalEntry[] = [];
+    const deletedSet = new Set(reg.soal);
+    const now = Date.now();
+
+    pendingEntries.forEach((entry) => {
+      const pendingId = entry.item.ID_Soal;
+      const keys = getSoalSyncKeys(entry.item);
+      if (keys.some((k) => deletedSet.has(k))) {
+        return;
+      }
+      const serverMatch = serverById.get(pendingId);
+      if (serverMatch) {
+        if (entry.isNew || now - entry.savedAt > 15_000) {
+          // Confirmed in spreadsheet; prune pending cache
+          return;
+        }
+        // Recent update (e.g. status toggle or edit) — keep latest values briefly if GAS lagged
+        if (
+          serverMatch.Status === entry.item.Status &&
+          serverMatch.Pertanyaan === entry.item.Pertanyaan &&
+          serverMatch.Paket_Soal === entry.item.Paket_Soal
+        ) {
+          return;
+        }
+        serverById.set(pendingId, entry.item);
+        survivingPending.push(entry);
+      } else {
+        serverById.set(pendingId, entry.item);
+        survivingPending.push(entry);
+      }
+    });
+
+    soalArr = Array.from(serverById.values());
+    writePendingSavedSoal(survivingPending);
+  }
 
   const rawGasingSoal = raw.gasingSoal ?? raw.soalGasing ?? raw.Soal_GASING;
   const gasingSoalRawArr = Array.isArray(rawGasingSoal)
@@ -1130,12 +1302,37 @@ export async function fetchAllPortalData(): Promise<PortalData> {
   const logEvaluasiRawArr = Array.isArray(raw.logEvaluasi)
     ? (raw.logEvaluasi as Array<Record<string, unknown>>).map(normalizeLogEvaluasi)
     : [];
-  const logEvaluasiArr = filterAndPruneDeleted(
+  const logEvaluasiAfterDelete = filterAndPruneDeleted(
     'evaluasi',
     logEvaluasiRawArr,
     getEvaluasiSyncKeys,
     reg
   );
+
+  const pendingEvalEntries = readPendingSavedEvaluasi();
+  let logEvaluasiArr = logEvaluasiAfterDelete;
+  if (pendingEvalEntries.length > 0) {
+    const evalById = new Map<string, LogEvaluasiItem>();
+    logEvaluasiAfterDelete.forEach((ev) => {
+      if (ev.ID_Hasil) evalById.set(ev.ID_Hasil, ev);
+    });
+    const survivingEval: PendingEvalEntry[] = [];
+    const deletedEvalSet = new Set(reg.evaluasi);
+
+    pendingEvalEntries.forEach((entry) => {
+      const keys = getEvaluasiSyncKeys(entry.item);
+      if (keys.some((k) => deletedEvalSet.has(k))) return;
+      if (evalById.has(entry.item.ID_Hasil)) {
+        // Confirmed in Log_Evaluasi sheet; prune pending entry
+        return;
+      }
+      evalById.set(entry.item.ID_Hasil, entry.item);
+      survivingEval.push(entry);
+    });
+
+    logEvaluasiArr = Array.from(evalById.values());
+    writePendingSavedEvaluasi(survivingEval);
+  }
 
   const hasilGasingRawArr = Array.isArray(raw.hasilGasing)
     ? (raw.hasilGasing as Array<Record<string, unknown>>).map(normalizeHasilGasing)

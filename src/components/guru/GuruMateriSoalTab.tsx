@@ -24,6 +24,8 @@ import {
   normalizeMapelCode,
   normalizePaketSoal,
   normalizeSemester,
+  recordPendingSavedSoal,
+  removePendingSavedSoalByIds,
 } from '../../services/gasApi';
 import { MateriItem, SoalItem } from '../../types';
 import { DriveImage } from '../DriveImage';
@@ -117,6 +119,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     Bobot: 1,
   });
   const [soalImageFile, setSoalImageFile] = useState<File | null>(null);
+  const [editingSoalId, setEditingSoalId] = useState<string | null>(null);
   const [showKisiHelper, setShowKisiHelper] = useState(false);
 
   const filteredMateri = useMemo(
@@ -205,6 +208,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   };
 
   const resetSoalForm = (preserveContext = false) => {
+    setEditingSoalId(null);
     setSoalForm((prev) => ({
       ID_Soal: '',
       Semester: preserveContext ? prev.Semester : filterSemesterSoal,
@@ -382,15 +386,31 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     setSaving(true);
     try {
       const activeMapel = normalizeMapelCode(selectedMapel);
-      const isEditing = soalForm.ID_Soal.trim() !== '';
+      const isEditing = editingSoalId !== null;
       const activeSemester = isEditing
         ? normalizeSemester(soalForm.Semester || filterSemesterSoal)
         : filterSemesterSoal;
-      const randSuffix = Math.random().toString(36).slice(2, 6).toUpperCase();
-      const seqNum = soal.length + 1;
+
+      const existingIds = new Set(
+        soal.map((s) => String(s.ID_Soal || '').trim()).filter(Boolean)
+      );
+      const generateUniqueSoalId = () => {
+        let candidate = '';
+        do {
+          const rand4 = Math.floor(Math.random() * 10000)
+            .toString()
+            .padStart(4, '0');
+          candidate = `SOAL-${Date.now()}-${rand4}`;
+        } while (existingIds.has(candidate));
+        return candidate;
+      };
+
+      const typedId = soalForm.ID_Soal.trim();
       const id = isEditing
-        ? soalForm.ID_Soal.trim()
-        : `SOAL-${activeMapel.slice(0, 3).toUpperCase()}-${Date.now()}-${seqNum}-${randSuffix}`;
+        ? editingSoalId
+        : typedId && !existingIds.has(typedId)
+        ? typedId
+        : generateUniqueSoalId();
 
       const paketBersih = normalizePaketSoal(soalForm.Paket_Soal);
       const nonPg = isNonPgTipe(soalForm.Tipe_Soal);
@@ -407,6 +427,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       }
 
       const payload = {
+        isNew: !isEditing,
         ID_Soal: id,
         id,
         kode: id,
@@ -441,12 +462,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       };
 
       const res = await gasPost<Record<string, unknown>>('upsertSoal', payload);
+      const finalId = String(res.data?.ID_Soal ?? id).trim() || id;
       const returnedImgUrl = String(
         res.data?.Gambar_URL ?? res.data?.url ?? soalForm.Gambar_URL ?? ''
       ).trim();
 
       const savedSoal: SoalItem = {
-        ID_Soal: id,
+        ID_Soal: finalId,
         Semester: activeSemester,
         Jenis_Tes: soalForm.Jenis_Tes,
         Mapel: activeMapel,
@@ -465,22 +487,29 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Bobot: Number(soalForm.Bobot || 1),
       };
 
+      recordPendingSavedSoal(savedSoal, !isEditing);
+
       onSoalChange?.((prev) => {
-        const exists = prev.some((s) => s.ID_Soal === id);
-        return exists ? prev.map((s) => (s.ID_Soal === id ? savedSoal : s)) : [...prev, savedSoal];
+        if (isEditing) {
+          return prev.some((s) => s.ID_Soal === finalId)
+            ? prev.map((s) => (s.ID_Soal === finalId ? savedSoal : s))
+            : [...prev, savedSoal];
+        }
+        return prev.some((s) => s.ID_Soal === finalId)
+          ? prev.map((s) => (s.ID_Soal === finalId ? savedSoal : s))
+          : [...prev, savedSoal];
       });
 
-      onNotify('success', 'Soal disimpan', `ID ${id} · ${paketBersih} (${getMapelLabel(activeMapel)} · ${activeSemester})`);
+      onNotify(
+        'success',
+        isEditing ? 'Butir soal diperbarui' : 'Butir soal ditambahkan',
+        `ID ${finalId} · ${paketBersih} (${getMapelLabel(activeMapel)} · ${activeSemester})`
+      );
       if (activeSemester === 'Semester 1' || activeSemester === 'Semester 2') {
         setFilterSemesterSoal(activeSemester);
       }
       resetSoalForm(!isEditing);
       await onRefreshData();
-      // Safeguard: keep newly saved item if backend sheet response was slow to reflect
-      onSoalChange?.((prev) => {
-        const hasItem = prev.some((s) => s.ID_Soal === id);
-        return hasItem ? prev : [...prev, savedSoal];
-      });
     } catch (err) {
       onNotify('error', 'Gagal menyimpan soal', err instanceof Error ? err.message : undefined);
     } finally {
@@ -540,17 +569,50 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     const nextStatus: 'Aktif' | 'Nonaktif' = group.activeCount > 0 ? 'Nonaktif' : 'Aktif';
     setTogglingPaketKey(group.key);
     try {
-      for (const item of group.items) {
-        await gasPost('upsertSoal', buildSoalUpsertPayload(item, nextStatus));
+      const targetMapel = normalizeMapelCode(group.items[0]?.Mapel || selectedMapel);
+      const ids = group.items.map((item) => item.ID_Soal).filter(Boolean);
+      let batchDone = false;
+      try {
+        await gasPost('batchUpdateSoalStatus', {
+          Mapel: targetMapel,
+          mapel: targetMapel,
+          sheetName: targetMapel,
+          tab: targetMapel,
+          IDs: ids,
+          ids,
+          Status: nextStatus,
+          status: nextStatus,
+        });
+        batchDone = true;
+      } catch (batchErr) {
+        const msg = batchErr instanceof Error ? batchErr.message : '';
+        if (!msg.toLowerCase().includes('action tidak dikenali')) {
+          throw batchErr;
+        }
       }
-      const targetIds = new Set(group.items.map((i) => i.ID_Soal));
+
+      if (!batchDone) {
+        const chunkSize = 5;
+        for (let i = 0; i < group.items.length; i += chunkSize) {
+          const chunk = group.items.slice(i, i + chunkSize);
+          await Promise.all(
+            chunk.map((item) => gasPost('upsertSoal', buildSoalUpsertPayload(item, nextStatus)))
+          );
+        }
+      }
+
+      group.items.forEach((item) => {
+        recordPendingSavedSoal({ ...item, Status: nextStatus }, false);
+      });
+
+      const targetIds = new Set(ids);
       onSoalChange?.((prev) =>
         prev.map((s) => (targetIds.has(s.ID_Soal) ? { ...s, Status: nextStatus } : s))
       );
       onNotify(
         'success',
         nextStatus === 'Aktif' ? 'Paket Soal Diaktifkan' : 'Paket Soal Dinonaktifkan',
-        `${group.jenisTes} · ${group.paketSoal} (${getMapelLabel(selectedMapel)}, ${filterSemesterSoal}) kini berstatus ${
+        `${group.jenisTes} · ${group.paketSoal} (${group.items.length} soal · ${getMapelLabel(selectedMapel)}, ${filterSemesterSoal}) kini berstatus ${
           nextStatus === 'Aktif' ? 'Aktif Diujikan' : 'Nonaktif'
         }.`
       );
@@ -571,6 +633,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     setTogglingSoalId(item.ID_Soal);
     try {
       await gasPost('upsertSoal', buildSoalUpsertPayload(item, nextStatus));
+      recordPendingSavedSoal({ ...item, Status: nextStatus }, false);
       onSoalChange?.((prev) =>
         prev.map((s) => (s.ID_Soal === item.ID_Soal ? { ...s, Status: nextStatus } : s))
       );
@@ -620,9 +683,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         trashDriveFile: true,
       });
 
+      removePendingSavedSoalByIds([targetId]);
       markItemsDeleted('soal', getSoalSyncKeys(item));
       onSoalChange?.((prev) => prev.filter((s) => s.ID_Soal !== item.ID_Soal));
-      if (soalForm.ID_Soal === item.ID_Soal) {
+      if (editingSoalId === item.ID_Soal || soalForm.ID_Soal === item.ID_Soal) {
         resetSoalForm();
       }
       onNotify('success', 'Soal dihapus', `ID ${targetId} telah dihapus.`);
@@ -712,7 +776,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               onChange={(e) => {
                 setSelectedMapel(e.target.value);
                 setFilterPaketKey('ALL');
-                if (soalForm.ID_Soal) resetSoalForm();
+                if (editingSoalId || soalForm.ID_Soal) resetSoalForm();
                 void onRefreshData();
               }}
               className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
@@ -739,7 +803,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 const nextSem = e.target.value as 'Semester 1' | 'Semester 2';
                 setFilterSemesterSoal(nextSem);
                 setFilterPaketKey('ALL');
-                if (!soalForm.ID_Soal) {
+                if (!editingSoalId) {
                   setSoalForm((prev) => ({ ...prev, Semester: nextSem }));
                 }
                 void onRefreshData();
@@ -985,9 +1049,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900">
-                {soalForm.ID_Soal ? 'Edit Butir Soal' : 'Tambah Soal & Kisi-Kisi'}
+                {editingSoalId ? 'Edit Butir Soal' : 'Tambah Soal & Kisi-Kisi'}
               </h2>
-              {soalForm.ID_Soal && (
+              {editingSoalId && (
                 <button
                   type="button"
                   onClick={() => resetSoalForm(false)}
@@ -1002,10 +1066,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               <label className="block text-xs font-medium text-slate-700 mb-1">ID Soal</label>
               <input
                 type="text"
+                readOnly={editingSoalId !== null}
                 value={soalForm.ID_Soal}
                 onChange={(e) => setSoalForm({ ...soalForm, ID_Soal: e.target.value })}
-                placeholder="Otomatis jika kosong"
-                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
+                placeholder="Otomatis unik (SOAL-...) jika kosong"
+                className={`w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg ${
+                  editingSoalId !== null ? 'text-slate-600 cursor-not-allowed' : ''
+                }`}
               />
             </div>
 
@@ -1262,7 +1329,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-violet-700 hover:bg-violet-800 border border-violet-600 rounded-xl disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
-              <span>{saving ? 'Menyimpan...' : 'Simpan Butir Soal'}</span>
+              <span>
+                {saving
+                  ? 'Menyimpan...'
+                  : editingSoalId
+                  ? 'Perbarui Butir Soal'
+                  : 'Simpan Butir Soal'}
+              </span>
             </button>
           </form>
 
@@ -1395,6 +1468,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       <div key={`${item.ID_Soal}-${idx}`} className="py-4 flex items-start justify-between gap-4">
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            <span className="font-bold text-violet-700 tabular-nums">#{idx + 1}</span>
+                            <span>·</span>
                             <span className="font-mono">{item.ID_Soal}</span>
                             <span>·</span>
                             <span>{item.Jenis_Tes}</span>
@@ -1452,6 +1527,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             type="button"
                             onClick={() => {
                               setSoalImageFile(null);
+                              setEditingSoalId(item.ID_Soal);
                               const normalizedTipe = isNonPgTipe(item.Tipe_Soal)
                                 ? String(item.Tipe_Soal).toLowerCase().includes('uraian') ||
                                   String(item.Tipe_Soal).toLowerCase().includes('essay')
