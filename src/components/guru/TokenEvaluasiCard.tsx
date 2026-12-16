@@ -196,66 +196,66 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
   return (
     <form
       onSubmit={handleSaveToken}
-      className="no-print surface-card h-full rounded-2xl p-5 sm:p-6 border-indigo-200/90 shadow-[0_12px_30px_-8px_rgba(67,56,202,0.18)] flex flex-col justify-between gap-4"
+      className="no-print surface-card h-full rounded-2xl p-5 sm:p-6 border-indigo-200/90 shadow-[0_12px_30px_-8px_rgba(67,56,202,0.18)] flex flex-col justify-between gap-3.5"
     >
-      {/* Top Row: Title + Live Active Readout + Aktif/Nonaktif Switch */}
-      <div className="space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-700 text-white shadow-sm flex items-center justify-center shrink-0">
-              <KeyRound className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 leading-tight">
-                Token Sesi Evaluasi (UH, STS, SAS, SAT)
-              </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Atur kode masuk ujian siswa secara langsung.
-              </p>
-            </div>
+      <div className="space-y-3">
+        {/* Header */}
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-700 text-white shadow-sm flex items-center justify-center shrink-0">
+            <KeyRound className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-slate-900 leading-tight">
+              Token Sesi Evaluasi (UH, STS, SAS, SAT)
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Atur kode masuk ujian siswa secara langsung.
+            </p>
           </div>
         </div>
 
-        {/* Live Saved Token Banner + Status Toggle */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {savedConfig.active ? (
-            <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-300 shadow-xs">
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800">
-                <Lock className="w-3.5 h-3.5" />
-                Aktif:
-              </span>
-              {savedConfig.mode === 'bersama' ? (
-                <span className="text-base font-mono font-bold tracking-wider text-emerald-900 tabular-nums">
-                  {savedConfig.sharedToken}
+        {/* Blok 1: Status & Aktivasi Token */}
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {savedConfig.active ? (
+              <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800">
+                  <Lock className="w-3.5 h-3.5" />
+                  Aktif:
                 </span>
-              ) : (
-                <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono font-bold text-emerald-900">
-                  {JENIS_LIST.filter((j) => savedConfig.perJenis[j.id]).map((j) => (
-                    <span
-                      key={j.id}
-                      className="px-2 py-0.5 rounded-md bg-white border border-emerald-200"
-                    >
-                      {j.label}: {savedConfig.perJenis[j.id]}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-600">
-              <Unlock className="w-3.5 h-3.5" />
-              <span>Token Nonaktif (Bebas)</span>
-            </div>
-          )}
+                {savedConfig.mode === 'bersama' ? (
+                  <span className="text-sm font-mono font-bold tracking-wider text-emerald-900 tabular-nums">
+                    {savedConfig.sharedToken}
+                  </span>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1 text-[11px] font-mono font-bold text-emerald-900">
+                    {JENIS_LIST.filter((j) => savedConfig.perJenis[j.id]).map((j) => (
+                      <span
+                        key={j.id}
+                        className="px-1.5 py-0.5 rounded bg-white border border-emerald-200"
+                      >
+                        {j.label}: {savedConfig.perJenis[j.id]}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-600">
+                <Unlock className="w-3.5 h-3.5" />
+                <span>Token Nonaktif (Bebas)</span>
+              </div>
+            )}
+          </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setActive(true)}
-              className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
+              className={`tab-capsule px-3 py-1.5 text-xs font-bold ${
                 active
-                  ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                  ? 'bg-[#059669] text-white border-transparent shadow-xs'
+                  : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-slate-50'
               }`}
             >
               Aktif
@@ -263,46 +263,49 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
             <button
               type="button"
               onClick={() => setActive(false)}
-              className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
+              className={`tab-capsule px-3 py-1.5 text-xs font-bold ${
                 !active
-                  ? 'bg-[#0F172A] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                  ? 'bg-[#0F172A] text-white border-transparent shadow-xs'
+                  : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-slate-50'
               }`}
             >
               Nonaktif
             </button>
           </div>
         </div>
-      </div>
 
-      {/* Mode Switcher & Input Row */}
-      <div className="pt-3.5 border-t border-slate-100 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMode('bersama')}
-            className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
-              mode === 'bersama'
-                ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
-            }`}
-          >
-            Token Bersama (Semua Tes)
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('per_jenis')}
-            className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
-              mode === 'per_jenis'
-                ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
-            }`}
-          >
-            Per Jenis Tes (UH–SAT)
-          </button>
+        {/* Blok 2: Mode Token */}
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-700">Mode Pemberlakuan Token</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMode('bersama')}
+                className={`tab-capsule px-3 py-1.5 text-xs font-bold ${
+                  mode === 'bersama'
+                    ? 'bg-[#2563EB] text-white border-transparent shadow-xs'
+                    : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-slate-50'
+                }`}
+              >
+                Token Bersama (Semua Tes)
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('per_jenis')}
+                className={`tab-capsule px-3 py-1.5 text-xs font-bold ${
+                  mode === 'per_jenis'
+                    ? 'bg-[#2563EB] text-white border-transparent shadow-xs'
+                    : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-slate-50'
+                }`}
+              >
+                Per Jenis Tes (UH–SAT)
+              </button>
+            </div>
+          </div>
 
           {mode === 'per_jenis' && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/80">
               {JENIS_LIST.map((j) => {
                 const isSel = selectedJenis === j.id;
                 const val = perJenis[j.id];
@@ -313,8 +316,8 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
                     onClick={() => setSelectedJenis(j.id)}
                     className={`tab-capsule px-3 py-1 text-xs font-bold ${
                       isSel
-                        ? 'bg-[#4F46E5] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                        : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                        ? 'bg-[#4F46E5] text-white border-transparent shadow-xs'
+                        : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-slate-50'
                     }`}
                   >
                     {j.label}
@@ -325,10 +328,19 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
             </div>
           )}
         </div>
+      </div>
 
-        {/* Token Input + Generate + Copy + Save */}
+      {/* Blok 3: Input & Simpan Token */}
+      <div className="pt-3 border-t border-slate-100 space-y-1.5">
+        <label
+          htmlFor="eval-token-input"
+          className="block text-xs font-semibold text-slate-700"
+        >
+          {mode === 'bersama' ? 'Kode Token Semua Jenis Tes' : `Kode Token ${selectedJenis}`}
+        </label>
         <div className="flex flex-wrap items-center gap-2">
           <input
+            id="eval-token-input"
             type="text"
             value={currentInputValue}
             onChange={(e) => updateCurrentToken(e.target.value)}
@@ -338,7 +350,7 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
                 : `Kode token ${selectedJenis}`
             }
             aria-label="Kode token evaluasi"
-            className="w-full sm:flex-1 sm:min-w-[160px] px-3.5 py-2 text-sm font-mono font-bold tracking-wider uppercase bg-slate-50 border border-[#CBD5E1] rounded-xl text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:bg-white"
+            className="w-full sm:flex-1 sm:min-w-[140px] px-3.5 py-2 text-sm font-mono font-bold tracking-wider uppercase bg-slate-50 border border-[#CBD5E1] rounded-xl text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:bg-white"
           />
 
           <button
@@ -347,7 +359,7 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
             className="btn-depth inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#334155] bg-white border border-[#CBD5E1] hover:bg-slate-50 rounded-xl"
           >
             <RefreshCw className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>Acak Token</span>
+            <span>Acak</span>
           </button>
 
           <button
@@ -360,7 +372,7 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
             ) : (
               <Copy className="w-3.5 h-3.5 text-[#475569]" />
             )}
-            <span>{copied ? 'Tersalin' : 'Salin Token'}</span>
+            <span>{copied ? 'Tersalin' : 'Salin'}</span>
           </button>
 
           <button

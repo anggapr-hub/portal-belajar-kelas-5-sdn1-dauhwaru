@@ -798,10 +798,18 @@ function handleUploadAdminDoc_(env, payload) {
   var sheet = ensureSheetWithHeaders_(env.ssAdmin, 'Administrasi_Guru', HEADERS.ADMINISTRASI);
   var id = String(payload.ID_Admin || ('ADM-' + Date.now())).trim();
 
+  var tahun = String(payload.Tahun_Pelajaran || payload.tahun_pelajaran || 'Umum').trim() || 'Umum';
+  var semester = String(payload.Semester || payload.semester || 'Semester 1').trim() || 'Semester 1';
+  var kategori = String(payload.Kategori || payload.kategori || 'Lainnya').trim() || 'Lainnya';
+
+  var fTahun = getOrCreateFolder_(env.folders.admin, tahun);
+  var fSemester = getOrCreateFolder_(fTahun, semester);
+  var fKategori = getOrCreateFolder_(fSemester, kategori);
+
   var fileUrl = String(payload.Link_Drive || payload.File_URL || '').trim();
   if (payload.fileBase64) {
     fileUrl = saveBase64ToDrive_(
-      resolveTargetFolder_(env, payload.targetFolder, env.folders.admin),
+      fKategori,
       payload.fileBase64,
       payload.fileName || ('Admin_' + id),
       payload.mimeType
@@ -811,9 +819,9 @@ function handleUploadAdminDoc_(env, payload) {
   var rowObj = {
     ID_Admin: id,
     Waktu: new Date().toISOString(),
-    Tahun_Pelajaran: String(payload.Tahun_Pelajaran || ''),
-    Semester: String(payload.Semester || 'Semester 1'),
-    Kategori: String(payload.Kategori || 'Lainnya'),
+    Tahun_Pelajaran: tahun,
+    Semester: semester,
+    Kategori: kategori,
     Judul_Dokumen: String(payload.Judul_Dokumen || payload.Judul || ''),
     Link_Drive: fileUrl,
     Catatan: String(payload.Catatan || payload.Keterangan || ''),

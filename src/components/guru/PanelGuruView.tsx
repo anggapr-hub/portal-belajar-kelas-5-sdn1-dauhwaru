@@ -457,8 +457,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
-        <div>
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 no-print">
+        <div className="min-w-0">
           <p className="text-xs font-bold tracking-wider uppercase text-indigo-700 mb-1">
             Ruang Kendali Wali Kelas 5 · SD NEGERI 1 DAUH WARU
           </p>
@@ -473,46 +473,46 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {guruArea === 'akademik' && (
-            <button
-              type="button"
-              onClick={() => setShowBulkDeleteModal(true)}
-              className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-xl"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>Hapus Data</span>
-            </button>
-          )}
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
           {guruArea !== 'hub' && (
             <button
               type="button"
               onClick={() => onGuruAreaChange('hub')}
-              className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
             >
               <span>Menu Utama Guru</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setShowKodeGsModal(true)}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl"
-            title="Lihat, salin, atau unduh script backend Kode.gs"
-          >
-            <FileCode2 className="w-4 h-4" />
-            <span>Kode.gs</span>
-          </button>
+          {guruArea === 'akademik' && (
+            <button
+              type="button"
+              onClick={() => setShowBulkDeleteModal(true)}
+              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-xl"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Hapus Data</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onGuruAreaChange('pengaturan')}
-            className={`btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl border ${
+            className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap rounded-xl border ${
               guruArea === 'pengaturan'
                 ? 'bg-indigo-700 text-white border-indigo-600'
                 : 'text-slate-800 bg-white border-slate-300 hover:bg-slate-50'
             }`}
           >
-            <KeyRound className="w-4 h-4" />
+            <KeyRound className="w-3.5 h-3.5" />
             <span>Pengaturan &amp; Ubah PIN</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowKodeGsModal(true)}
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl"
+            title="Lihat, salin, atau unduh script backend Kode.gs"
+          >
+            <FileCode2 className="w-3.5 h-3.5" />
+            <span>Kode.gs</span>
           </button>
           <button
             type="button"
@@ -521,9 +521,9 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               onGuruAreaChange('hub');
               onNotify('info', 'Panel Guru dikunci', 'PIN diperlukan untuk membuka kembali panel ini.');
             }}
-            className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl"
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-white bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl"
           >
-            <Lock className="w-4 h-4" />
+            <Lock className="w-3.5 h-3.5" />
             <span>Kunci Akses</span>
           </button>
         </div>

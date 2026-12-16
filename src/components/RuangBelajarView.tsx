@@ -18,6 +18,7 @@ import {
   isItemMarkedDeleted,
   normalizeMapelCode,
   normalizeMateri,
+  normalizeSemester,
   toDriveFileOpenUrl,
   toDrivePreviewUrl,
 } from '../services/gasApi';
@@ -103,7 +104,9 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return materi.filter((item) => {
       if (String(item.Status || 'Aktif').toLowerCase() === 'nonaktif') return false;
-      if (semesterFilter !== 'Semua' && item.Semester !== semesterFilter) return false;
+      if (semesterFilter !== 'Semua' && normalizeSemester(item.Semester) !== semesterFilter) {
+        return false;
+      }
       if (
         mapelFilter !== 'Semua' &&
         normalizeMapelCode(item.Mapel) !== normalizeMapelCode(mapelFilter)
@@ -152,64 +155,79 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
         </div>
       </div>
 
-      {/* Filters Toolbar with Distinct Capsule Tabs */}
-      <div className="surface-card rounded-2xl p-4 sm:p-5 mb-6 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          {/* Semester Capsule Filter */}
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter Semester">
-            {(['Semua', 'Semester 1', 'Semester 2'] as const).map((sem) => {
-              const active = semesterFilter === sem;
-              return (
-                <button
-                  key={sem}
-                  type="button"
-                  onClick={() => setSemesterFilter(sem)}
-                  className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                      : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#059669]/50 hover:text-[#0F172A]'
-                  }`}
-                >
-                  {sem}
-                </button>
-              );
-            })}
+      {/* Filters Toolbar with Dropdowns & Search */}
+      <div className="surface-card rounded-2xl p-4 sm:p-5 mb-6">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end">
+          {/* Semester Dropdown */}
+          <div className="md:col-span-3">
+            <label
+              htmlFor="ruang-belajar-semester"
+              className="block text-xs font-bold text-[#475569] mb-1.5"
+            >
+              Semester
+            </label>
+            <select
+              id="ruang-belajar-semester"
+              aria-label="Filter Semester"
+              value={semesterFilter}
+              onChange={(e) =>
+                setSemesterFilter(e.target.value as 'Semua' | 'Semester 1' | 'Semester 2')
+              }
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] focus:outline-none focus:border-[#059669] focus:bg-white ui-smooth"
+            >
+              <option value="Semua">Semua Semester</option>
+              <option value="Semester 1">Semester 1</option>
+              <option value="Semester 2">Semester 2</option>
+            </select>
+          </div>
+
+          {/* Mata Pelajaran Dropdown */}
+          <div className="md:col-span-4">
+            <label
+              htmlFor="ruang-belajar-mapel"
+              className="block text-xs font-bold text-[#475569] mb-1.5"
+            >
+              Mata Pelajaran
+            </label>
+            <select
+              id="ruang-belajar-mapel"
+              aria-label="Filter Mata Pelajaran"
+              value={mapelFilter}
+              onChange={(e) => setMapelFilter(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] focus:outline-none focus:border-[#059669] focus:bg-white ui-smooth"
+            >
+              <option value="Semua">Semua Mata Pelajaran</option>
+              {mapelChips
+                .filter((code) => code !== 'Semua')
+                .map((code) => (
+                  <option key={code} value={code}>
+                    {getMapelLabel(code)}
+                  </option>
+                ))}
+            </select>
           </div>
 
           {/* Search Input */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari judul atau topik materi..."
-              aria-label="Cari materi berdasarkan judul atau topik"
-              className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#059669] focus:bg-white shadow-inner ui-smooth"
-            />
+          <div className="md:col-span-5">
+            <label
+              htmlFor="ruang-belajar-search"
+              className="block text-xs font-bold text-[#475569] mb-1.5"
+            >
+              Cari Judul / Topik Materi
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="ruang-belajar-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari judul atau topik materi..."
+                aria-label="Cari materi berdasarkan judul atau topik"
+                className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#059669] focus:bg-white shadow-inner ui-smooth"
+              />
+            </div>
           </div>
-        </div>
-
-        {/* Mapel Filter Capsules */}
-        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
-          {mapelChips.map((code) => {
-            const active = mapelFilter === code;
-            const label = code === 'Semua' ? 'Semua' : getMapelLabel(code);
-            return (
-              <button
-                key={code}
-                type="button"
-                onClick={() => setMapelFilter(code)}
-                className={`tab-capsule px-3.5 py-1.5 text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                    : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0D9488]/50 hover:text-[#0F172A]'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
         </div>
       </div>
 
