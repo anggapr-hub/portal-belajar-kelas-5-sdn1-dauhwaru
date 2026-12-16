@@ -43,7 +43,7 @@ export interface SoalItem {
   Paket_Soal: string;
   Bab_Topik?: string;
   Status: string;
-  Tipe_Soal: 'PG' | 'Uraian' | 'Isian Singkat' | string;
+  Tipe_Soal: 'PG' | 'Uraian' | 'Jawaban Singkat' | 'Isian Singkat' | string;
   Pertanyaan: string;
   Gambar_URL?: string;
   Opsi_A?: string;
@@ -59,7 +59,7 @@ export interface SoalItem {
 export interface DetailJawabanItem {
   idSoal: string;
   pertanyaan: string;
-  tipe: 'PG' | 'Uraian' | 'Isian Singkat' | string;
+  tipe: 'PG' | 'Uraian' | 'Jawaban Singkat' | 'Isian Singkat' | string;
   jawabanSiswa: string;
   kunciJawaban?: string;
   benar?: boolean | null;
@@ -83,6 +83,7 @@ export interface LogEvaluasiItem {
   Pelanggaran_Tab: number;
   Detail_Jawaban: string | DetailJawabanItem[];
   Status_Koreksi?: string;
+  Catatan_Guru?: string;
   [key: string]: unknown;
 }
 

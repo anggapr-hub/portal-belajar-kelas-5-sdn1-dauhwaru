@@ -10,6 +10,7 @@ import {
   isNonPgTipe,
   markItemsDeleted,
   normalizeMapelCode,
+  normalizePaketSoal,
 } from '../../services/gasApi';
 import { MateriItem, SoalItem } from '../../types';
 import { DriveImage } from '../DriveImage';
@@ -125,25 +126,25 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     setMateriFile(null);
   };
 
-  const resetSoalForm = () => {
-    setSoalForm({
+  const resetSoalForm = (preserveContext = false) => {
+    setSoalForm((prev) => ({
       ID_Soal: '',
-      Semester: 'Semester 1',
-      Jenis_Tes: 'UH',
-      Paket_Soal: 'Paket 1',
-      Bab_Topik: '',
+      Semester: preserveContext ? prev.Semester : 'Semester 1',
+      Jenis_Tes: preserveContext ? prev.Jenis_Tes : 'UH',
+      Paket_Soal: preserveContext ? prev.Paket_Soal : 'Paket 1',
+      Bab_Topik: preserveContext ? prev.Bab_Topik : '',
       Status: 'Aktif',
-      Tipe_Soal: 'PG',
+      Tipe_Soal: preserveContext ? prev.Tipe_Soal : 'PG',
       Pertanyaan: '',
       Gambar_URL: '',
       Opsi_A: '',
       Opsi_B: '',
       Opsi_C: '',
       Opsi_D: '',
-      Kunci_Jawaban: 'A',
+      Kunci_Jawaban: preserveContext && isNonPgTipe(prev.Tipe_Soal) ? '' : 'A',
       Kisi_Kisi: '',
       Bobot: 1,
-    });
+    }));
     setSoalImageFile(null);
   };
 
@@ -295,9 +296,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     setSaving(true);
     try {
       const activeMapel = normalizeMapelCode(selectedMapel);
-      const id =
-        soalForm.ID_Soal.trim() ||
-        `SL-${activeMapel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
+      const isEditing = soalForm.ID_Soal.trim() !== '';
+      const randSuffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+      const seqNum = soal.length + 1;
+      const id = isEditing
+        ? soalForm.ID_Soal.trim()
+        : `SOAL-${activeMapel.slice(0, 3).toUpperCase()}-${Date.now()}-${seqNum}-${randSuffix}`;
+
+      const paketBersih = normalizePaketSoal(soalForm.Paket_Soal);
+      const nonPg = isNonPgTipe(soalForm.Tipe_Soal);
 
       let imageFields: Record<string, string> = {};
       if (soalImageFile) {
@@ -324,16 +331,18 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Mata_Pelajaran: activeMapel,
         sheetName: activeMapel,
         tab: activeMapel,
-        Paket_Soal: soalForm.Paket_Soal.trim() || 'Paket 1',
+        Paket_Soal: paketBersih,
+        paket_soal: paketBersih,
+        Paket: paketBersih,
         Bab_Topik: soalForm.Bab_Topik.trim(),
         bab_topik: soalForm.Bab_Topik.trim(),
         Tipe_Soal: soalForm.Tipe_Soal,
         Pertanyaan: soalForm.Pertanyaan.trim(),
-        Opsi_A: soalForm.Opsi_A,
-        Opsi_B: soalForm.Opsi_B,
-        Opsi_C: soalForm.Opsi_C,
-        Opsi_D: soalForm.Opsi_D,
-        Kunci_Jawaban: soalForm.Kunci_Jawaban,
+        Opsi_A: nonPg ? '' : soalForm.Opsi_A,
+        Opsi_B: nonPg ? '' : soalForm.Opsi_B,
+        Opsi_C: nonPg ? '' : soalForm.Opsi_C,
+        Opsi_D: nonPg ? '' : soalForm.Opsi_D,
+        Kunci_Jawaban: soalForm.Kunci_Jawaban.trim(),
         Bobot: Number(soalForm.Bobot || 1),
         Gambar_URL: soalForm.Gambar_URL.trim(),
         Status: soalForm.Status,
@@ -352,29 +361,34 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Semester: soalForm.Semester,
         Jenis_Tes: soalForm.Jenis_Tes,
         Mapel: activeMapel,
-        Paket_Soal: soalForm.Paket_Soal.trim() || 'Paket 1',
+        Paket_Soal: paketBersih,
         Bab_Topik: soalForm.Bab_Topik.trim(),
         Status: soalForm.Status,
         Tipe_Soal: soalForm.Tipe_Soal,
         Pertanyaan: soalForm.Pertanyaan.trim(),
         Gambar_URL: returnedImgUrl,
-        Opsi_A: soalForm.Opsi_A,
-        Opsi_B: soalForm.Opsi_B,
-        Opsi_C: soalForm.Opsi_C,
-        Opsi_D: soalForm.Opsi_D,
-        Kunci_Jawaban: soalForm.Kunci_Jawaban,
+        Opsi_A: nonPg ? '' : soalForm.Opsi_A,
+        Opsi_B: nonPg ? '' : soalForm.Opsi_B,
+        Opsi_C: nonPg ? '' : soalForm.Opsi_C,
+        Opsi_D: nonPg ? '' : soalForm.Opsi_D,
+        Kunci_Jawaban: soalForm.Kunci_Jawaban.trim(),
         Kisi_Kisi: soalForm.Kisi_Kisi.trim(),
         Bobot: Number(soalForm.Bobot || 1),
       };
 
       onSoalChange?.((prev) => {
         const exists = prev.some((s) => s.ID_Soal === id);
-        return exists ? prev.map((s) => (s.ID_Soal === id ? savedSoal : s)) : [savedSoal, ...prev];
+        return exists ? prev.map((s) => (s.ID_Soal === id ? savedSoal : s)) : [...prev, savedSoal];
       });
 
-      onNotify('success', 'Soal disimpan', `ID ${id} (${getMapelLabel(activeMapel)})`);
-      resetSoalForm();
+      onNotify('success', 'Soal disimpan', `ID ${id} · ${paketBersih} (${getMapelLabel(activeMapel)})`);
+      resetSoalForm(!isEditing);
       await onRefreshData();
+      // Safeguard: keep newly saved item if backend sheet response was slow to reflect
+      onSoalChange?.((prev) => {
+        const hasItem = prev.some((s) => s.ID_Soal === id);
+        return hasItem ? prev : [...prev, savedSoal];
+      });
     } catch (err) {
       onNotify('error', 'Gagal menyimpan soal', err instanceof Error ? err.message : undefined);
     } finally {
@@ -694,7 +708,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               {soalForm.ID_Soal && (
                 <button
                   type="button"
-                  onClick={resetSoalForm}
+                  onClick={() => resetSoalForm(false)}
                   className="text-xs font-medium text-sky-700 hover:underline"
                 >
                   Buat Baru
@@ -791,19 +805,27 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Tipe Soal</label>
               <select
-                value={soalForm.Tipe_Soal}
+                value={isNonPgTipe(soalForm.Tipe_Soal) ? (soalForm.Tipe_Soal.toLowerCase().includes('uraian') || soalForm.Tipe_Soal.toLowerCase().includes('essay') ? 'Uraian' : 'Jawaban Singkat') : 'PG'}
                 onChange={(e) => {
                   const nextTipe = e.target.value;
+                  const wasNonPg = isNonPgTipe(soalForm.Tipe_Soal);
+                  const nextIsNonPg = isNonPgTipe(nextTipe);
                   setSoalForm({
                     ...soalForm,
                     Tipe_Soal: nextTipe,
-                    Kunci_Jawaban: nextTipe === 'PG' && !['A', 'B', 'C', 'D'].includes(soalForm.Kunci_Jawaban) ? 'A' : soalForm.Kunci_Jawaban,
+                    Kunci_Jawaban: nextIsNonPg
+                      ? !wasNonPg && ['A', 'B', 'C', 'D'].includes(soalForm.Kunci_Jawaban)
+                        ? ''
+                        : soalForm.Kunci_Jawaban
+                      : !['A', 'B', 'C', 'D'].includes(soalForm.Kunci_Jawaban)
+                      ? 'A'
+                      : soalForm.Kunci_Jawaban,
                   });
                 }}
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
               >
                 <option value="PG">Pilihan Ganda (PG)</option>
-                <option value="Isian Singkat">Isian Singkat</option>
+                <option value="Jawaban Singkat">Jawaban Singkat</option>
                 <option value="Uraian">Uraian</option>
               </select>
             </div>
@@ -953,13 +975,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             ) : (
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Pedoman Kunci Jawaban ({soalForm.Tipe_Soal})
+                  Kunci / Pedoman Penskoran ({soalForm.Tipe_Soal}, Opsional)
                 </label>
                 <textarea
                   rows={2}
                   value={soalForm.Kunci_Jawaban}
                   onChange={(e) => setSoalForm({ ...soalForm, Kunci_Jawaban: e.target.value })}
-                  placeholder="Kata kunci / pedoman penskoran..."
+                  placeholder="Kata kunci atau pedoman penskoran (opsional)..."
                   className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
                 />
               </div>
@@ -988,8 +1010,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {filteredSoal.map((item) => (
-                  <div key={item.ID_Soal} className="py-4 flex items-start justify-between gap-4">
+                {filteredSoal.map((item, idx) => (
+                  <div key={`${item.ID_Soal}-${idx}`} className="py-4 flex items-start justify-between gap-4">
                     <div className="min-w-0 space-y-1">
                       <p className="text-xs text-slate-500">
                         <span className="font-mono">{item.ID_Soal}</span> · {item.Jenis_Tes} ·{' '}
@@ -1034,14 +1056,20 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         type="button"
                         onClick={() => {
                           setSoalImageFile(null);
+                          const normalizedTipe = isNonPgTipe(item.Tipe_Soal)
+                            ? String(item.Tipe_Soal).toLowerCase().includes('uraian') ||
+                              String(item.Tipe_Soal).toLowerCase().includes('essay')
+                              ? 'Uraian'
+                              : 'Jawaban Singkat'
+                            : 'PG';
                           setSoalForm({
                             ID_Soal: item.ID_Soal,
                             Semester: item.Semester,
                             Jenis_Tes: item.Jenis_Tes,
-                            Paket_Soal: item.Paket_Soal,
+                            Paket_Soal: normalizePaketSoal(item.Paket_Soal),
                             Bab_Topik: item.Bab_Topik || '',
                             Status: item.Status,
-                            Tipe_Soal: item.Tipe_Soal || 'PG',
+                            Tipe_Soal: normalizedTipe,
                             Pertanyaan: item.Pertanyaan,
                             Gambar_URL: item.Gambar_URL || '',
                             Opsi_A: item.Opsi_A || '',

@@ -21,6 +21,7 @@ import {
   isItemMarkedDeleted,
   isNonPgTipe,
   normalizeMapelCode,
+  normalizePaketSoal,
   normalizeSemester,
   parseDetailJawaban,
   resolveActiveToken,
@@ -51,6 +52,7 @@ interface ShuffledOption {
 }
 
 interface PreparedSoal {
+  uid: string;
   soal: SoalItem;
   options: ShuffledOption[];
 }
@@ -104,6 +106,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     pelanggaran: number;
     benarPG: number;
     totalPG: number;
+    totalNonPg: number;
     detailJawaban: DetailJawabanItem[];
   } | null>(null);
 
@@ -178,7 +181,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const availablePakets = useMemo(() => {
     const set = new Set<string>();
     activeSoalList.forEach((s) => {
-      const p = String(s.Paket_Soal || 'Paket 1').trim();
+      const p = normalizePaketSoal(s.Paket_Soal);
       if (p) set.add(p);
     });
     return Array.from(set);
@@ -195,7 +198,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const paketQuestions = useMemo(() => {
     if (!selectedPaket) return activeSoalList;
     return activeSoalList.filter(
-      (s) => String(s.Paket_Soal || 'Paket 1').trim() === selectedPaket
+      (s) => normalizePaketSoal(s.Paket_Soal) === selectedPaket
     );
   }, [activeSoalList, selectedPaket]);
 
@@ -213,14 +216,16 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         let earnedBobotPG = 0;
         let benarPG = 0;
         let totalPG = 0;
+        let totalNonPg = 0;
         let hasUraian = false;
 
-        const detailJawaban: DetailJawabanItem[] = preparedQuestions.map(({ soal: q }) => {
-          const ans = (currentAnswers[q.ID_Soal] || '').trim();
+        const detailJawaban: DetailJawabanItem[] = preparedQuestions.map(({ uid, soal: q }) => {
+          const ans = (currentAnswers[uid] || '').trim();
           const bobot = Number(q.Bobot || 1);
 
           if (isNonPgTipe(q.Tipe_Soal)) {
             hasUraian = true;
+            totalNonPg += 1;
             return {
               idSoal: q.ID_Soal,
               pertanyaan: q.Pertanyaan,
@@ -267,7 +272,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           Semester: semester,
           Jenis_Tes: jenisTes,
           Mapel: selectedMapel,
-          Paket_Soal: selectedPaket || 'Paket Utama',
+          Paket_Soal: selectedPaket || 'Paket 1',
           Nama_Siswa: namaSiswa.trim(),
           No_Absen: noAbsen.trim(),
           NISN: nisn.trim(),
@@ -291,6 +296,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           pelanggaran: currentViolations,
           benarPG,
           totalPG,
+          totalNonPg,
           detailJawaban,
         });
 
@@ -300,7 +306,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           autoReason
             ? `${autoReason} Jawaban Anda telah disimpan ke server.`
             : hasUraian
-            ? 'Jawaban disimpan. Soal uraian/isian akan dikoreksi oleh guru.'
+            ? 'Jawaban disimpan. Soal Jawaban Singkat / Uraian menunggu koreksi dari guru.'
             : `Skor Akhir Anda: ${skorAkhir}. Data berhasil dicatat.`
         );
 
@@ -406,9 +412,10 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     }
 
     const questionsToUse = strictMode ? shuffleArray(paketQuestions) : [...paketQuestions];
-    const prepared: PreparedSoal[] = questionsToUse.map((q) => {
+    const prepared: PreparedSoal[] = questionsToUse.map((q, qIdx) => {
+      const uid = `${q.ID_Soal || 'SOAL'}__${qIdx}`;
       if (isNonPgTipe(q.Tipe_Soal)) {
-        return { soal: q, options: [] };
+        return { uid, soal: q, options: [] };
       }
       const rawOpts: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> = [
         { key: 'A' as const, text: q.Opsi_A || '' },
@@ -420,6 +427,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
       const ordered = strictMode ? shuffleArray(rawOpts) : rawOpts;
       const letters = ['A', 'B', 'C', 'D'];
       return {
+        uid,
         soal: q,
         options: ordered.map((o, idx) => ({
           originalKey: o.key,
@@ -473,8 +481,9 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   if (examStarted && preparedQuestions.length > 0) {
     const currentItem = preparedQuestions[currentIdx];
     const currentQ = currentItem.soal;
+    const currentUid = currentItem.uid;
     const answeredCount = preparedQuestions.filter(
-      (p) => (answers[p.soal.ID_Soal] || '').trim() !== ''
+      (p) => (answers[p.uid] || '').trim() !== ''
     ).length;
 
     return (
@@ -553,10 +562,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               </label>
               <textarea
                 id="uraian-answer"
-                rows={currentQ.Tipe_Soal.toLowerCase().includes('isian') ? 2 : 5}
-                value={answers[currentQ.ID_Soal] || ''}
+                rows={
+                  currentQ.Tipe_Soal.toLowerCase().includes('isian') ||
+                  currentQ.Tipe_Soal.toLowerCase().includes('singkat')
+                    ? 2
+                    : 5
+                }
+                value={answers[currentUid] || ''}
                 onChange={(e) =>
-                  setAnswers((prev) => ({ ...prev, [currentQ.ID_Soal]: e.target.value }))
+                  setAnswers((prev) => ({ ...prev, [currentUid]: e.target.value }))
                 }
                 placeholder={`Ketik jawaban ${currentQ.Tipe_Soal.toLowerCase()}...`}
                 className="w-full p-3.5 text-sm sm:text-base border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 bg-slate-50 focus:bg-white ui-smooth"
@@ -565,13 +579,13 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           ) : (
             <div className="space-y-3">
               {currentItem.options.map((opt) => {
-                const selected = answers[currentQ.ID_Soal] === opt.originalKey;
+                const selected = answers[currentUid] === opt.originalKey;
                 return (
                   <button
                     key={opt.originalKey}
                     type="button"
                     onClick={() =>
-                      setAnswers((prev) => ({ ...prev, [currentQ.ID_Soal]: opt.originalKey }))
+                      setAnswers((prev) => ({ ...prev, [currentUid]: opt.originalKey }))
                     }
                     className={`w-full text-left p-4 rounded-xl border ui-smooth flex items-start gap-3.5 ${
                       selected
@@ -619,11 +633,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex flex-wrap gap-2">
               {preparedQuestions.map((p, idx) => {
-                const isAnswered = (answers[p.soal.ID_Soal] || '').trim() !== '';
+                const isAnswered = (answers[p.uid] || '').trim() !== '';
                 const isCurrent = idx === currentIdx;
                 return (
                   <button
-                    key={p.soal.ID_Soal}
+                    key={p.uid}
                     type="button"
                     onClick={() => goToQuestion(idx)}
                     aria-label={`Soal nomor ${idx + 1}${isAnswered ? ' (sudah dijawab)' : ' (belum dijawab)'}`}
@@ -754,13 +768,13 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       )}
                       {lastResult.totalPG > 0 && (
                         <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                          Benar {lastResult.benarPG}/{lastResult.totalPG} · Tab{' '}
+                          Benar {lastResult.benarPG}/{lastResult.totalPG} PG · Tab{' '}
                           {lastResult.pelanggaran}/3
                         </span>
                       )}
                       {lastResult.hasUraian && (
-                        <span className="text-xs font-semibold text-amber-800">
-                          · Menunggu koreksi guru (Uraian/Isian)
+                        <span className="text-xs font-semibold text-amber-800 tabular-nums">
+                          · {lastResult.totalNonPg} soal Jawaban Singkat / Uraian Menunggu Koreksi Guru
                         </span>
                       )}
                     </div>
@@ -825,7 +839,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                               }`}
                             >
                               {nonPg
-                                ? 'Dinilai Guru'
+                                ? 'Menunggu Koreksi Guru'
                                 : item.benar
                                 ? 'Benar'
                                 : 'Kurang Tepat'}
@@ -1214,9 +1228,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     {filteredHasil.map((row) => {
                       const tuntas = Number(row.Skor) >= kktp;
                       const detail = parseDetailJawaban(row.Detail_Jawaban);
+                      const statusLower = String(row.Status_Koreksi || '').trim().toLowerCase();
+                      const isGraded = statusLower.includes('sudah dikoreksi');
+                      const hasPgItems = detail.some((d) => !isNonPgTipe(d.tipe));
                       const hasPendingEssay =
-                        row.Status_Koreksi !== 'Sudah Dikoreksi' &&
-                        detail.some((d) => isNonPgTipe(d.tipe) && d.benar === null);
+                        !isGraded &&
+                        (statusLower.includes('menunggu') ||
+                          detail.some(
+                            (d) => isNonPgTipe(d.tipe) && (d.benar === null || d.benar === undefined)
+                          ));
                       return (
                         <tr key={row.ID_Hasil} className="hover:bg-blue-50/40 ui-smooth">
                           <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
@@ -1231,7 +1251,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </td>
                           <td className="py-3 px-4 text-slate-600">{row.Paket_Soal}</td>
                           <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-slate-900">
-                            {hasPendingEssay && Number(row.Skor) === 0 ? '-' : row.Skor}
+                            {hasPendingEssay
+                              ? hasPgItems
+                                ? `${row.Skor} (PG)`
+                                : '-'
+                              : row.Skor}
                           </td>
                           <td className="py-3 px-4">
                             <span
@@ -1308,17 +1332,25 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 </div>
 
                 <div className="p-6 overflow-y-auto space-y-3">
+                  {reviewRow.Catatan_Guru && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-indigo-950">
+                      <span className="font-bold">Catatan Guru:</span> {reviewRow.Catatan_Guru}
+                    </div>
+                  )}
                   {parseDetailJawaban(reviewRow.Detail_Jawaban).map((item, idx) => {
                     const nonPg = isNonPgTipe(item.tipe);
                     const ansOptText =
                       !nonPg ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
                     const keyOptText =
                       !nonPg ? getOptionText(item.idSoal, item.kunciJawaban) : '';
+                    const isItemGraded =
+                      String(reviewRow.Status_Koreksi || '').toLowerCase().includes('sudah dikoreksi') ||
+                      (item.benar !== null && item.benar !== undefined);
                     return (
                       <div
                         key={`${item.idSoal}-${idx}`}
                         className={`rounded-xl border p-4 space-y-2 ${
-                          nonPg
+                          nonPg && !isItemGraded
                             ? 'bg-amber-50/50 border-amber-200'
                             : item.benar
                             ? 'bg-emerald-50/60 border-emerald-200'
@@ -1331,7 +1363,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </span>
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              nonPg
+                              nonPg && !isItemGraded
                                 ? 'bg-amber-100 text-amber-800'
                                 : item.benar
                                 ? 'bg-emerald-100 text-emerald-800'
@@ -1339,7 +1371,9 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             }`}
                           >
                             {nonPg
-                              ? item.tipe
+                              ? isItemGraded
+                                ? `Skor ${item.skorItem ?? 0}/${item.bobot || 1}`
+                                : 'Menunggu Koreksi Guru'
                               : item.benar
                               ? 'Benar'
                               : 'Kurang Tepat'}

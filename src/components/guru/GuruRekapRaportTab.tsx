@@ -43,6 +43,22 @@ import {
   fetchKopImageDataUri,
 } from './GuruExportHelpers';
 
+function isRowPendingEssay(row: LogEvaluasiItem): boolean {
+  const statusStr = String(row.Status_Koreksi || '').trim().toLowerCase();
+  if (statusStr.includes('sudah dikoreksi')) return false;
+  const details = parseDetailJawaban(row.Detail_Jawaban);
+  const hasNonPg = details.some((d) => isNonPgTipe(d.tipe));
+  if (!hasNonPg) return statusStr.includes('menunggu');
+  return (
+    statusStr.includes('menunggu') ||
+    details.some((d) => isNonPgTipe(d.tipe) && (d.benar === null || d.benar === undefined))
+  );
+}
+
+function getDetailItemKey(d: DetailJawabanItem, idx: number): string {
+  return `${d.idSoal || 'q'}::${idx}`;
+}
+
 interface GuruRekapRaportTabProps {
   logEvaluasi: LogEvaluasiItem[];
   raportSem1: RaportRow[];
@@ -87,12 +103,14 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   // Rekap Evaluasi Filters & View Modes
   const [filterJenis, setFilterJenis] = useState<'SEMUA' | 'UH' | 'STS' | 'SAS' | 'SAT'>('SEMUA');
   const [filterMapel, setFilterMapel] = useState<string>('Semua');
+  const [filterPendingEssay, setFilterPendingEssay] = useState(false);
   const [viewMode, setViewMode] = useState<'seluruh' | 'per_siswa' | 'matrik'>('seluruh');
   const [selectedStudentKey, setSelectedStudentKey] = useState<string>('');
 
   // Essay / Uraian grading modal
   const [gradingRow, setGradingRow] = useState<LogEvaluasiItem | null>(null);
   const [essayScores, setEssayScores] = useState<Record<string, number>>({});
+  const [gradingCatatanGuru, setGradingCatatanGuru] = useState('');
   const [savingAction, setSavingAction] = useState(false);
 
   // KOP Preview modal
@@ -121,7 +139,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     );
   }, [administrasi]);
 
-  const filteredEvaluasi = useMemo(() => {
+  const baseFilteredEvaluasi = useMemo(() => {
     return [...logEvaluasi]
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
       .filter((r) => {
@@ -134,6 +152,16 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         return true;
       });
   }, [logEvaluasi, filterJenis, filterMapel]);
+
+  const pendingEssayCount = useMemo(
+    () => baseFilteredEvaluasi.filter(isRowPendingEssay).length,
+    [baseFilteredEvaluasi]
+  );
+
+  const filteredEvaluasi = useMemo(() => {
+    if (!filterPendingEssay) return baseFilteredEvaluasi;
+    return baseFilteredEvaluasi.filter(isRowPendingEssay);
+  }, [baseFilteredEvaluasi, filterPendingEssay]);
 
   // Unique students for "Per Siswa Lengkap"
   const studentList = useMemo(() => {
@@ -180,12 +208,60 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const openEssayGrading = (row: LogEvaluasiItem) => {
     const details = parseDetailJawaban(row.Detail_Jawaban);
     const initial: Record<string, number> = {};
-    details.forEach((d) => {
-      initial[d.idSoal] = Number(d.skorItem || (d.benar ? d.bobot || 1 : 0));
+    details.forEach((d, idx) => {
+      const bobot = Number(d.bobot || 1);
+      initial[getDetailItemKey(d, idx)] = isNonPgTipe(d.tipe)
+        ? d.skorItem !== undefined && d.skorItem !== null
+          ? Number(d.skorItem)
+          : 0
+        : Number(d.benar ? bobot : 0);
     });
     setEssayScores(initial);
+    setGradingCatatanGuru(String(row.Catatan_Guru || ''));
     setGradingRow(row);
   };
+
+  const gradingLiveSummary = useMemo(() => {
+    if (!gradingRow) return null;
+    const details = parseDetailJawaban(gradingRow.Detail_Jawaban);
+    let pgCount = 0;
+    let pgMax = 0;
+    let pgEarned = 0;
+    let essayCount = 0;
+    let essayMax = 0;
+    let essayEarned = 0;
+
+    details.forEach((d, idx) => {
+      const bobot = Number(d.bobot || 1);
+      if (isNonPgTipe(d.tipe)) {
+        essayCount += 1;
+        essayMax += bobot;
+        const raw = Number(essayScores[getDetailItemKey(d, idx)] ?? d.skorItem ?? 0);
+        const clamped = Math.min(bobot, Math.max(0, Number.isFinite(raw) ? raw : 0));
+        essayEarned += clamped;
+      } else {
+        pgCount += 1;
+        pgMax += bobot;
+        pgEarned += d.benar ? bobot : 0;
+      }
+    });
+
+    const totalMax = pgMax + essayMax;
+    const totalEarned = pgEarned + essayEarned;
+    const finalScore =
+      totalMax > 0 ? Math.round((totalEarned / totalMax) * 100) : Number(gradingRow.Skor || 0);
+
+    return {
+      details,
+      pgCount,
+      pgMax,
+      pgEarned,
+      essayCount,
+      essayMax,
+      essayEarned,
+      finalScore,
+    };
+  }, [gradingRow, essayScores]);
 
   const handleSaveEssayGrade = async () => {
     if (!gradingRow) return;
@@ -194,12 +270,14 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       const details = parseDetailJawaban(gradingRow.Detail_Jawaban);
       let totalBobot = 0;
       let earned = 0;
-      const updatedDetails: DetailJawabanItem[] = details.map((d) => {
+      const updatedDetails: DetailJawabanItem[] = details.map((d, idx) => {
         const bobot = Number(d.bobot || 1);
         totalBobot += bobot;
         const nonPg = isNonPgTipe(d.tipe);
+        const key = getDetailItemKey(d, idx);
+        const rawVal = Number(essayScores[key] ?? d.skorItem ?? 0);
         const skorItem = nonPg
-          ? Math.min(bobot, Math.max(0, Number(essayScores[d.idSoal] || 0)))
+          ? Math.min(bobot, Math.max(0, Number.isFinite(rawVal) ? rawVal : 0))
           : Number(d.benar ? bobot : 0);
         earned += skorItem;
         return {
@@ -209,15 +287,40 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         };
       });
       const finalScore = totalBobot > 0 ? Math.round((earned / totalBobot) * 100) : gradingRow.Skor;
+      const catatan = gradingCatatanGuru.trim();
+      const serializedDetail = JSON.stringify(updatedDetails);
 
       await gasPost('gradeEvaluasi', {
         ID_Hasil: gradingRow.ID_Hasil,
+        id: gradingRow.ID_Hasil,
         Skor: finalScore,
-        Detail_Jawaban: JSON.stringify(updatedDetails),
+        Detail_Jawaban: serializedDetail,
         Status_Koreksi: 'Sudah Dikoreksi',
+        Catatan_Guru: catatan,
+        catatan_guru: catatan,
       });
 
-      onNotify('success', 'Koreksi jawaban disimpan', `Skor akhir ${gradingRow.Nama_Siswa}: ${finalScore}`);
+      onLogEvaluasiChange?.((prev) =>
+        prev.map((item) =>
+          item.ID_Hasil === gradingRow.ID_Hasil
+            ? {
+                ...item,
+                Skor: finalScore,
+                Detail_Jawaban: serializedDetail,
+                Status_Koreksi: 'Sudah Dikoreksi',
+                Catatan_Guru: catatan,
+              }
+            : item
+        )
+      );
+
+      try {
+        await gasPost('rekapRaport', {});
+      } catch {
+        // Ignore if rekapRaport fails silently
+      }
+
+      onNotify('success', 'Hasil koreksi disimpan', `Skor akhir ${gradingRow.Nama_Siswa}: ${finalScore}`);
       setGradingRow(null);
       await onRefreshData();
     } catch (err) {
@@ -571,6 +674,29 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   </option>
                 ))}
               </select>
+
+              <button
+                type="button"
+                onClick={() => setFilterPendingEssay((prev) => !prev)}
+                className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold ${
+                  filterPendingEssay
+                    ? 'bg-amber-600 text-white border-transparent shadow-[0_6px_16px_-4px_rgba(217,119,6,0.28)]'
+                    : 'bg-white text-amber-800 border-amber-300 shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-amber-50'
+                }`}
+              >
+                <span>Uraian Belum Diperiksa</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums ${
+                    filterPendingEssay
+                      ? 'bg-white/20 text-white'
+                      : pendingEssayCount > 0
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {pendingEssayCount}
+                </span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
@@ -619,6 +745,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                     {filteredEvaluasi.map((row) => {
                       const details = parseDetailJawaban(row.Detail_Jawaban);
                       const hasEssay = details.some((d) => isNonPgTipe(d.tipe));
+                      const hasPg = details.some((d) => !isNonPgTipe(d.tipe));
+                      const isPending = isRowPendingEssay(row);
                       const tuntas = Number(row.Skor) >= kktp;
                       return (
                         <tr key={row.ID_Hasil} className="hover:bg-slate-50/70">
@@ -630,26 +758,45 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                             {row.Nama_Siswa}
                           </td>
                           <td className="py-3 px-4 text-slate-700">
-                            {row.Jenis_Tes} · {getMapelLabel(row.Mapel)} · {row.Paket_Soal}
+                            <span>
+                              {row.Jenis_Tes} · {getMapelLabel(row.Mapel)} · {row.Paket_Soal}
+                            </span>
+                            {isPending && (
+                              <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                Menunggu Koreksi
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-600">
                             {row.Pelanggaran_Tab}/3
                           </td>
                           <td
                             className={`py-3 px-4 text-right font-mono font-bold tabular-nums ${
-                              tuntas ? 'text-emerald-700' : 'text-amber-700'
+                              isPending
+                                ? 'text-amber-700'
+                                : tuntas
+                                ? 'text-emerald-700'
+                                : 'text-amber-700'
                             }`}
                           >
-                            {row.Skor}
+                            {isPending ? (hasPg ? `${row.Skor} (PG)` : '-') : row.Skor}
                           </td>
                           <td className="py-3 px-4 text-right no-print">
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => openEssayGrading(row)}
-                                className="btn-depth px-3.5 py-1.5 text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                                className={`btn-depth px-3.5 py-1.5 text-xs font-bold rounded-xl border ${
+                                  isPending
+                                    ? 'text-amber-900 bg-amber-50 border-amber-300 hover:bg-amber-100'
+                                    : 'text-slate-800 bg-white border-slate-300 hover:bg-slate-50'
+                                }`}
                               >
-                                {hasEssay ? 'Koreksi Uraian' : 'Detail Jawaban'}
+                                {isPending
+                                  ? 'Koreksi Uraian'
+                                  : hasEssay
+                                  ? 'Edit Koreksi'
+                                  : 'Detail Jawaban'}
                               </button>
                               <button
                                 type="button"
@@ -1035,7 +1182,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       </div>
 
       {/* Modal Koreksi Uraian / Detail Jawaban */}
-      {gradingRow && (
+      {gradingRow && gradingLiveSummary && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1044,80 +1191,186 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden"
+            className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden"
           >
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs text-slate-500">
-                  {gradingRow.Jenis_Tes} · {getMapelLabel(gradingRow.Mapel)} · {gradingRow.Paket_Soal}
+                <p className="text-xs font-semibold text-blue-700">
+                  {gradingRow.Jenis_Tes} · {getMapelLabel(gradingRow.Mapel)} · {gradingRow.Semester} ·{' '}
+                  {gradingRow.Paket_Soal}
                 </p>
-                <h3 className="text-lg font-bold text-slate-900">
-                  {gradingRow.Nama_Siswa} (Absen {gradingRow.No_Absen})
+                <h3 className="text-lg font-bold text-slate-900 mt-0.5">
+                  No. Absen #{gradingRow.No_Absen} · {gradingRow.Nama_Siswa}
                 </h3>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  Dikirim: {formatWaktuIndo(gradingRow.Waktu)} · Status:{' '}
+                  <span className="font-semibold text-slate-700">
+                    {isRowPendingEssay(gradingRow) ? 'Menunggu Koreksi Guru' : 'Sudah Dikoreksi'}
+                  </span>
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setGradingRow(null)}
+                aria-label="Tutup panel koreksi"
                 className="p-2 rounded-lg text-slate-400 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-4">
-              {parseDetailJawaban(gradingRow.Detail_Jawaban).map((d, idx) => (
-                <div key={`${d.idSoal}-${idx}`} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-                  <p className="text-xs font-semibold text-slate-500">
-                    Butir {idx + 1} · {d.tipe} · Bobot {d.bobot || 1}
-                  </p>
-                  <p className="text-sm font-medium text-slate-900">{d.pertanyaan}</p>
-                  <p className="text-sm text-slate-700">
-                    <span className="font-semibold">Jawaban Siswa:</span> {d.jawabanSiswa || '(Kosong)'}
-                  </p>
-                  {d.kunciJawaban && (
-                    <p className="text-xs text-slate-500">Kunci: {d.kunciJawaban}</p>
-                  )}
-                  {isNonPgTipe(d.tipe) && (
-                    <div className="pt-2 flex items-center gap-3">
-                      <label className="text-xs font-semibold text-slate-700">
-                        Skor Butir (0–{d.bobot || 1}):
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={d.bobot || 1}
-                        step="0.5"
-                        value={essayScores[d.idSoal] ?? 0}
-                        onChange={(e) =>
-                          setEssayScores((prev) => ({
-                            ...prev,
-                            [d.idSoal]: Number(e.target.value),
-                          }))
-                        }
-                        className="w-24 px-2.5 py-1 text-sm font-mono bg-white border border-slate-300 rounded-lg"
-                      />
-                    </div>
-                  )}
-                </div>
-              ))}
+            <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-slate-700 tabular-nums">
+                {gradingLiveSummary.pgCount > 0 && (
+                  <span>
+                    Bagian PG: <strong>{gradingLiveSummary.pgEarned}</strong>/{gradingLiveSummary.pgMax}
+                  </span>
+                )}
+                {gradingLiveSummary.essayCount > 0 && (
+                  <span>
+                    Uraian / Jawaban Singkat:{' '}
+                    <strong>{gradingLiveSummary.essayEarned}</strong>/{gradingLiveSummary.essayMax}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-600">Total Nilai Akhir (Otomatis):</span>
+                <span
+                  className={`px-2.5 py-1 rounded-lg font-mono font-bold text-sm tabular-nums ${
+                    gradingLiveSummary.finalScore >= kktp
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {gradingLiveSummary.finalScore}
+                </span>
+              </div>
             </div>
 
-            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setGradingRow(null)}
-                className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg"
-              >
-                Tutup
-              </button>
-              <button
-                type="button"
-                disabled={savingAction}
-                onClick={handleSaveEssayGrade}
-                className="px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-50"
-              >
-                {savingAction ? 'Menyimpan...' : 'Simpan Nilai Akhir'}
-              </button>
+            <div className="p-6 overflow-y-auto space-y-4">
+              {gradingLiveSummary.details.map((d, idx) => {
+                const nonPg = isNonPgTipe(d.tipe);
+                const bobot = Number(d.bobot || 1);
+                const itemKey = getDetailItemKey(d, idx);
+                const currentScore = nonPg
+                  ? Number(essayScores[itemKey] ?? d.skorItem ?? 0)
+                  : Number(d.benar ? bobot : 0);
+                return (
+                  <div
+                    key={itemKey}
+                    className={`p-4 rounded-xl border space-y-2 ${
+                      nonPg
+                        ? 'border-amber-200 bg-amber-50/40'
+                        : d.benar
+                        ? 'border-emerald-200 bg-emerald-50/40'
+                        : 'border-slate-200 bg-slate-50/70'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-slate-600 tabular-nums">
+                        Butir {idx + 1} · {d.tipe} · Bobot Maks: {bobot}
+                      </p>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                          nonPg
+                            ? 'bg-amber-100 text-amber-900'
+                            : d.benar
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {nonPg
+                          ? `Skor: ${currentScore}/${bobot}`
+                          : d.benar
+                          ? `Benar (${bobot}/${bobot})`
+                          : `Salah (0/${bobot})`}
+                      </span>
+                    </div>
+                    <p className="text-sm font-medium text-slate-900 whitespace-pre-line">
+                      {d.pertanyaan}
+                    </p>
+                    <div className="p-3 rounded-lg bg-white border border-slate-200/80 text-sm text-slate-800 whitespace-pre-line">
+                      <span className="text-xs font-semibold text-slate-500 block mb-0.5">
+                        Jawaban Siswa:
+                      </span>
+                      {d.jawabanSiswa || '(Kosong)'}
+                    </div>
+                    {d.kunciJawaban && (
+                      <p className="text-xs text-slate-600 whitespace-pre-line">
+                        <span className="font-semibold">Kunci / Pedoman:</span> {d.kunciJawaban}
+                      </p>
+                    )}
+                    {nonPg && (
+                      <div className="pt-2 flex flex-wrap items-center gap-3">
+                        <label
+                          htmlFor={`grade-score-${idx}`}
+                          className="text-xs font-semibold text-slate-800"
+                        >
+                          Nilai Butir (0–{bobot}):
+                        </label>
+                        <input
+                          id={`grade-score-${idx}`}
+                          type="number"
+                          min={0}
+                          max={bobot}
+                          step="0.5"
+                          value={essayScores[itemKey] ?? 0}
+                          onChange={(e) =>
+                            setEssayScores((prev) => ({
+                              ...prev,
+                              [itemKey]: Number(e.target.value),
+                            }))
+                          }
+                          className="w-24 px-2.5 py-1.5 text-sm font-mono font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                        />
+                        <span className="text-xs text-slate-500 tabular-nums">
+                          / {bobot} poin maksimal
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              <div className="pt-2">
+                <label
+                  htmlFor="grading-catatan-guru"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Catatan / Umpan Balik Guru (Opsional)
+                </label>
+                <textarea
+                  id="grading-catatan-guru"
+                  rows={2}
+                  value={gradingCatatanGuru}
+                  onChange={(e) => setGradingCatatanGuru(e.target.value)}
+                  placeholder="Tulis umpan balik atau catatan koreksi untuk siswa..."
+                  className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-slate-600 tabular-nums">
+                Nilai akhir tersimpan: <strong className="font-mono">{gradingLiveSummary.finalScore}</strong>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGradingRow(null)}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="button"
+                  disabled={savingAction}
+                  onClick={handleSaveEssayGrade}
+                  className="btn-depth px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-50"
+                >
+                  {savingAction ? 'Menyimpan...' : 'Simpan Hasil Koreksi'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -140,9 +140,6 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
         </div>
 
         <div className="flex items-center gap-3 self-start sm:self-auto">
-          <span className="px-3 py-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-bold text-[#059669] tabular-nums shadow-[0_2px_6px_rgba(15,23,42,0.06)]">
-            {filteredMateri.length} Materi
-          </span>
           <button
             type="button"
             onClick={handleSyncMateri}

@@ -173,7 +173,21 @@ export function normalizeMapelCode(val: unknown): string {
 
 export function isNonPgTipe(tipe?: string): boolean {
   const s = asStr(tipe).trim().toLowerCase();
-  return s.includes('uraian') || s.includes('isian') || s.includes('essay');
+  return (
+    s.includes('uraian') ||
+    s.includes('isian') ||
+    s.includes('singkat') ||
+    s.includes('essay')
+  );
+}
+
+export function normalizePaketSoal(val: unknown): string {
+  const raw = asStr(val).trim().replace(/\s+/g, ' ');
+  if (!raw) return 'Paket 1';
+  if (/^\d+$/.test(raw)) return `Paket ${raw}`;
+  const m = raw.match(/^paket\s+(.+)$/i);
+  if (m?.[1]) return `Paket ${m[1].trim()}`;
+  return raw;
 }
 
 export function normalizeImageSource(rawUrl?: string): string {
@@ -299,34 +313,43 @@ export function normalizeMateri(raw: Record<string, unknown>, idx: number): Mate
 }
 
 export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalItem {
-  const tipeRaw = asStr(pick(raw, ['Tipe_Soal', 'tipe_soal', 'Tipe', 'Jenis_Soal', 'tipe'], 'PG')).toLowerCase();
-  const tipe: 'PG' | 'Uraian' | 'Isian Singkat' = tipeRaw.includes('isian')
-    ? 'Isian Singkat'
-    : tipeRaw.includes('uraian') || tipeRaw.includes('essay')
-    ? 'Uraian'
-    : 'PG';
+  const tipeRaw = asStr(
+    deepPick(raw, ['Tipe_Soal', 'tipe_soal', 'Tipe', 'Jenis_Soal', 'tipe'], 'PG')
+  ).toLowerCase();
+  const tipe: 'PG' | 'Uraian' | 'Jawaban Singkat' =
+    tipeRaw.includes('isian') || tipeRaw.includes('singkat')
+      ? 'Jawaban Singkat'
+      : tipeRaw.includes('uraian') || tipeRaw.includes('essay')
+      ? 'Uraian'
+      : 'PG';
 
   return {
     ...raw,
-    ID_Soal: asStr(pick(raw, ['ID_Soal', 'id_soal', 'Kode_Soal', 'kode', 'id', 'ID'], `SL-${idx + 1}`)),
-    Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'jenis_tes', 'Jenis_Evaluasi', 'Kategori_Tes', 'Jenis'], 'UH')).trim(),
+    ID_Soal: asStr(
+      deepPick(raw, ['ID_Soal', 'id_soal', 'Kode_Soal', 'kode', 'id', 'ID'], `SL-${idx + 1}`)
+    ).trim(),
+    Semester: normalizeSemester(deepPick(raw, ['Semester', 'semester'], 'Semester 1')),
+    Jenis_Tes: asStr(
+      deepPick(raw, ['Jenis_Tes', 'jenis_tes', 'Jenis_Evaluasi', 'Kategori_Tes', 'Jenis'], 'UH')
+    ).trim(),
     Mapel: normalizeMapelCode(
-      pick(raw, ['Mapel', 'Mata_Pelajaran', 'mata_pelajaran', 'mapel', 'Sheet', 'Tab', 'sheetName', 'tab'], 'Bhs_Indonesia')
+      deepPick(raw, ['Mapel', 'Mata_Pelajaran', 'mata_pelajaran', 'mapel', 'Sheet', 'Tab', 'sheetName', 'tab'], 'Bhs_Indonesia')
     ),
-    Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'paket_soal', 'Paket', 'paket'], 'Paket 1')).trim() || 'Paket 1',
-    Bab_Topik: asStr(pick(raw, ['Bab_Topik', 'bab_topik', 'Topik', 'Bab'], '')),
-    Status: asStr(pick(raw, ['Status', 'status'], 'Aktif')),
+    Paket_Soal: normalizePaketSoal(
+      deepPick(raw, ['Paket_Soal', 'paket_soal', 'Paket', 'paket'], 'Paket 1')
+    ),
+    Bab_Topik: asStr(deepPick(raw, ['Bab_Topik', 'bab_topik', 'Topik', 'Bab'], '')),
+    Status: asStr(deepPick(raw, ['Status', 'status'], 'Aktif')),
     Tipe_Soal: tipe,
-    Pertanyaan: asStr(pick(raw, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], '')),
-    Gambar_URL: asStr(pick(raw, ['Gambar_URL', 'gambar_url', 'Link_Gambar', 'Gambar', 'Image_URL'], '')),
-    Opsi_A: asStr(pick(raw, ['Opsi_A', 'opsi_a', 'Pilihan_A', 'A', 'opsiA'], '')),
-    Opsi_B: asStr(pick(raw, ['Opsi_B', 'opsi_b', 'Pilihan_B', 'B', 'opsiB'], '')),
-    Opsi_C: asStr(pick(raw, ['Opsi_C', 'opsi_c', 'Pilihan_C', 'C', 'opsiC'], '')),
-    Opsi_D: asStr(pick(raw, ['Opsi_D', 'opsi_d', 'Pilihan_D', 'D', 'opsiD'], '')),
-    Kunci_Jawaban: asStr(pick(raw, ['Kunci_Jawaban', 'kunci_jawaban', 'Kunci', 'Jawaban_Benar', 'kunci'], '')),
-    Kisi_Kisi: asStr(pick(raw, ['Kisi_Kisi', 'kisi_kisi', 'Indikator', 'Kisi', 'Kompetensi'], '')),
-    Bobot: asNum(pick(raw, ['Bobot', 'bobot', 'Skor_Maks', 'Poin'], 1), 1),
+    Pertanyaan: asStr(deepPick(raw, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], '')),
+    Gambar_URL: asStr(deepPick(raw, ['Gambar_URL', 'gambar_url', 'Link_Gambar', 'Gambar', 'Image_URL'], '')),
+    Opsi_A: asStr(deepPick(raw, ['Opsi_A', 'opsi_a', 'Pilihan_A', 'A', 'opsiA'], '')),
+    Opsi_B: asStr(deepPick(raw, ['Opsi_B', 'opsi_b', 'Pilihan_B', 'B', 'opsiB'], '')),
+    Opsi_C: asStr(deepPick(raw, ['Opsi_C', 'opsi_c', 'Pilihan_C', 'C', 'opsiC'], '')),
+    Opsi_D: asStr(deepPick(raw, ['Opsi_D', 'opsi_d', 'Pilihan_D', 'D', 'opsiD'], '')),
+    Kunci_Jawaban: asStr(deepPick(raw, ['Kunci_Jawaban', 'kunci_jawaban', 'Kunci', 'Jawaban_Benar', 'kunci'], '')),
+    Kisi_Kisi: asStr(deepPick(raw, ['Kisi_Kisi', 'kisi_kisi', 'Indikator', 'Kisi', 'Kompetensi'], '')),
+    Bobot: asNum(deepPick(raw, ['Bobot', 'bobot', 'Skor_Maks', 'Poin'], 1), 1),
   };
 }
 
@@ -597,7 +620,7 @@ export function normalizeLogEvaluasi(raw: Record<string, unknown>, idx: number):
     Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
     Jenis_Tes: asStr(pick(raw, ['Jenis_Tes', 'jenis_tes', 'Jenis', 'Kategori'], 'UH')).trim(),
     Mapel: normalizeMapelCode(pick(raw, ['Mapel', 'Mata_Pelajaran', 'mata_pelajaran', 'mapel'], '')),
-    Paket_Soal: asStr(pick(raw, ['Paket_Soal', 'paket_soal', 'Paket'], '')).trim(),
+    Paket_Soal: normalizePaketSoal(pick(raw, ['Paket_Soal', 'paket_soal', 'Paket'], '')),
     Nama_Siswa: asStr(pick(raw, ['Nama_Siswa', 'nama_siswa', 'Nama', 'Siswa'], '')),
     No_Absen: asStr(pick(raw, ['No_Absen', 'no_absen', 'Absen'], '')),
     NISN: asStr(pick(raw, ['NISN', 'nisn'], '')),
@@ -606,6 +629,7 @@ export function normalizeLogEvaluasi(raw: Record<string, unknown>, idx: number):
     Pelanggaran_Tab: asNum(pick(raw, ['Pelanggaran_Tab', 'Pelanggaran', 'Tab_Violations'], 0), 0),
     Detail_Jawaban: (raw.Detail_Jawaban ?? raw.detailJawaban ?? '[]') as string | DetailJawabanItem[],
     Status_Koreksi: asStr(pick(raw, ['Status_Koreksi', 'Status'], '')),
+    Catatan_Guru: asStr(pick(raw, ['Catatan_Guru', 'catatan_guru', 'Catatan', 'Umpan_Balik'], '')),
   };
 }
 
