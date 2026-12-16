@@ -106,6 +106,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const [filterPendingEssay, setFilterPendingEssay] = useState(false);
   const [viewMode, setViewMode] = useState<'seluruh' | 'per_siswa' | 'matrik'>('seluruh');
   const [selectedStudentKey, setSelectedStudentKey] = useState<string>('');
+  const [filterRaportStatus, setFilterRaportStatus] = useState<'semua' | 'tuntas' | 'bimbingan'>('semua');
 
   // Essay / Uraian grading modal
   const [gradingRow, setGradingRow] = useState<LogEvaluasiItem | null>(null);
@@ -463,6 +464,29 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
   const currentRaportRows = section === 'raport1' ? raportSem1 : raportSem2;
 
+  const computeRaportAvg = (row: (typeof currentRaportRows)[number]): number | null => {
+    if (row.Rata_Rata !== undefined && row.Rata_Rata !== null && String(row.Rata_Rata).trim() !== '') {
+      const parsed = Number(row.Rata_Rata);
+      return Number.isNaN(parsed) ? null : parsed;
+    }
+    const numeric = mapelList
+      .map((m) => {
+        const val = row[m];
+        return val !== '' && val !== null && val !== undefined ? Number(val) : NaN;
+      })
+      .filter((n) => !Number.isNaN(n));
+    return numeric.length > 0 ? numeric.reduce((a, b) => a + b, 0) / numeric.length : null;
+  };
+
+  const filteredRaportRows = useMemo(() => {
+    if (filterRaportStatus === 'semua') return currentRaportRows;
+    return currentRaportRows.filter((row) => {
+      const avg = computeRaportAvg(row);
+      if (avg === null) return false;
+      return filterRaportStatus === 'tuntas' ? avg >= kktp : avg < kktp;
+    });
+  }, [currentRaportRows, filterRaportStatus, kktp, mapelList]);
+
   const getExportTableData = (): { title: string; subtitle: string; headers: string[]; rows: Array<Array<string | number>> } => {
     if (section === 'evaluasi') {
       return {
@@ -484,18 +508,13 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
     const semLabel = section === 'raport1' ? 'Semester 1' : 'Semester 2';
     const headers = ['No. Absen', 'Nama Siswa', ...mapelList.map(getMapelLabel), 'Rata-Rata'];
-    const rows = currentRaportRows.map((row) => {
+    const rows = filteredRaportRows.map((row) => {
       const scores = mapelList.map((m) => {
         const val = row[m];
         return val !== undefined && val !== null && val !== '' ? Number(val) : '-';
       });
-      const numericVals = scores.filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
-      const rata =
-        row.Rata_Rata !== undefined && row.Rata_Rata !== null && String(row.Rata_Rata).trim() !== ''
-          ? Number(row.Rata_Rata).toFixed(1)
-          : numericVals.length > 0
-          ? (numericVals.reduce((a, b) => a + b, 0) / numericVals.length).toFixed(1)
-          : '-';
+      const avg = computeRaportAvg(row);
+      const rata = avg !== null ? avg.toFixed(1) : '-';
       return [row.No_Absen, row.Nama_Siswa, ...scores, rata];
     });
 
@@ -513,8 +532,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   };
 
   const handleExportJson = () => {
-    const payload =
-      section === 'evaluasi' ? filteredEvaluasi : section === 'raport1' ? raportSem1 : raportSem2;
+    const payload = section === 'evaluasi' ? filteredEvaluasi : filteredRaportRows;
     exportToJson(payload, `rekap-${section}-${Date.now()}.json`);
   };
 
@@ -564,26 +582,26 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setSection('raport1')}
+            onClick={() => {
+              if (section === 'evaluasi') setSection('raport1');
+            }}
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
-              section === 'raport1'
+              section === 'raport1' || section === 'raport2'
                 ? 'bg-[#E11D48] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
           >
-            Rekap Raport Semester 1
+            Rekap Raport
           </button>
-          <button
-            type="button"
-            onClick={() => setSection('raport2')}
-            className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
-              section === 'raport2'
-                ? 'bg-[#E11D48] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
-            }`}
+          <select
+            aria-label="Pilih semester raport"
+            value={section === 'raport2' ? 'raport2' : 'raport1'}
+            onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
+            className="px-3.5 py-2 text-xs sm:text-sm font-bold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#E11D48]"
           >
-            Rekap Raport Semester 2
-          </button>
+            <option value="raport1">Semester 1</option>
+            <option value="raport2">Semester 2</option>
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -646,20 +664,18 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           {/* Filters */}
           <div className="surface-card rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
             <div className="flex flex-wrap items-center gap-2">
-              {(['SEMUA', 'UH', 'STS', 'SAS', 'SAT'] as const).map((j) => (
-                <button
-                  key={j}
-                  type="button"
-                  onClick={() => setFilterJenis(j)}
-                  className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
-                    filterJenis === j
-                      ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                      : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
-                  }`}
-                >
-                  {j}
-                </button>
-              ))}
+              <select
+                aria-label="Filter jenis evaluasi"
+                value={filterJenis}
+                onChange={(e) => setFilterJenis(e.target.value as 'SEMUA' | 'UH' | 'STS' | 'SAS' | 'SAT')}
+                className="px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#2563EB]"
+              >
+                {(['SEMUA', 'UH', 'STS', 'SAS', 'SAT'] as const).map((j) => (
+                  <option key={j} value={j}>
+                    {j}
+                  </option>
+                ))}
+              </select>
 
               <select
                 aria-label="Filter mata pelajaran"
@@ -699,27 +715,24 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
-              {(
-                [
-                  { id: 'seluruh', label: 'Seluruh Siswa' },
-                  { id: 'per_siswa', label: 'Per Siswa Lengkap' },
-                  { id: 'matrik', label: 'Matrik Respon' },
-                ] as const
-              ).map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => setViewMode(v.id)}
-                  className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
-                    viewMode === v.id
-                      ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                      : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
-                  }`}
-                >
-                  {v.label}
-                </button>
-              ))}
+            <div className="flex items-center gap-2 self-start lg:self-auto w-full sm:w-auto">
+              <label
+                htmlFor="guru-evaluasi-viewmode"
+                className="text-xs font-bold text-[#475569] whitespace-nowrap"
+              >
+                Tampilan:
+              </label>
+              <select
+                id="guru-evaluasi-viewmode"
+                aria-label="Mode tampilan hasil evaluasi"
+                value={viewMode}
+                onChange={(e) => setViewMode(e.target.value as 'seluruh' | 'per_siswa' | 'matrik')}
+                className="w-full sm:w-auto px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#059669]"
+              >
+                <option value="seluruh">Seluruh Siswa</option>
+                <option value="per_siswa">Per Siswa Lengkap</option>
+                <option value="matrik">Matrik Respon</option>
+              </select>
             </div>
           </div>
 
@@ -952,7 +965,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       ) : (
         /* Rekap Raport Semester 1 & Semester 2 */
         <div className="surface-card rounded-2xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">
                 Rekap Raport {section === 'raport1' ? 'Semester 1' : 'Semester 2'}
@@ -961,15 +974,42 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 KKTP Kelas 5: {kktp} · Menampilkan nilai per mata pelajaran dan rata-rata semester.
               </p>
             </div>
-            <span className="text-xs font-medium text-slate-600 tabular-nums">
-              {currentRaportRows.length} siswa tercatat
-            </span>
+            <div className="flex flex-wrap items-center gap-2.5 no-print">
+              <select
+                aria-label="Filter semester raport pada tabel"
+                value={section === 'raport2' ? 'raport2' : 'raport1'}
+                onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
+                className="px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#E11D48]"
+              >
+                <option value="raport1">Semester 1</option>
+                <option value="raport2">Semester 2</option>
+              </select>
+              <select
+                aria-label="Filter ketuntasan raport"
+                value={filterRaportStatus}
+                onChange={(e) => setFilterRaportStatus(e.target.value as 'semua' | 'tuntas' | 'bimbingan')}
+                className="px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#E11D48]"
+              >
+                <option value="semua">Semua Siswa</option>
+                <option value="tuntas">Tuntas (≥ {kktp})</option>
+                <option value="bimbingan">Perlu Bimbingan (&lt; {kktp})</option>
+              </select>
+              <span className="text-xs font-medium text-slate-600 tabular-nums">
+                {filteredRaportRows.length} siswa tercatat
+              </span>
+            </div>
           </div>
 
-          {currentRaportRows.length === 0 ? (
+          {filteredRaportRows.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-600">
-              Belum ada data raport pada {section === 'raport1' ? 'Semester 1' : 'Semester 2'}. Klik{' '}
-              <strong>Hitung Ulang Raport</strong> untuk merekap nilai terbaru dari server.
+              {currentRaportRows.length === 0 ? (
+                <>
+                  Belum ada data raport pada {section === 'raport1' ? 'Semester 1' : 'Semester 2'}. Klik{' '}
+                  <strong>Hitung Ulang Raport</strong> untuk merekap nilai terbaru dari server.
+                </>
+              ) : (
+                'Tidak ada siswa pada kategori filter ketuntasan yang dipilih.'
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -987,7 +1027,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
-                  {currentRaportRows.map((row, idx) => {
+                  {filteredRaportRows.map((row, idx) => {
                     const values = mapelList.map((m) => row[m]);
                     const numeric = values
                       .map((v) => (v !== '' && v !== null && v !== undefined ? Number(v) : NaN))

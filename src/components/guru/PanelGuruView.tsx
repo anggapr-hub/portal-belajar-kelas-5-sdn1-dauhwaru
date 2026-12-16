@@ -6,6 +6,7 @@ import {
   BookOpen,
   ClipboardCheck,
   Download,
+  FileCode2,
   FileQuestion,
   FolderOpen,
   KeyRound,
@@ -33,6 +34,7 @@ import { exportToJson } from './GuruExportHelpers';
 import { GuruGasingTab } from './GuruGasingTab';
 import { GuruMateriSoalTab } from './GuruMateriSoalTab';
 import { GuruRekapRaportTab } from './GuruRekapRaportTab';
+import { KodeGsModal } from './KodeGsModal';
 import { TokenEvaluasiCard } from './TokenEvaluasiCard';
 
 export type GuruArea = 'hub' | 'administrasi' | 'akademik' | 'pengaturan';
@@ -86,6 +88,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   const [pinInput, setPinInput] = useState('');
   const [akademikTab, setAkademikTab] = useState<AkademikSubTab>('rekap');
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
+  const [showKodeGsModal, setShowKodeGsModal] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
   const [savingEvalFlags, setSavingEvalFlags] = useState(false);
@@ -490,6 +493,15 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               <span>Menu Utama Guru</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setShowKodeGsModal(true)}
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl"
+            title="Lihat, salin, atau unduh script backend Kode.gs"
+          >
+            <FileCode2 className="w-4 h-4" />
+            <span>Kode.gs</span>
+          </button>
           <button
             type="button"
             onClick={() => onGuruAreaChange('pengaturan')}
@@ -1012,6 +1024,12 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
         onRaportSem1Change={onRaportSem1Change}
         onRaportSem2Change={onRaportSem2Change}
         onRefreshData={onRefreshData}
+        onNotify={onNotify}
+      />
+
+      <KodeGsModal
+        open={showKodeGsModal}
+        onClose={() => setShowKodeGsModal(false)}
         onNotify={onNotify}
       />
     </div>

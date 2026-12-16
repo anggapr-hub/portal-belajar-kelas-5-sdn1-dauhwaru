@@ -181,6 +181,40 @@ export function isNonPgTipe(tipe?: string): boolean {
   );
 }
 
+export function isSoalStatusAktif(status: unknown): boolean {
+  const st = asStr(status, 'Aktif').trim().toLowerCase();
+  if (!st) return true;
+  if (
+    st === 'nonaktif' ||
+    st === 'non-aktif' ||
+    st === 'non aktif' ||
+    st === 'tidak aktif' ||
+    st === 'tidak diujikan' ||
+    st === 'nonaktif (tidak diujikan)' ||
+    st === 'draft' ||
+    st === 'arsip' ||
+    st === 'false' ||
+    st === '0' ||
+    st === 'tidak' ||
+    st === 'off'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function normalizeJenisTes(val: unknown): string {
+  const raw = asStr(val, 'UH').trim();
+  if (!raw) return 'UH';
+  const upper = raw.toUpperCase();
+  if (upper === 'SEMUA' || upper === 'ALL') return 'Semua';
+  if (upper === 'UH' || upper.includes('ULANGAN HARIAN') || upper.includes('(UH)')) return 'UH';
+  if (upper === 'STS' || upper.includes('TENGAH SEMESTER') || upper.includes('(STS)')) return 'STS';
+  if (upper === 'SAS' || upper.includes('AKHIR SEMESTER') || upper.includes('(SAS)')) return 'SAS';
+  if (upper === 'SAT' || upper.includes('AKHIR TAHUN') || upper.includes('(SAT)')) return 'SAT';
+  return upper;
+}
+
 export function normalizePaketSoal(val: unknown): string {
   const raw = asStr(val).trim().replace(/\s+/g, ' ');
   if (!raw) return 'Paket 1';
@@ -329,9 +363,9 @@ export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalIt
       deepPick(raw, ['ID_Soal', 'id_soal', 'Kode_Soal', 'kode', 'id', 'ID'], `SL-${idx + 1}`)
     ).trim(),
     Semester: normalizeSemester(deepPick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Jenis_Tes: asStr(
+    Jenis_Tes: normalizeJenisTes(
       deepPick(raw, ['Jenis_Tes', 'jenis_tes', 'Jenis_Evaluasi', 'Kategori_Tes', 'Jenis'], 'UH')
-    ).trim(),
+    ),
     Mapel: normalizeMapelCode(
       deepPick(raw, ['Mapel', 'Mata_Pelajaran', 'mata_pelajaran', 'mapel', 'Sheet', 'Tab', 'sheetName', 'tab'], 'Bhs_Indonesia')
     ),
@@ -339,7 +373,15 @@ export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalIt
       deepPick(raw, ['Paket_Soal', 'paket_soal', 'Paket', 'paket'], 'Paket 1')
     ),
     Bab_Topik: asStr(deepPick(raw, ['Bab_Topik', 'bab_topik', 'Topik', 'Bab'], '')),
-    Status: asStr(deepPick(raw, ['Status', 'status'], 'Aktif')),
+    Status: isSoalStatusAktif(
+      deepPick(
+        raw,
+        ['Status', 'status', 'Status_Soal', 'status_soal', 'Status_Aktif', 'status_aktif', 'Aktif', 'aktif', 'Diujikan', 'diujikan'],
+        'Aktif'
+      )
+    )
+      ? 'Aktif'
+      : 'Nonaktif',
     Tipe_Soal: tipe,
     Pertanyaan: asStr(deepPick(raw, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], '')),
     Gambar_URL: asStr(deepPick(raw, ['Gambar_URL', 'gambar_url', 'Link_Gambar', 'Gambar', 'Image_URL'], '')),
@@ -1135,7 +1177,12 @@ export async function fetchAllPortalData(): Promise<PortalData> {
 
   const daftarMapel =
     Array.isArray(raw.daftarMapel) && raw.daftarMapel.length > 0
-      ? Array.from(new Set((raw.daftarMapel as string[]).map((m) => normalizeMapelCode(m))))
+      ? Array.from(
+          new Set([
+            ...DEFAULT_MAPEL_LIST,
+            ...(raw.daftarMapel as string[]).map((m) => normalizeMapelCode(m)),
+          ])
+        )
       : DEFAULT_MAPEL_LIST;
 
   return {

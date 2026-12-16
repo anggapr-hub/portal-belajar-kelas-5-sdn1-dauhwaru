@@ -1,5 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Edit3, FileQuestion, Image as ImageIcon, Plus, Trash2, Upload } from 'lucide-react';
+import {
+  BookOpen,
+  CheckCircle2,
+  Edit3,
+  FileQuestion,
+  Image as ImageIcon,
+  PauseCircle,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { DEFAULT_MAPEL_LIST, JENIS_TES_OPTIONS, getMapelLabel } from '../../constants';
 import {
   extractGoogleDriveId,
@@ -8,9 +18,12 @@ import {
   getMateriSyncKeys,
   getSoalSyncKeys,
   isNonPgTipe,
+  isSoalStatusAktif,
   markItemsDeleted,
+  normalizeJenisTes,
   normalizeMapelCode,
   normalizePaketSoal,
+  normalizeSemester,
 } from '../../services/gasApi';
 import { MateriItem, SoalItem } from '../../types';
 import { DriveImage } from '../DriveImage';
@@ -63,6 +76,11 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 }) => {
   const mapelOptions = daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST;
   const [selectedMapel, setSelectedMapel] = useState<string>(mapelOptions[0]);
+  const [filterSemesterMateri, setFilterSemesterMateri] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
+  const [filterSemesterSoal, setFilterSemesterSoal] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
+  const [filterPaketKey, setFilterPaketKey] = useState<string>('ALL');
+  const [togglingPaketKey, setTogglingPaketKey] = useState<string | null>(null);
+  const [togglingSoalId, setTogglingSoalId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Materi Form State
@@ -102,19 +120,79 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [showKisiHelper, setShowKisiHelper] = useState(false);
 
   const filteredMateri = useMemo(
-    () => materi.filter((m) => normalizeMapelCode(m.Mapel) === normalizeMapelCode(selectedMapel)),
-    [materi, selectedMapel]
+    () =>
+      materi.filter(
+        (m) =>
+          normalizeMapelCode(m.Mapel) === normalizeMapelCode(selectedMapel) &&
+          normalizeSemester(m.Semester) === filterSemesterMateri
+      ),
+    [materi, selectedMapel, filterSemesterMateri]
   );
 
   const filteredSoal = useMemo(
-    () => soal.filter((s) => normalizeMapelCode(s.Mapel) === normalizeMapelCode(selectedMapel)),
-    [soal, selectedMapel]
+    () =>
+      soal.filter(
+        (s) =>
+          normalizeMapelCode(s.Mapel) === normalizeMapelCode(selectedMapel) &&
+          normalizeSemester(s.Semester) === filterSemesterSoal
+      ),
+    [soal, selectedMapel, filterSemesterSoal]
   );
 
-  const resetMateriForm = () => {
+  const paketSummaryList = useMemo(() => {
+    const jenisOrder: Record<string, number> = { UH: 1, STS: 2, SAS: 3, SAT: 4, SEMUA: 5 };
+    const map = new Map<
+      string,
+      {
+        key: string;
+        jenisTes: string;
+        paketSoal: string;
+        items: SoalItem[];
+        activeCount: number;
+      }
+    >();
+
+    filteredSoal.forEach((item) => {
+      const jenis = normalizeJenisTes(item.Jenis_Tes) || 'UH';
+      const paket = normalizePaketSoal(item.Paket_Soal);
+      const key = `${jenis.toUpperCase()}::${paket}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          jenisTes: jenis,
+          paketSoal: paket,
+          items: [],
+          activeCount: 0,
+        });
+      }
+      const entry = map.get(key)!;
+      entry.items.push(item);
+      if (isSoalStatusAktif(item.Status)) {
+        entry.activeCount += 1;
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      const oa = jenisOrder[a.jenisTes.toUpperCase()] ?? 99;
+      const ob = jenisOrder[b.jenisTes.toUpperCase()] ?? 99;
+      if (oa !== ob) return oa - ob;
+      return a.paketSoal.localeCompare(b.paketSoal, 'id', { numeric: true });
+    });
+  }, [filteredSoal]);
+
+  const displayedSoal = useMemo(() => {
+    if (filterPaketKey === 'ALL') return filteredSoal;
+    return filteredSoal.filter((item) => {
+      const jenis = (normalizeJenisTes(item.Jenis_Tes) || 'UH').toUpperCase();
+      const paket = normalizePaketSoal(item.Paket_Soal);
+      return `${jenis}::${paket}` === filterPaketKey;
+    });
+  }, [filteredSoal, filterPaketKey]);
+
+  const resetMateriForm = (overrideSemester?: 'Semester 1' | 'Semester 2') => {
     setMateriForm({
       ID_Materi: '',
-      Semester: 'Semester 1',
+      Semester: overrideSemester || filterSemesterMateri,
       Topik: '',
       Judul_Materi: '',
       Ringkasan_Materi: '',
@@ -129,7 +207,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const resetSoalForm = (preserveContext = false) => {
     setSoalForm((prev) => ({
       ID_Soal: '',
-      Semester: preserveContext ? prev.Semester : 'Semester 1',
+      Semester: preserveContext ? prev.Semester : filterSemesterSoal,
       Jenis_Tes: preserveContext ? prev.Jenis_Tes : 'UH',
       Paket_Soal: preserveContext ? prev.Paket_Soal : 'Paket 1',
       Bab_Topik: preserveContext ? prev.Bab_Topik : '',
@@ -157,6 +235,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     setSaving(true);
     try {
       const activeMapel = normalizeMapelCode(selectedMapel);
+      const isEditing = materiForm.ID_Materi.trim() !== '';
+      const activeSemester = isEditing
+        ? normalizeSemester(materiForm.Semester || filterSemesterMateri)
+        : filterSemesterMateri;
       const id =
         materiForm.ID_Materi.trim() ||
         `MTR-${activeMapel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
@@ -176,8 +258,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         ID_Materi: id,
         id,
         kode: id,
-        Semester: materiForm.Semester,
-        semester: materiForm.Semester,
+        Semester: activeSemester,
+        semester: activeSemester,
         Mapel: activeMapel,
         mapel: activeMapel,
         mata_pelajaran: activeMapel,
@@ -214,7 +296,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
       const savedMateri: MateriItem = {
         ID_Materi: id,
-        Semester: materiForm.Semester,
+        Semester: activeSemester,
         Mapel: activeMapel,
         Bab_Topik: materiForm.Topik.trim(),
         Topik: materiForm.Topik.trim(),
@@ -233,8 +315,12 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         return exists ? prev.map((m) => (m.ID_Materi === id ? savedMateri : m)) : [savedMateri, ...prev];
       });
 
-      onNotify('success', 'Materi disimpan', `${materiForm.Judul_Materi} (${getMapelLabel(activeMapel)})`);
-      resetMateriForm();
+      onNotify(
+        'success',
+        'Materi disimpan',
+        `${materiForm.Judul_Materi} (${getMapelLabel(activeMapel)} · ${activeSemester})`
+      );
+      resetMateriForm(activeSemester === 'Semester 2' ? 'Semester 2' : 'Semester 1');
       await onRefreshData();
     } catch (err) {
       onNotify('error', 'Gagal menyimpan materi', err instanceof Error ? err.message : undefined);
@@ -297,6 +383,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     try {
       const activeMapel = normalizeMapelCode(selectedMapel);
       const isEditing = soalForm.ID_Soal.trim() !== '';
+      const activeSemester = isEditing
+        ? normalizeSemester(soalForm.Semester || filterSemesterSoal)
+        : filterSemesterSoal;
       const randSuffix = Math.random().toString(36).slice(2, 6).toUpperCase();
       const seqNum = soal.length + 1;
       const id = isEditing
@@ -321,8 +410,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         ID_Soal: id,
         id,
         kode: id,
-        Semester: soalForm.Semester,
-        semester: soalForm.Semester,
+        Semester: activeSemester,
+        semester: activeSemester,
         Jenis_Tes: soalForm.Jenis_Tes,
         jenis_tes: soalForm.Jenis_Tes,
         Mapel: activeMapel,
@@ -358,7 +447,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
       const savedSoal: SoalItem = {
         ID_Soal: id,
-        Semester: soalForm.Semester,
+        Semester: activeSemester,
         Jenis_Tes: soalForm.Jenis_Tes,
         Mapel: activeMapel,
         Paket_Soal: paketBersih,
@@ -381,7 +470,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         return exists ? prev.map((s) => (s.ID_Soal === id ? savedSoal : s)) : [...prev, savedSoal];
       });
 
-      onNotify('success', 'Soal disimpan', `ID ${id} · ${paketBersih} (${getMapelLabel(activeMapel)})`);
+      onNotify('success', 'Soal disimpan', `ID ${id} · ${paketBersih} (${getMapelLabel(activeMapel)} · ${activeSemester})`);
+      if (activeSemester === 'Semester 1' || activeSemester === 'Semester 2') {
+        setFilterSemesterSoal(activeSemester);
+      }
       resetSoalForm(!isEditing);
       await onRefreshData();
       // Safeguard: keep newly saved item if backend sheet response was slow to reflect
@@ -393,6 +485,109 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       onNotify('error', 'Gagal menyimpan soal', err instanceof Error ? err.message : undefined);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const buildSoalUpsertPayload = (item: SoalItem, nextStatus: 'Aktif' | 'Nonaktif') => {
+    const targetMapel = normalizeMapelCode(item.Mapel || selectedMapel);
+    const nonPg = isNonPgTipe(item.Tipe_Soal);
+    const paketBersih = normalizePaketSoal(item.Paket_Soal);
+    const jenisBersih = normalizeJenisTes(item.Jenis_Tes);
+    const semBersih = normalizeSemester(item.Semester);
+    return {
+      ID_Soal: item.ID_Soal,
+      id: item.ID_Soal,
+      kode: item.ID_Soal,
+      Semester: semBersih,
+      semester: semBersih,
+      Jenis_Tes: jenisBersih,
+      jenis_tes: jenisBersih,
+      Mapel: targetMapel,
+      mapel: targetMapel,
+      mata_pelajaran: targetMapel,
+      Mata_Pelajaran: targetMapel,
+      sheetName: targetMapel,
+      tab: targetMapel,
+      Paket_Soal: paketBersih,
+      paket_soal: paketBersih,
+      Paket: paketBersih,
+      Bab_Topik: item.Bab_Topik || '',
+      bab_topik: item.Bab_Topik || '',
+      Tipe_Soal: item.Tipe_Soal || 'PG',
+      Pertanyaan: item.Pertanyaan,
+      Opsi_A: nonPg ? '' : item.Opsi_A || '',
+      Opsi_B: nonPg ? '' : item.Opsi_B || '',
+      Opsi_C: nonPg ? '' : item.Opsi_C || '',
+      Opsi_D: nonPg ? '' : item.Opsi_D || '',
+      Kunci_Jawaban: item.Kunci_Jawaban || '',
+      Bobot: Number(item.Bobot || 1),
+      Gambar_URL: item.Gambar_URL || '',
+      Status: nextStatus,
+      status: nextStatus,
+      Kisi_Kisi: item.Kisi_Kisi || '',
+      kisi_kisi: item.Kisi_Kisi || '',
+    };
+  };
+
+  const handleTogglePaketStatus = async (group: {
+    key: string;
+    jenisTes: string;
+    paketSoal: string;
+    items: SoalItem[];
+    activeCount: number;
+  }) => {
+    if (group.items.length === 0) return;
+    const nextStatus: 'Aktif' | 'Nonaktif' = group.activeCount > 0 ? 'Nonaktif' : 'Aktif';
+    setTogglingPaketKey(group.key);
+    try {
+      for (const item of group.items) {
+        await gasPost('upsertSoal', buildSoalUpsertPayload(item, nextStatus));
+      }
+      const targetIds = new Set(group.items.map((i) => i.ID_Soal));
+      onSoalChange?.((prev) =>
+        prev.map((s) => (targetIds.has(s.ID_Soal) ? { ...s, Status: nextStatus } : s))
+      );
+      onNotify(
+        'success',
+        nextStatus === 'Aktif' ? 'Paket Soal Diaktifkan' : 'Paket Soal Dinonaktifkan',
+        `${group.jenisTes} · ${group.paketSoal} (${getMapelLabel(selectedMapel)}, ${filterSemesterSoal}) kini berstatus ${
+          nextStatus === 'Aktif' ? 'Aktif Diujikan' : 'Nonaktif'
+        }.`
+      );
+      await onRefreshData();
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal memperbarui status paket soal',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setTogglingPaketKey(null);
+    }
+  };
+
+  const handleToggleSingleSoalStatus = async (item: SoalItem) => {
+    const nextStatus: 'Aktif' | 'Nonaktif' = isSoalStatusAktif(item.Status) ? 'Nonaktif' : 'Aktif';
+    setTogglingSoalId(item.ID_Soal);
+    try {
+      await gasPost('upsertSoal', buildSoalUpsertPayload(item, nextStatus));
+      onSoalChange?.((prev) =>
+        prev.map((s) => (s.ID_Soal === item.ID_Soal ? { ...s, Status: nextStatus } : s))
+      );
+      onNotify(
+        'success',
+        nextStatus === 'Aktif' ? 'Soal Diaktifkan' : 'Soal Dinonaktifkan',
+        `ID ${item.ID_Soal} kini berstatus ${nextStatus}.`
+      );
+      await onRefreshData();
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal memperbarui status soal',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setTogglingSoalId(null);
     }
   };
 
@@ -441,30 +636,130 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Mapel Selector */}
-      <div className="surface-card rounded-2xl p-4 flex flex-wrap items-center gap-2">
-        <span className="text-xs font-bold text-[#475569] mr-2">Mata Pelajaran:</span>
-        {mapelOptions.map((code) => (
-          <button
-            key={code}
-            type="button"
-            onClick={() => {
-              setSelectedMapel(code);
-              if (materiForm.ID_Materi) resetMateriForm();
-              if (soalForm.ID_Soal) resetSoalForm();
-            }}
-            className={`tab-capsule px-3.5 py-1.5 text-xs sm:text-sm font-bold whitespace-nowrap ${
-              selectedMapel === code
-                ? mode === 'materi'
-                  ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                  : 'bg-[#7C3AED] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
-            }`}
-          >
-            {getMapelLabel(code)}
-          </button>
-        ))}
-      </div>
+      {/* Mapel & Semester Selector */}
+      {mode === 'materi' ? (
+        <div className="surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+          <div className="lg:col-span-5">
+            <label
+              htmlFor="guru-materi-mapel"
+              className="block text-xs font-bold text-[#475569] mb-1.5"
+            >
+              Mata Pelajaran (Tab 03_Materi_Pembelajaran)
+            </label>
+            <select
+              id="guru-materi-mapel"
+              value={selectedMapel}
+              onChange={(e) => {
+                setSelectedMapel(e.target.value);
+                if (materiForm.ID_Materi) resetMateriForm();
+                void onRefreshData();
+              }}
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-sky-600 focus:bg-white"
+            >
+              {mapelOptions.map((code) => (
+                <option key={code} value={code}>
+                  {getMapelLabel(code)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-4">
+            <label
+              htmlFor="guru-materi-semester"
+              className="block text-xs font-bold text-[#475569] mb-1.5"
+            >
+              Semester
+            </label>
+            <select
+              id="guru-materi-semester"
+              value={filterSemesterMateri}
+              onChange={(e) => {
+                const nextSem = e.target.value as 'Semester 1' | 'Semester 2';
+                setFilterSemesterMateri(nextSem);
+                if (!materiForm.ID_Materi) {
+                  setMateriForm((prev) => ({ ...prev, Semester: nextSem }));
+                }
+                void onRefreshData();
+              }}
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-sky-600 focus:bg-white"
+            >
+              <option value="Semester 1">Semester 1</option>
+              <option value="Semester 2">Semester 2</option>
+            </select>
+          </div>
+
+          <div className="lg:col-span-3 flex items-center justify-between sm:justify-end gap-2 px-3.5 py-2.5 rounded-xl bg-sky-50/80 border border-sky-200 text-xs font-bold text-sky-900 tabular-nums">
+            <span>Total Materi: {filteredMateri.length}</span>
+            <span>·</span>
+            <span>
+              Aktif: {filteredMateri.filter((m) => (m.Status || 'Aktif').toLowerCase() !== 'nonaktif').length}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+          <div className="lg:col-span-5">
+            <label
+              htmlFor="guru-banksoal-mapel"
+              className="block text-xs font-bold text-[#475569] mb-1.5"
+            >
+              Mata Pelajaran (Tab 02_Bank_Soal_Mapel)
+            </label>
+            <select
+              id="guru-banksoal-mapel"
+              value={selectedMapel}
+              onChange={(e) => {
+                setSelectedMapel(e.target.value);
+                setFilterPaketKey('ALL');
+                if (soalForm.ID_Soal) resetSoalForm();
+                void onRefreshData();
+              }}
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
+            >
+              {mapelOptions.map((code) => (
+                <option key={code} value={code}>
+                  {getMapelLabel(code)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-4">
+            <label
+              htmlFor="guru-banksoal-semester"
+              className="block text-xs font-bold text-[#475569] mb-1.5"
+            >
+              Semester
+            </label>
+            <select
+              id="guru-banksoal-semester"
+              value={filterSemesterSoal}
+              onChange={(e) => {
+                const nextSem = e.target.value as 'Semester 1' | 'Semester 2';
+                setFilterSemesterSoal(nextSem);
+                setFilterPaketKey('ALL');
+                if (!soalForm.ID_Soal) {
+                  setSoalForm((prev) => ({ ...prev, Semester: nextSem }));
+                }
+                void onRefreshData();
+              }}
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
+            >
+              <option value="Semester 1">Semester 1</option>
+              <option value="Semester 2">Semester 2</option>
+            </select>
+          </div>
+
+          <div className="lg:col-span-3 flex items-center justify-between sm:justify-end gap-2 px-3.5 py-2.5 rounded-xl bg-violet-50/80 border border-violet-200 text-xs font-bold text-violet-900 tabular-nums">
+            <span>Total Paket: {paketSummaryList.length}</span>
+            <span>·</span>
+            <span>
+              Aktif: {paketSummaryList.filter((p) => p.activeCount > 0).length}
+            </span>
+          </div>
+        </div>
+      )}
 
       {mode === 'materi' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -480,7 +775,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               {materiForm.ID_Materi && (
                 <button
                   type="button"
-                  onClick={resetMateriForm}
+                  onClick={() => resetMateriForm()}
                   className="text-xs font-medium text-sky-700 hover:underline"
                 >
                   Buat Baru
@@ -488,28 +783,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Kode/ID Materi</label>
-                <input
-                  type="text"
-                  value={materiForm.ID_Materi}
-                  onChange={(e) => setMateriForm({ ...materiForm, ID_Materi: e.target.value })}
-                  placeholder="Otomatis jika kosong"
-                  className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Semester</label>
-                <select
-                  value={materiForm.Semester}
-                  onChange={(e) => setMateriForm({ ...materiForm, Semester: e.target.value })}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-                >
-                  <option value="Semester 1">Semester 1</option>
-                  <option value="Semester 2">Semester 2</option>
-                </select>
-              </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Kode/ID Materi</label>
+              <input
+                type="text"
+                value={materiForm.ID_Materi}
+                onChange={(e) => setMateriForm({ ...materiForm, ID_Materi: e.target.value })}
+                placeholder="Otomatis jika kosong"
+                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -631,7 +913,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           <div className="lg:col-span-7 surface-card rounded-2xl p-6">
             <div className="flex items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-bold text-slate-900">
-                Daftar Materi {getMapelLabel(selectedMapel)} ({filteredMateri.length})
+                Daftar Materi {getMapelLabel(selectedMapel)} · {filterSemesterMateri} ({filteredMateri.length})
               </h2>
             </div>
 
@@ -716,28 +998,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">ID Soal</label>
-                <input
-                  type="text"
-                  value={soalForm.ID_Soal}
-                  onChange={(e) => setSoalForm({ ...soalForm, ID_Soal: e.target.value })}
-                  placeholder="Otomatis jika kosong"
-                  className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Semester</label>
-                <select
-                  value={soalForm.Semester}
-                  onChange={(e) => setSoalForm({ ...soalForm, Semester: e.target.value })}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-                >
-                  <option value="Semester 1">Semester 1</option>
-                  <option value="Semester 2">Semester 2</option>
-                </select>
-              </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">ID Soal</label>
+              <input
+                type="text"
+                value={soalForm.ID_Soal}
+                onChange={(e) => setSoalForm({ ...soalForm, ID_Soal: e.target.value })}
+                placeholder="Otomatis jika kosong"
+                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
+              />
             </div>
 
             <div className="grid grid-cols-3 gap-2.5">
@@ -997,109 +1266,238 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             </button>
           </form>
 
-          {/* List Bank Soal */}
-          <div className="lg:col-span-7 surface-card rounded-2xl p-6">
-            <h2 className="text-base font-bold text-slate-900 mb-4">
-              Bank Soal &amp; Kisi-Kisi {getMapelLabel(selectedMapel)} ({filteredSoal.length})
-            </h2>
-
-            {filteredSoal.length === 0 ? (
-              <div className="py-10 text-center">
-                <FileQuestion className="w-9 h-9 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm text-slate-600">Belum ada soal untuk mata pelajaran ini.</p>
+          {/* List Bank Soal & Kontrol Paket Soal Aktif */}
+          <div className="lg:col-span-7 space-y-5">
+            {/* Kontrol Paket Soal Aktif */}
+            <div className="surface-card rounded-2xl p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Kontrol Paket Soal Aktif ({getMapelLabel(selectedMapel)} · {filterSemesterSoal})
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Hanya paket berstatus <strong>Aktif Diujikan</strong> yang tampil di halaman Evaluasi siswa.
+                  </p>
+                </div>
+                {filterPaketKey !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterPaketKey('ALL')}
+                    className="text-xs font-bold text-violet-700 hover:underline"
+                  >
+                    Tampilkan Semua Paket
+                  </button>
+                )}
               </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {filteredSoal.map((item, idx) => (
-                  <div key={`${item.ID_Soal}-${idx}`} className="py-4 flex items-start justify-between gap-4">
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-xs text-slate-500">
-                        <span className="font-mono">{item.ID_Soal}</span> · {item.Jenis_Tes} ·{' '}
-                        {item.Paket_Soal}
-                        {item.Bab_Topik ? ` · ${item.Bab_Topik}` : ''} · {item.Semester} ·{' '}
-                        {item.Tipe_Soal} ·{' '}
-                        <span
-                          className={
-                            String(item.Status).toLowerCase() === 'aktif'
-                              ? 'text-emerald-700 font-semibold'
-                              : 'text-slate-400'
+
+              {paketSummaryList.length === 0 ? (
+                <p className="text-xs text-slate-500 py-2">
+                  Belum ada paket soal pada {getMapelLabel(selectedMapel)} ({filterSemesterSoal}).
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {paketSummaryList.map((group) => {
+                    const isActive = group.activeCount > 0;
+                    const isSelectedFilter = filterPaketKey === group.key;
+                    const isBusy = togglingPaketKey === group.key;
+                    return (
+                      <div
+                        key={group.key}
+                        className={`rounded-xl border p-3 flex items-center justify-between gap-2.5 ui-smooth ${
+                          isSelectedFilter
+                            ? 'border-violet-400 bg-violet-50/70'
+                            : isActive
+                            ? 'border-emerald-200 bg-emerald-50/40'
+                            : 'border-slate-200 bg-slate-50/70'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFilterPaketKey((prev) => (prev === group.key ? 'ALL' : group.key))
                           }
+                          className="text-left min-w-0 flex-1"
+                          title="Klik untuk menyaring daftar butir soal paket ini"
                         >
-                          {item.Status}
-                        </span>
-                      </p>
-                      <p className="text-sm font-medium text-slate-900 line-clamp-2">
-                        {item.Pertanyaan}
-                      </p>
-                      {item.Gambar_URL && (
-                        <div className="pt-1">
-                          <DriveImage
-                            src={item.Gambar_URL}
-                            alt={`Gambar ${item.ID_Soal}`}
-                            className="max-h-24 rounded-lg border border-slate-200 object-contain"
-                          />
-                        </div>
-                      )}
-                      {item.Kisi_Kisi && (
-                        <p className="text-xs text-violet-800 bg-violet-50 border border-violet-200/70 rounded-lg px-2.5 py-1 inline-block">
-                          Kisi-kisi: {item.Kisi_Kisi}
-                        </p>
-                      )}
-                      <p className="text-xs text-slate-500">
-                        Kunci: <span className="font-mono font-semibold">{item.Kunci_Jawaban || '-'}</span>{' '}
-                        · Bobot: {item.Bobot || 1}
-                      </p>
-                    </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-bold text-slate-700">
+                              {group.jenisTes}
+                            </span>
+                            <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                              {group.paketSoal}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                                isActive
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                  : 'bg-slate-200/80 text-slate-700 border-slate-300'
+                              }`}
+                            >
+                              {isActive ? (
+                                <CheckCircle2 className="w-3 h-3" />
+                              ) : (
+                                <PauseCircle className="w-3 h-3" />
+                              )}
+                              <span>{isActive ? 'Aktif Diujikan' : 'Nonaktif'}</span>
+                            </span>
+                            <span className="text-[11px] text-slate-500 tabular-nums">
+                              {group.activeCount}/{group.items.length} soal aktif
+                            </span>
+                          </div>
+                        </button>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSoalImageFile(null);
-                          const normalizedTipe = isNonPgTipe(item.Tipe_Soal)
-                            ? String(item.Tipe_Soal).toLowerCase().includes('uraian') ||
-                              String(item.Tipe_Soal).toLowerCase().includes('essay')
-                              ? 'Uraian'
-                              : 'Jawaban Singkat'
-                            : 'PG';
-                          setSoalForm({
-                            ID_Soal: item.ID_Soal,
-                            Semester: item.Semester,
-                            Jenis_Tes: item.Jenis_Tes,
-                            Paket_Soal: normalizePaketSoal(item.Paket_Soal),
-                            Bab_Topik: item.Bab_Topik || '',
-                            Status: item.Status,
-                            Tipe_Soal: normalizedTipe,
-                            Pertanyaan: item.Pertanyaan,
-                            Gambar_URL: item.Gambar_URL || '',
-                            Opsi_A: item.Opsi_A || '',
-                            Opsi_B: item.Opsi_B || '',
-                            Opsi_C: item.Opsi_C || '',
-                            Opsi_D: item.Opsi_D || '',
-                            Kunci_Jawaban: item.Kunci_Jawaban || (isNonPgTipe(item.Tipe_Soal) ? '' : 'A'),
-                            Kisi_Kisi: item.Kisi_Kisi || '',
-                            Bobot: Number(item.Bobot || 1),
-                          });
-                        }}
-                        title="Edit soal"
-                        className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"
-                      >
-                        <Edit3 className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteSoal(item)}
-                        disabled={saving}
-                        title="Hapus soal"
-                        className="p-2 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                        <button
+                          type="button"
+                          disabled={isBusy || saving}
+                          onClick={() => handleTogglePaketStatus(group)}
+                          className={`btn-depth px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 disabled:opacity-50 ${
+                            isActive
+                              ? 'bg-white text-slate-700 border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                              : 'bg-emerald-700 text-white border-emerald-600 hover:bg-emerald-800'
+                          }`}
+                        >
+                          {isBusy
+                            ? 'Menyimpan...'
+                            : isActive
+                            ? 'Nonaktifkan'
+                            : 'Aktifkan'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Daftar Butir Soal */}
+            <div className="surface-card rounded-2xl p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="text-base font-bold text-slate-900">
+                  Bank Soal &amp; Kisi-Kisi {getMapelLabel(selectedMapel)} · {filterSemesterSoal} ({displayedSoal.length})
+                </h2>
               </div>
-            )}
+
+              {displayedSoal.length === 0 ? (
+                <div className="py-10 text-center">
+                  <FileQuestion className="w-9 h-9 text-slate-300 mx-auto mb-2" />
+                  <p className="text-sm text-slate-600">
+                    Belum ada soal untuk {getMapelLabel(selectedMapel)} pada {filterSemesterSoal}.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {displayedSoal.map((item, idx) => {
+                    const soalAktif = isSoalStatusAktif(item.Status);
+                    const isItemToggling = togglingSoalId === item.ID_Soal;
+                    return (
+                      <div key={`${item.ID_Soal}-${idx}`} className="py-4 flex items-start justify-between gap-4">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            <span className="font-mono">{item.ID_Soal}</span>
+                            <span>·</span>
+                            <span>{item.Jenis_Tes}</span>
+                            <span>·</span>
+                            <span>{item.Paket_Soal}</span>
+                            {item.Bab_Topik && (
+                              <>
+                                <span>·</span>
+                                <span>{item.Bab_Topik}</span>
+                              </>
+                            )}
+                            <span>·</span>
+                            <span>{item.Semester}</span>
+                            <span>·</span>
+                            <span>{item.Tipe_Soal}</span>
+                            <button
+                              type="button"
+                              disabled={isItemToggling || saving}
+                              onClick={() => handleToggleSingleSoalStatus(item)}
+                              title="Klik untuk mengubah status Aktif / Nonaktif butir soal ini"
+                              className={`ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ui-smooth disabled:opacity-50 ${
+                                soalAktif
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200 hover:bg-emerald-200/70'
+                                  : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
+                              }`}
+                            >
+                              {isItemToggling ? '...' : soalAktif ? 'Aktif Diujikan' : 'Nonaktif'}
+                            </button>
+                          </div>
+                          <p className="text-sm font-medium text-slate-900 line-clamp-2">
+                            {item.Pertanyaan}
+                          </p>
+                          {item.Gambar_URL && (
+                            <div className="pt-1">
+                              <DriveImage
+                                src={item.Gambar_URL}
+                                alt={`Gambar ${item.ID_Soal}`}
+                                className="max-h-24 rounded-lg border border-slate-200 object-contain"
+                              />
+                            </div>
+                          )}
+                          {item.Kisi_Kisi && (
+                            <p className="text-xs text-violet-800 bg-violet-50 border border-violet-200/70 rounded-lg px-2.5 py-1 inline-block">
+                              Kisi-kisi: {item.Kisi_Kisi}
+                            </p>
+                          )}
+                          <p className="text-xs text-slate-500">
+                            Kunci: <span className="font-mono font-semibold">{item.Kunci_Jawaban || '-'}</span>{' '}
+                            · Bobot: {item.Bobot || 1}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSoalImageFile(null);
+                              const normalizedTipe = isNonPgTipe(item.Tipe_Soal)
+                                ? String(item.Tipe_Soal).toLowerCase().includes('uraian') ||
+                                  String(item.Tipe_Soal).toLowerCase().includes('essay')
+                                  ? 'Uraian'
+                                  : 'Jawaban Singkat'
+                                : 'PG';
+                              setSoalForm({
+                                ID_Soal: item.ID_Soal,
+                                Semester: item.Semester,
+                                Jenis_Tes: normalizeJenisTes(item.Jenis_Tes),
+                                Paket_Soal: normalizePaketSoal(item.Paket_Soal),
+                                Bab_Topik: item.Bab_Topik || '',
+                                Status: isSoalStatusAktif(item.Status) ? 'Aktif' : 'Nonaktif',
+                                Tipe_Soal: normalizedTipe,
+                                Pertanyaan: item.Pertanyaan,
+                                Gambar_URL: item.Gambar_URL || '',
+                                Opsi_A: item.Opsi_A || '',
+                                Opsi_B: item.Opsi_B || '',
+                                Opsi_C: item.Opsi_C || '',
+                                Opsi_D: item.Opsi_D || '',
+                                Kunci_Jawaban: item.Kunci_Jawaban || (isNonPgTipe(item.Tipe_Soal) ? '' : 'A'),
+                                Kisi_Kisi: item.Kisi_Kisi || '',
+                                Bobot: Number(item.Bobot || 1),
+                              });
+                            }}
+                            title="Edit soal"
+                            className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSoal(item)}
+                            disabled={saving}
+                            title="Hapus soal"
+                            className="p-2 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
