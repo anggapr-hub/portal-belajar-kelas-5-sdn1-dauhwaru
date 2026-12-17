@@ -44,6 +44,7 @@ export interface SoalItem {
   Bab_Topik?: string;
   Status: string;
   Tipe_Soal: 'PG' | 'Uraian' | 'Jawaban Singkat' | 'Isian Singkat' | string;
+  Teks_Bacaan?: string;
   Pertanyaan: string;
   Gambar_URL?: string;
   Opsi_A?: string;

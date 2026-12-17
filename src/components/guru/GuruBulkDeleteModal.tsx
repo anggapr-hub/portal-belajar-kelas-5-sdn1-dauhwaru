@@ -27,6 +27,7 @@ import {
   markItemsDeleted,
   normalizeMapelCode,
   normalizeSemester,
+  parseMultiImageUrls,
 } from '../../services/gasApi';
 import {
   AdministrasiDocItem,
@@ -290,9 +291,14 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
     if (isSelected('gasing')) {
       totalItems += matchedGasingHasil.length + matchedGasingPaket.length;
       matchedGasingHasil.forEach((h) => {
-        if (extractGoogleDriveId(h.Link_Foto_Drive || h.Foto_Siswa_URL || h.File_URL || '')) {
-          totalDriveFiles += 1;
-        }
+        const siswaUrls = parseMultiImageUrls(
+          h.Link_Foto_Drive || h.Foto_Siswa_URL || h.File_URL || ''
+        );
+        siswaUrls.forEach((url) => {
+          if (extractGoogleDriveId(url)) {
+            totalDriveFiles += 1;
+          }
+        });
         if (extractGoogleDriveId(h.Link_Foto_Koreksi || h.Foto_Koreksi_URL || '')) {
           totalDriveFiles += 1;
         }
@@ -468,20 +474,23 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
             async (item) => {
               const fotoSiswa = item.Link_Foto_Drive || item.Foto_Siswa_URL || item.File_URL || '';
               const fotoKoreksi = item.Link_Foto_Koreksi || item.Foto_Koreksi_URL || '';
-              const siswaFileId = extractGoogleDriveId(fotoSiswa) || '';
+              const siswaUrls = parseMultiImageUrls(fotoSiswa);
+              const siswaFileIds = siswaUrls
+                .map((u) => extractGoogleDriveId(u))
+                .filter((fid): fid is string => Boolean(fid));
               const koreksiFileId = extractGoogleDriveId(fotoKoreksi) || '';
-              const fileIds = [siswaFileId, koreksiFileId].filter(Boolean);
-              const linkDrives = [fotoSiswa, fotoKoreksi].filter(Boolean);
+              const fileIds = [...siswaFileIds, koreksiFileId].filter(Boolean);
+              const linkDrives = [...siswaUrls, fotoKoreksi].filter(Boolean);
 
               await gasPost('deleteGasingHasil', {
                 id: item.ID_Gasing,
                 ID_Gasing: item.ID_Gasing,
                 kode: item.ID_Gasing,
-                fileId: siswaFileId || koreksiFileId,
+                fileId: siswaFileIds[0] || koreksiFileId,
                 koreksiFileId,
                 fileIds,
-                linkDrive: fotoSiswa || fotoKoreksi,
-                Link_Drive: fotoSiswa || fotoKoreksi,
+                linkDrive: siswaUrls[0] || fotoKoreksi,
+                Link_Drive: siswaUrls[0] || fotoKoreksi,
                 Link_Foto_Drive: fotoSiswa,
                 Link_Foto_Koreksi: fotoKoreksi,
                 linkDrives,

@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Award,
+  BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Clock,
   Eye,
@@ -123,6 +126,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const [preparedQuestions, setPreparedQuestions] = useState<PreparedSoal[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [currentIdx, setCurrentIdx] = useState(0);
+  const [passageExpanded, setPassageExpanded] = useState(true);
   const [violations, setViolations] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [lastResult, setLastResult] = useState<{
@@ -197,6 +201,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
   const goToQuestion = useCallback((idx: number) => {
     setCurrentIdx(idx);
+    setPassageExpanded(true);
     window.setTimeout(() => {
       questionCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 40);
@@ -649,6 +654,39 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             )}
           </div>
 
+          {String(currentQ.Teks_Bacaan || '').trim() !== '' && (
+            <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50/60 overflow-hidden">
+              <div className="px-4 py-2.5 bg-indigo-100/70 border-b border-indigo-200/80 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <BookOpen className="w-4 h-4 text-indigo-700 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-indigo-900">Teks Bacaan / Wacana</p>
+                    <p className="text-[11px] text-indigo-700/90">
+                      Baca teks berikut sebelum menjawab pertanyaan ini.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPassageExpanded((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-indigo-800 hover:bg-indigo-50 shrink-0 ui-smooth"
+                >
+                  <span>{passageExpanded ? 'Lipat Bacaan' : 'Baca Lengkap'}</span>
+                  {passageExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+              {passageExpanded && (
+                <div className="p-4 max-h-64 overflow-y-auto text-sm sm:text-[15px] text-slate-800 leading-relaxed whitespace-pre-line">
+                  {currentQ.Teks_Bacaan}
+                </div>
+              )}
+            </div>
+          )}
+
           <p className="text-base sm:text-lg font-medium text-slate-900 leading-relaxed whitespace-pre-line mb-6">
             {currentQ.Pertanyaan}
           </p>
@@ -806,58 +844,63 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      {/* Compact Header & Distinct Capsule Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
-        <div>
-          <p className="text-xs font-bold tracking-wider uppercase text-[#2563EB] mb-1">
-            Evaluasi Pembelajaran Digital
-          </p>
-          <h1 className="font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] text-[#0F172A] leading-tight">
-            Evaluasi UH, STS, SAS &amp; SAT
-          </h1>
-          <p className="text-xs sm:text-sm text-[#475569] mt-1.5">
-            Pilih tes, isi identitas, lalu mulai ujian.
-          </p>
-        </div>
+      {/* Compact Header & Distinct Capsule Tabs (hidden when focused result summary is open) */}
+      {!(activeTab === 'kerjakan' && lastResult !== null) && (
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+          <div>
+            <p className="text-xs font-bold tracking-wider uppercase text-[#2563EB] mb-1">
+              Evaluasi Pembelajaran Digital
+            </p>
+            <h1 className="font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] text-[#0F172A] leading-tight">
+              Evaluasi UH, STS, SAS &amp; SAT
+            </h1>
+            <p className="text-xs sm:text-sm text-[#475569] mt-1.5">
+              Pilih tes, isi identitas, lalu mulai ujian.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'kerjakan'}
-            onClick={() => {
-              setActiveTab('kerjakan');
-              setLastResult(null);
-            }}
-            className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
-              activeTab === 'kerjakan'
-                ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#2563EB]/50 hover:text-[#0F172A]'
-            }`}
-          >
-            Kerjakan Evaluasi
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'hasil'}
-            onClick={() => {
-              setActiveTab('hasil');
-              triggerBackgroundSync();
-            }}
-            className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
-              activeTab === 'hasil'
-                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#059669]/50 hover:text-[#0F172A]'
-            }`}
-          >
-            Cek Hasil &amp; Nilai Saya
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'kerjakan'}
+              onClick={() => {
+                setActiveTab('kerjakan');
+                setLastResult(null);
+              }}
+              className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
+                activeTab === 'kerjakan'
+                  ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#2563EB]/50 hover:text-[#0F172A]'
+              }`}
+            >
+              Kerjakan Evaluasi
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'hasil'}
+              onClick={() => {
+                setActiveTab('hasil');
+                triggerBackgroundSync();
+              }}
+              className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
+                activeTab === 'hasil'
+                  ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#059669]/50 hover:text-[#0F172A]'
+              }`}
+            >
+              Cek Hasil &amp; Nilai Saya
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {activeTab === 'kerjakan' ? (
-        <div className="space-y-6 animate-view-enter">
+        <div
+          key={`kerjakan-${lastResult ? 'result' : 'setup'}`}
+          className="space-y-6 animate-view-enter"
+        >
           {/* Focused Result Summary after completion vs Exam Setup Form */}
           {lastResult ? (
             <div className="space-y-4">

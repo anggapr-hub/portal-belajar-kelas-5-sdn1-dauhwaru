@@ -605,7 +605,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           >
             <GuruAdminDriveTab
               administrasi={data.administrasi}
@@ -620,10 +620,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
         {guruArea === 'akademik' && (
           <motion.div
             key="guru-akademik"
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             className="space-y-6"
           >
             {/* Top Row: Pengaturan Evaluasi & Keamanan + Token Sesi Evaluasi */}
@@ -755,7 +755,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                     type="button"
                     whileHover={{ y: -3 }}
                     whileTap={{ scale: 0.985 }}
-                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                     onClick={() => handleSelectAkademikCard(card.id)}
                     className={`ui-smooth h-full min-h-[138px] text-left rounded-2xl border p-4 flex flex-col justify-between gap-3 ${
                       isActive ? card.activeStyle : card.idleStyle
@@ -813,10 +813,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               <AnimatePresence mode="wait">
                 <motion.div
                   key={akademikTab}
-                  initial={{ opacity: 0, y: 14, scale: 0.99 }}
+                  initial={{ opacity: 0, y: 10, scale: 0.99 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                 >
                   {akademikTab === 'materi' && (
                     <GuruMateriSoalTab
@@ -880,10 +880,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
         {guruArea === 'pengaturan' && (
           <motion.form
             key="guru-pengaturan"
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             onSubmit={handleSavePengaturan}
             className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
           >

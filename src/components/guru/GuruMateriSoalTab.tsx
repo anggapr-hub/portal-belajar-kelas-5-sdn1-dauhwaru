@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
@@ -98,6 +98,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     Status: 'Aktif',
   });
   const [materiFile, setMateriFile] = useState<File | null>(null);
+  const [editingMateriId, setEditingMateriId] = useState<string | null>(null);
+  const [editingMateriOriginalJudul, setEditingMateriOriginalJudul] = useState<string>('');
+  const materiFormRef = useRef<HTMLFormElement>(null);
 
   // Soal Form State
   const [soalForm, setSoalForm] = useState({
@@ -108,6 +111,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     Bab_Topik: '',
     Status: 'Aktif',
     Tipe_Soal: 'PG',
+    Teks_Bacaan: '',
     Pertanyaan: '',
     Gambar_URL: '',
     Opsi_A: '',
@@ -121,6 +125,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [soalImageFile, setSoalImageFile] = useState<File | null>(null);
   const [editingSoalId, setEditingSoalId] = useState<string | null>(null);
   const [showKisiHelper, setShowKisiHelper] = useState(false);
+  const soalFormRef = useRef<HTMLFormElement>(null);
 
   const filteredMateri = useMemo(
     () =>
@@ -193,6 +198,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   }, [filteredSoal, filterPaketKey]);
 
   const resetMateriForm = (overrideSemester?: 'Semester 1' | 'Semester 2') => {
+    setEditingMateriId(null);
+    setEditingMateriOriginalJudul('');
     setMateriForm({
       ID_Materi: '',
       Semester: overrideSemester || filterSemesterMateri,
@@ -217,6 +224,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       Bab_Topik: preserveContext ? prev.Bab_Topik : '',
       Status: 'Aktif',
       Tipe_Soal: preserveContext ? prev.Tipe_Soal : 'PG',
+      Teks_Bacaan: '',
       Pertanyaan: '',
       Gambar_URL: '',
       Opsi_A: '',
@@ -239,11 +247,12 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     setSaving(true);
     try {
       const activeMapel = normalizeMapelCode(selectedMapel);
-      const isEditing = materiForm.ID_Materi.trim() !== '';
+      const isEditing = editingMateriId !== null || materiForm.ID_Materi.trim() !== '';
       const activeSemester = isEditing
         ? normalizeSemester(materiForm.Semester || filterSemesterMateri)
         : filterSemesterMateri;
       const id =
+        editingMateriId ||
         materiForm.ID_Materi.trim() ||
         `MTR-${activeMapel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
 
@@ -259,6 +268,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       }
 
       const payload = {
+        isEdit: editingMateriId !== null,
+        Original_ID_Materi: editingMateriId || '',
+        Original_Judul_Materi: editingMateriOriginalJudul || '',
         ID_Materi: id,
         id,
         kode: id,
@@ -315,13 +327,21 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       };
 
       onMateriChange?.((prev) => {
-        const exists = prev.some((m) => m.ID_Materi === id);
-        return exists ? prev.map((m) => (m.ID_Materi === id ? savedMateri : m)) : [savedMateri, ...prev];
+        const exists = prev.some(
+          (m) => m.ID_Materi === id || (editingMateriId && m.ID_Materi === editingMateriId)
+        );
+        return exists
+          ? prev.map((m) =>
+              m.ID_Materi === id || (editingMateriId && m.ID_Materi === editingMateriId)
+                ? savedMateri
+                : m
+            )
+          : [savedMateri, ...prev];
       });
 
       onNotify(
         'success',
-        'Materi disimpan',
+        editingMateriId ? 'Materi diperbarui' : 'Materi disimpan',
         `${materiForm.Judul_Materi} (${getMapelLabel(activeMapel)} · ${activeSemester})`
       );
       resetMateriForm(activeSemester === 'Semester 2' ? 'Semester 2' : 'Semester 1');
@@ -447,6 +467,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Bab_Topik: soalForm.Bab_Topik.trim(),
         bab_topik: soalForm.Bab_Topik.trim(),
         Tipe_Soal: soalForm.Tipe_Soal,
+        Teks_Bacaan: soalForm.Teks_Bacaan.trim(),
+        teks_bacaan: soalForm.Teks_Bacaan.trim(),
         Pertanyaan: soalForm.Pertanyaan.trim(),
         Opsi_A: nonPg ? '' : soalForm.Opsi_A,
         Opsi_B: nonPg ? '' : soalForm.Opsi_B,
@@ -476,6 +498,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Bab_Topik: soalForm.Bab_Topik.trim(),
         Status: soalForm.Status,
         Tipe_Soal: soalForm.Tipe_Soal,
+        Teks_Bacaan: soalForm.Teks_Bacaan.trim(),
         Pertanyaan: soalForm.Pertanyaan.trim(),
         Gambar_URL: returnedImgUrl,
         Opsi_A: nonPg ? '' : soalForm.Opsi_A,
@@ -543,6 +566,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       Bab_Topik: item.Bab_Topik || '',
       bab_topik: item.Bab_Topik || '',
       Tipe_Soal: item.Tipe_Soal || 'PG',
+      Teks_Bacaan: item.Teks_Bacaan || '',
+      teks_bacaan: item.Teks_Bacaan || '',
       Pertanyaan: item.Pertanyaan,
       Opsi_A: nonPg ? '' : item.Opsi_A || '',
       Opsi_B: nonPg ? '' : item.Opsi_B || '',
@@ -826,17 +851,18 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       )}
 
       {mode === 'materi' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div key="tab-materi" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
           {/* Form Materi */}
           <form
+            ref={materiFormRef}
             onSubmit={handleSaveMateri}
-            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4"
+            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 scroll-mt-24"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900">
-                {materiForm.ID_Materi ? 'Edit Materi' : 'Tambah Materi Baru'}
+                {editingMateriId || materiForm.ID_Materi ? 'Edit Materi' : 'Tambah Materi Baru'}
               </h2>
-              {materiForm.ID_Materi && (
+              {(editingMateriId || materiForm.ID_Materi) && (
                 <button
                   type="button"
                   onClick={() => resetMateriForm()}
@@ -851,10 +877,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               <label className="block text-xs font-medium text-slate-700 mb-1">Kode/ID Materi</label>
               <input
                 type="text"
+                readOnly={editingMateriId !== null}
                 value={materiForm.ID_Materi}
                 onChange={(e) => setMateriForm({ ...materiForm, ID_Materi: e.target.value })}
                 placeholder="Otomatis jika kosong"
-                className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
+                className={`w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg ${
+                  editingMateriId !== null ? 'text-slate-600 cursor-not-allowed' : ''
+                }`}
               />
             </div>
 
@@ -969,7 +998,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-sky-700 hover:bg-sky-800 border border-sky-600 rounded-xl disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
-              <span>{saving ? 'Menyimpan...' : 'Simpan Materi'}</span>
+              <span>
+                {saving
+                  ? 'Menyimpan...'
+                  : editingMateriId
+                  ? 'Perbarui Materi'
+                  : 'Simpan Materi'}
+              </span>
             </button>
           </form>
 
@@ -1006,18 +1041,24 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          const targetId = String(item.ID_Materi || item.id || item.kode || '').trim();
                           setMateriFile(null);
+                          setEditingMateriId(targetId);
+                          setEditingMateriOriginalJudul(item.Judul_Materi || '');
                           setMateriForm({
-                            ID_Materi: item.ID_Materi,
-                            Semester: item.Semester,
+                            ID_Materi: targetId,
+                            Semester: normalizeSemester(item.Semester),
                             Topik: item.Bab_Topik || item.Topik || '',
-                            Judul_Materi: item.Judul_Materi,
-                            Ringkasan_Materi: item.Ringkasan_Materi,
-                            Isi_Materi: item.Isi_Materi,
+                            Judul_Materi: item.Judul_Materi || '',
+                            Ringkasan_Materi: item.Ringkasan_Materi || '',
+                            Isi_Materi: item.Isi_Materi || '',
                             Video_URL: item.Link_Video_Youtube || item.Video_URL || '',
                             Dokumen_URL: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
                             Status: item.Status || 'Aktif',
                           });
+                          window.setTimeout(() => {
+                            materiFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                          }, 40);
                         }}
                         title="Edit materi"
                         className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"
@@ -1042,10 +1083,11 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         </div>
       ) : (
         /* Bank Soal & Kisi-Kisi */
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div key="tab-soal" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
           <form
+            ref={soalFormRef}
             onSubmit={handleSaveSoal}
-            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4"
+            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 scroll-mt-24"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900">
@@ -1225,6 +1267,22 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   </div>
                 );
               })()}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Teks Bacaan / Wacana (Opsional)
+              </label>
+              <textarea
+                rows={3}
+                value={soalForm.Teks_Bacaan}
+                onChange={(e) => setSoalForm({ ...soalForm, Teks_Bacaan: e.target.value })}
+                placeholder="Tempel wacana/bacaan panjang di sini agar tetap terikat pada soal ini meskipun urutan soal diacak..."
+                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                Wacana tampil rapi di atas pertanyaan saat ujian siswa agar aman saat soal diacak.
+              </p>
             </div>
 
             <div>
@@ -1460,14 +1518,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   </p>
                 </div>
               ) : (
-                <div className="divide-y divide-slate-100">
+                <div className="max-h-[580px] overflow-y-auto pr-1.5 divide-y divide-slate-100">
                   {displayedSoal.map((item, idx) => {
                     const soalAktif = isSoalStatusAktif(item.Status);
                     const isItemToggling = togglingSoalId === item.ID_Soal;
+                    const hasWacana = Boolean(String(item.Teks_Bacaan || '').trim());
                     return (
-                      <div key={`${item.ID_Soal}-${idx}`} className="py-4 flex items-start justify-between gap-4">
+                      <div key={`${item.ID_Soal}-${idx}`} className="py-3 flex items-start justify-between gap-3">
                         <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                             <span className="font-bold text-violet-700 tabular-nums">#{idx + 1}</span>
                             <span>·</span>
                             <span className="font-mono">{item.ID_Soal}</span>
@@ -1482,15 +1541,18 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               </>
                             )}
                             <span>·</span>
-                            <span>{item.Semester}</span>
-                            <span>·</span>
                             <span>{item.Tipe_Soal}</span>
+                            {hasWacana && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/80 font-semibold">
+                                Wacana
+                              </span>
+                            )}
                             <button
                               type="button"
                               disabled={isItemToggling || saving}
                               onClick={() => handleToggleSingleSoalStatus(item)}
                               title="Klik untuk mengubah status Aktif / Nonaktif butir soal ini"
-                              className={`ml-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ui-smooth disabled:opacity-50 ${
+                              className={`ml-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold border ui-smooth disabled:opacity-50 ${
                                 soalAktif
                                   ? 'bg-emerald-100 text-emerald-800 border-emerald-200 hover:bg-emerald-200/70'
                                   : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
@@ -1499,30 +1561,32 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               {isItemToggling ? '...' : soalAktif ? 'Aktif Diujikan' : 'Nonaktif'}
                             </button>
                           </div>
-                          <p className="text-sm font-medium text-slate-900 line-clamp-2">
+                          <p className="text-xs sm:text-sm font-medium text-slate-900 line-clamp-2">
                             {item.Pertanyaan}
                           </p>
                           {item.Gambar_URL && (
-                            <div className="pt-1">
+                            <div className="pt-0.5">
                               <DriveImage
                                 src={item.Gambar_URL}
                                 alt={`Gambar ${item.ID_Soal}`}
-                                className="max-h-24 rounded-lg border border-slate-200 object-contain"
+                                className="max-h-20 rounded-lg border border-slate-200 object-contain"
                               />
                             </div>
                           )}
-                          {item.Kisi_Kisi && (
-                            <p className="text-xs text-violet-800 bg-violet-50 border border-violet-200/70 rounded-lg px-2.5 py-1 inline-block">
-                              Kisi-kisi: {item.Kisi_Kisi}
-                            </p>
-                          )}
-                          <p className="text-xs text-slate-500">
-                            Kunci: <span className="font-mono font-semibold">{item.Kunci_Jawaban || '-'}</span>{' '}
-                            · Bobot: {item.Bobot || 1}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                            <span>
+                              Kunci: <span className="font-mono font-semibold text-slate-700">{item.Kunci_Jawaban || '-'}</span>
+                            </span>
+                            <span>Bobot: {item.Bobot || 1}</span>
+                            {item.Kisi_Kisi && (
+                              <span className="text-violet-800 truncate max-w-xs" title={item.Kisi_Kisi}>
+                                Kisi-kisi: {item.Kisi_Kisi}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => {
@@ -1542,6 +1606,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                 Bab_Topik: item.Bab_Topik || '',
                                 Status: isSoalStatusAktif(item.Status) ? 'Aktif' : 'Nonaktif',
                                 Tipe_Soal: normalizedTipe,
+                                Teks_Bacaan: item.Teks_Bacaan || '',
                                 Pertanyaan: item.Pertanyaan,
                                 Gambar_URL: item.Gambar_URL || '',
                                 Opsi_A: item.Opsi_A || '',
@@ -1552,6 +1617,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                 Kisi_Kisi: item.Kisi_Kisi || '',
                                 Bobot: Number(item.Bobot || 1),
                               });
+                              window.setTimeout(() => {
+                                soalFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                              }, 40);
                             }}
                             title="Edit soal"
                             className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"

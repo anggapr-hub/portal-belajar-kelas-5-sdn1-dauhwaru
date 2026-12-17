@@ -10,6 +10,7 @@ import {
   Search,
   Star,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   extractGasingInstruksi,
@@ -18,9 +19,10 @@ import {
   formatWaktuIndo,
   gasPost,
   getGasingPackageId,
+  isSoalStatusAktif,
   parseGasingQuestions,
   resolveGasingFotoKoreksi,
-  resolveGasingFotoSiswa,
+  resolveGasingFotoSiswaList,
   resolveGasingNamaSiswa,
   resolveGasingNoAbsen,
   toDriveFileOpenUrl,
@@ -35,6 +37,12 @@ interface GasingViewProps {
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
 
+interface SelectedPhotoItem {
+  id: string;
+  file: File;
+  previewUrl: string;
+}
+
 export const GasingView: React.FC<GasingViewProps> = ({
   gasingSoal,
   hasilGasing,
@@ -42,14 +50,12 @@ export const GasingView: React.FC<GasingViewProps> = ({
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<'latihan' | 'hasil'>('latihan');
-  const [semesterFilter, setSemesterFilter] = useState<'Semua' | 'Semester 1' | 'Semester 2'>('Semua');
   const [selectedPaketId, setSelectedPaketId] = useState<string>('');
 
-  // Upload form
+  // Upload form (supports 2+ photos)
   const [namaSiswa, setNamaSiswa] = useState('');
   const [noAbsen, setNoAbsen] = useState('');
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<SelectedPhotoItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Results search
@@ -57,12 +63,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
   const questionsSectionRef = useRef<HTMLDivElement>(null);
 
   const activePackages = useMemo(() => {
-    return gasingSoal.filter((item) => {
-      if (String(item.Status || 'Aktif').toLowerCase() !== 'aktif') return false;
-      if (semesterFilter !== 'Semua' && item.Semester !== semesterFilter) return false;
-      return true;
-    });
-  }, [gasingSoal, semesterFilter]);
+    return gasingSoal.filter((item) => isSoalStatusAktif(item.Status));
+  }, [gasingSoal]);
 
   const currentPaket = useMemo(() => {
     if (activePackages.length === 0) return null;
@@ -78,21 +80,55 @@ export const GasingView: React.FC<GasingViewProps> = ({
     return extractGasingInstruksi(currentPaket);
   }, [currentPaket]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onNotify('warning', 'Format file tidak didukung', 'Unggah foto hasil pekerjaan dalam format JPG, PNG, atau WEBP.');
-      return;
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (picked.length === 0) return;
+
+    const validFiles: File[] = [];
+    for (const file of picked) {
+      if (!file.type.startsWith('image/')) {
+        onNotify(
+          'warning',
+          'Format file tidak didukung',
+          'Unggah foto hasil pekerjaan dalam format JPG, PNG, atau WEBP.'
+        );
+        continue;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        onNotify(
+          'warning',
+          'Ukuran foto terlalu besar',
+          `Foto "${file.name}" melebihi batas maksimal 15 MB.`
+        );
+        continue;
+      }
+      validFiles.push(file);
     }
-    if (file.size > 15 * 1024 * 1024) {
-      onNotify('warning', 'Ukuran foto terlalu besar', 'Maksimal ukuran foto adalah 15 MB.');
-      return;
-    }
-    setSelectedFile(file);
-    const reader = new FileReader();
-    reader.onload = () => setPreviewUrl(String(reader.result || ''));
-    reader.readAsDataURL(file);
+
+    if (validFiles.length === 0) return;
+
+    const newItems = await Promise.all(
+      validFiles.map(async (file, idx) => ({
+        id: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        file,
+        previewUrl: await readFileAsDataUrl(file),
+      }))
+    );
+
+    setSelectedFiles((prev) => [...prev, ...newItems].slice(0, 10));
+  };
+
+  const handleRemovePhoto = (id: string) => {
+    setSelectedFiles((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleSubmitGasing = async (e: React.FormEvent) => {
@@ -105,33 +141,39 @@ export const GasingView: React.FC<GasingViewProps> = ({
       onNotify('warning', 'Identitas belum lengkap', 'Isi Nama Lengkap Siswa dan No. Absen.');
       return;
     }
-    if (!selectedFile) {
-      onNotify('warning', 'Foto pekerjaan belum dipilih', 'Ambil atau pilih foto buku tulis hasil hitungan Anda.');
+    if (selectedFiles.length === 0) {
+      onNotify(
+        'warning',
+        'Foto pekerjaan belum dipilih',
+        'Ambil atau pilih minimal 1 foto hasil pekerjaan Anda.'
+      );
       return;
     }
 
     setSubmitting(true);
     try {
-      const encoded = await fileToBase64(selectedFile);
+      const encodedList = await Promise.all(selectedFiles.map((item) => fileToBase64(item.file)));
+      const primaryFile = encodedList[0];
       await gasPost('submitGasingSiswa', {
-        Semester: currentPaket.Semester || 'Semester 1',
+        Semester: currentPaket.Semester || 'Umum',
         ID_Paket: getGasingPackageId(currentPaket),
         Judul_Paket: currentPaket.Judul || '',
         Nama_Siswa: namaSiswa.trim(),
         No_Absen: noAbsen.trim(),
         Status: 'Belum Dikoreksi',
-        fileBase64: encoded.base64,
-        fileName: encoded.fileName,
-        mimeType: encoded.mimeType,
+        fileBase64: primaryFile.base64,
+        fileName: primaryFile.fileName,
+        mimeType: primaryFile.mimeType,
+        files: encodedList,
         targetFolder: '04_Aset_Soal_&_GASING/GASING_01_Hasil_Siswa',
       });
 
-      setSelectedFile(null);
-      setPreviewUrl(null);
+      const uploadedCount = encodedList.length;
+      setSelectedFiles([]);
       onNotify(
         'success',
         'Foto GASING berhasil dikirim',
-        'Hasil pekerjaan Anda sudah masuk ke Panel Guru untuk diperiksa dan dinilai.'
+        `${uploadedCount} foto hasil pekerjaan Anda sudah masuk ke Panel Guru untuk diperiksa dan dinilai.`
       );
       await onRefreshData();
       setActiveTab('hasil');
@@ -152,7 +194,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
       .filter((row) => {
         if (!q) return true;
-        const hay = `${row.Nama_Siswa} ${row.No_Absen} ${row.ID_Paket} ${row.Semester}`.toLowerCase();
+        const hay = `${row.Nama_Siswa} ${row.No_Absen} ${row.ID_Paket}`.toLowerCase();
         return hay.includes(q);
       });
   }, [hasilGasing, searchQuery]);
@@ -210,28 +252,17 @@ export const GasingView: React.FC<GasingViewProps> = ({
       </div>
 
       {activeTab === 'latihan' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
+        <div key="gasing-latihan" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
           {/* Left: Paket selector & Questions */}
           <div className="lg:col-span-7 space-y-5">
             <div className="surface-card rounded-2xl p-5 space-y-4 border-[#5EEAD4] shadow-[0_10px_24px_-6px_rgba(13,148,136,0.22)]">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-base font-bold text-[#0F172A]">Pilih Paket Latihan</h2>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(['Semua', 'Semester 1', 'Semester 2'] as const).map((sem) => (
-                    <button
-                      key={sem}
-                      type="button"
-                      onClick={() => setSemesterFilter(sem)}
-                      className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
-                        semesterFilter === sem
-                          ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                          : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0D9488]/50'
-                      }`}
-                    >
-                      {sem}
-                    </button>
-                  ))}
-                </div>
+                {activePackages.length > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-[#F0FDFA] border border-[#5EEAD4] text-[11px] font-bold text-[#0D9488] tabular-nums">
+                    {activePackages.length} Paket Aktif
+                  </span>
+                )}
               </div>
 
               {activePackages.length === 0 ? (
@@ -239,7 +270,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                   <Calculator className="w-8 h-8 text-[#0D9488] mx-auto mb-2" />
                   <p className="text-sm font-bold text-[#0F172A]">Belum ada paket GASING aktif</p>
                   <p className="text-xs text-[#475569] mt-1">
-                    Guru dapat menambahkan paket melalui Panel Guru.
+                    Guru dapat mengaktifkan atau menambahkan paket melalui Panel Guru.
                   </p>
                 </div>
               ) : (
@@ -266,8 +297,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
                             : 'border-[#CBD5E1] bg-white hover:border-[#5EEAD4] hover:bg-[#F0FDFA]/50 shadow-[0_2px_6px_rgba(15,23,42,0.06)]'
                         }`}
                       >
-                        <p className="text-xs font-medium text-[#475569] mb-1">
-                          {pkg.Semester} · <span className="font-mono">{pkgId || '-'}</span>
+                        <p className="text-xs font-mono font-medium text-[#475569] mb-1">
+                          {pkgId || '-'}
                         </p>
                         <p className="text-sm font-bold text-[#0F172A]">{pkg.Judul}</p>
                       </button>
@@ -280,8 +311,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
             {currentPaket && (
               <div ref={questionsSectionRef} className="surface-card rounded-2xl p-6 scroll-mt-24">
                 <div className="pb-4 mb-5 border-b border-slate-100">
-                  <p className="text-xs font-bold text-amber-700 mb-1">
-                    {currentPaket.Semester} · {getGasingPackageId(currentPaket) || '-'}
+                  <p className="text-xs font-mono font-bold text-amber-700 mb-1">
+                    Paket {getGasingPackageId(currentPaket) || '-'}
                   </p>
                   <h3 className="text-xl font-bold text-slate-900">{currentPaket.Judul}</h3>
                   {currentInstruksi && (
@@ -354,7 +385,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 Kirim Foto Hasil Pekerjaan
               </h2>
               <p className="text-xs text-slate-600 mt-1">
-                Tulis langkah hitungan di buku, foto, lalu kirim.
+                Tulis langkah pengerjaan pada buku tulis, lalu foto dan kirimkan.
               </p>
             </div>
 
@@ -397,16 +428,25 @@ export const GasingView: React.FC<GasingViewProps> = ({
               </div>
 
               <div>
-                <span className="block text-xs font-semibold text-slate-700 mb-2">
-                  Foto Buku Tulis <span className="text-rose-600">*</span>
-                </span>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="block text-xs font-semibold text-slate-700">
+                    Foto Hasil Pekerjaan <span className="text-rose-600">*</span>
+                  </span>
+                  {selectedFiles.length > 0 && (
+                    <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                      {selectedFiles.length} foto terpilih
+                    </span>
+                  )}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-emerald-300/90 rounded-xl bg-emerald-50/40 hover:bg-emerald-50/80 hover:border-emerald-500 ui-smooth cursor-pointer text-center">
                     <Camera className="w-6 h-6 text-emerald-700 mb-1.5" />
                     <span className="text-xs sm:text-sm font-bold text-slate-800">
                       Ambil Foto Kamera
                     </span>
-                    <span className="text-[11px] text-slate-500 mt-0.5">Langsung jepret</span>
+                    <span className="text-[11px] text-slate-500 mt-0.5">
+                      Bisa tambah beberapa lembar
+                    </span>
                     <input
                       type="file"
                       accept="image/*"
@@ -420,29 +460,48 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     <span className="text-xs sm:text-sm font-bold text-slate-800">
                       Pilih dari Galeri
                     </span>
-                    <span className="text-[11px] text-slate-500 mt-0.5">JPG, PNG · Maks. 15 MB</span>
+                    <span className="text-[11px] text-slate-500 mt-0.5">
+                      Pilih 1 atau lebih foto · Maks. 15 MB
+                    </span>
                     <input
                       type="file"
                       accept="image/*"
+                      multiple
                       onChange={handleFileChange}
                       className="sr-only"
                     />
                   </label>
                 </div>
-                {selectedFile && (
-                  <p className="text-xs font-medium text-emerald-800 mt-2 truncate">
-                    File terpilih: {selectedFile.name}
-                  </p>
-                )}
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Jika pengerjaan lebih dari 1 halaman buku, silakan tambah foto lembar ke-2 dan seterusnya.
+                </p>
               </div>
 
-              {previewUrl && (
-                <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-xs">
-                  <img
-                    src={previewUrl}
-                    alt="Pratinjau foto jawaban GASING"
-                    className="w-full max-h-60 object-contain"
-                  />
+              {selectedFiles.length > 0 && (
+                <div className="grid grid-cols-2 gap-2.5">
+                  {selectedFiles.map((photo, idx) => (
+                    <div
+                      key={photo.id}
+                      className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-xs"
+                    >
+                      <span className="absolute top-1.5 left-1.5 z-10 px-2 py-0.5 rounded-md bg-slate-900/75 text-white text-[10px] font-bold tabular-nums">
+                        Lembar {idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemovePhoto(photo.id)}
+                        aria-label={`Hapus foto lembar ${idx + 1}`}
+                        className="absolute top-1.5 right-1.5 z-10 p-1 rounded-full bg-white/90 text-rose-700 border border-rose-200 hover:bg-rose-50 shadow-xs"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                      <img
+                        src={photo.previewUrl}
+                        alt={`Pratinjau lembar ${idx + 1}`}
+                        className="w-full h-36 object-cover"
+                      />
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -453,13 +512,19 @@ export const GasingView: React.FC<GasingViewProps> = ({
               className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-[#0D9488] hover:bg-[#0F766E] border border-transparent rounded-xl disabled:opacity-50"
             >
               <Upload className="w-4 h-4" />
-              <span>{submitting ? 'Mengunggah Foto...' : 'Kirim Pekerjaan GASING'}</span>
+              <span>
+                {submitting
+                  ? 'Mengunggah Foto...'
+                  : selectedFiles.length > 1
+                  ? `Kirim ${selectedFiles.length} Foto Pekerjaan`
+                  : 'Kirim Pekerjaan GASING'}
+              </span>
             </button>
           </form>
         </div>
       ) : (
         /* Cek Hasil GASING */
-        <div className="space-y-5 animate-view-enter">
+        <div key="gasing-hasil" className="space-y-5 animate-view-enter">
           <div className="surface-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -503,7 +568,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 const sudahDinilai = nilaiStr !== '';
                 const namaSiswaItem = resolveGasingNamaSiswa(item) || 'Siswa';
                 const noAbsenItem = resolveGasingNoAbsen(item) || '-';
-                const fotoSiswa = resolveGasingFotoSiswa(item);
+                const fotoSiswaList = resolveGasingFotoSiswaList(item);
                 const fotoKoreksi = resolveGasingFotoKoreksi(item);
                 return (
                   <article
@@ -514,7 +579,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div>
                           <p className="text-xs font-medium text-slate-500 mb-1 tabular-nums">
-                            {item.Semester} · Paket <span className="font-mono">{item.ID_Paket}</span> ·{' '}
+                            Paket <span className="font-mono">{item.ID_Paket}</span> ·{' '}
                             {formatWaktuIndo(item.Waktu)}
                           </p>
                           <h3 className="text-lg font-bold text-slate-900">
@@ -560,19 +625,22 @@ export const GasingView: React.FC<GasingViewProps> = ({
                       )}
                     </div>
 
-                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
-                      {fotoSiswa && (
+                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
+                      {fotoSiswaList.map((fotoUrl, photoIdx) => (
                         <a
-                          href={toDriveFileOpenUrl(fotoSiswa)}
+                          key={`${item.ID_Gasing}-foto-${photoIdx}`}
+                          href={toDriveFileOpenUrl(fotoUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
                         >
                           <ImageIcon className="w-3.5 h-3.5" />
-                          <span>Foto Siswa</span>
+                          <span>
+                            {fotoSiswaList.length > 1 ? `Foto Lembar ${photoIdx + 1}` : 'Foto Siswa'}
+                          </span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
-                      )}
+                      ))}
                       {fotoKoreksi && (
                         <a
                           href={toDriveFileOpenUrl(fotoKoreksi)}

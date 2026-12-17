@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
   Edit3,
   ExternalLink,
   Image as ImageIcon,
+  PauseCircle,
   PenTool,
   Plus,
   Star,
@@ -21,10 +22,11 @@ import {
   getGasingHasilSyncKeys,
   getGasingPackageId,
   getGasingSoalSyncKeys,
+  isSoalStatusAktif,
   markItemsDeleted,
   parseGasingQuestions,
   resolveGasingFotoKoreksi,
-  resolveGasingFotoSiswa,
+  resolveGasingFotoSiswaList,
   resolveGasingNamaSiswa,
   resolveGasingNoAbsen,
   toDriveFileOpenUrl,
@@ -57,11 +59,13 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   const [subTab, setSubTab] = useState<'koreksi' | 'kelola'>('koreksi');
   const [statusFilter, setStatusFilter] = useState<'semua' | 'belum' | 'sudah'>('semua');
   const [saving, setSaving] = useState(false);
+  const [togglingPkgId, setTogglingPkgId] = useState<string | null>(null);
+  const [editingGasingId, setEditingGasingId] = useState<string | null>(null);
+  const gasingFormRef = useRef<HTMLFormElement>(null);
 
   // Soal GASING form
   const [soalForm, setSoalForm] = useState({
     ID_Paket: '',
-    Semester: 'Semester 1',
     Judul: '',
     Tahap: '',
     Status: 'Aktif',
@@ -90,9 +94,9 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   }, [hasilGasing, statusFilter]);
 
   const resetSoalForm = () => {
+    setEditingGasingId(null);
     setSoalForm({
       ID_Paket: '',
-      Semester: 'Semester 1',
       Judul: '',
       Tahap: '',
       Status: 'Aktif',
@@ -109,10 +113,16 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
     }
     setSaving(true);
     try {
-      const idPaket = soalForm.ID_Paket.trim() || `GSG-${Date.now().toString().slice(-4)}`;
+      const idPaket =
+        editingGasingId ||
+        soalForm.ID_Paket.trim() ||
+        `GSG-${Date.now().toString().slice(-4)}`;
+      const normalizedStatus = isSoalStatusAktif(soalForm.Status) ? 'Aktif' : 'Tidak Aktif';
       const savedItem: GasingSoalItem = {
-        ...soalForm,
+        Semester: 'Umum',
         Judul: soalForm.Judul.trim(),
+        Tahap: soalForm.Tahap,
+        Status: normalizedStatus,
         ID_Paket: idPaket,
         ID_Soal: idPaket,
         id: idPaket,
@@ -122,23 +132,78 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         Daftar_Soal: soalForm.Daftar_Soal,
         Daftar_Soal_10_Plus_1: soalForm.Daftar_Soal,
       };
-      await gasPost('upsertGasingSoal', savedItem);
+      await gasPost('upsertGasingSoal', {
+        ...savedItem,
+        isEdit: editingGasingId !== null,
+      });
 
       onGasingSoalChange?.((prev) => {
-        const exists = prev.some((p) => getGasingPackageId(p) === idPaket);
+        const matchPkg = (p: GasingSoalItem) =>
+          getGasingPackageId(p) === idPaket ||
+          p.ID_Soal === idPaket ||
+          p.ID_Paket === idPaket;
+        const exists = prev.some(matchPkg);
         if (exists) {
-          return prev.map((p) => (getGasingPackageId(p) === idPaket ? savedItem : p));
+          return prev.map((p) => (matchPkg(p) ? savedItem : p));
         }
         return [savedItem, ...prev];
       });
 
-      onNotify('success', 'Paket GASING disimpan', soalForm.Judul.trim());
+      onNotify(
+        'success',
+        editingGasingId ? 'Paket GASING diperbarui' : 'Paket GASING disimpan',
+        soalForm.Judul.trim()
+      );
       resetSoalForm();
       await onRefreshData();
     } catch (err) {
       onNotify('error', 'Gagal menyimpan paket GASING', err instanceof Error ? err.message : undefined);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleGasingStatus = async (pkg: GasingSoalItem) => {
+    const pkgId = getGasingPackageId(pkg);
+    if (!pkgId) return;
+    const currentlyActive = isSoalStatusAktif(pkg.Status);
+    const nextStatus = currentlyActive ? 'Tidak Aktif' : 'Aktif';
+    setTogglingPkgId(pkgId);
+    try {
+      const rawSoal = extractGasingRawSoal(pkg);
+      const instruksi = extractGasingInstruksi(pkg);
+      const daftarStr = formatGasingSoalForEdit(rawSoal);
+      const updatedItem: GasingSoalItem = {
+        ...pkg,
+        ID_Paket: pkgId,
+        ID_Soal: pkgId,
+        id: pkgId,
+        kode: pkgId,
+        Semester: pkg.Semester || 'Umum',
+        Status: nextStatus,
+        Instruksi: instruksi,
+        Instruksi_Soal: instruksi,
+        Daftar_Soal: daftarStr,
+        Daftar_Soal_10_Plus_1: daftarStr,
+      };
+      await gasPost('upsertGasingSoal', { ...updatedItem, isEdit: true });
+      onGasingSoalChange?.((prev) =>
+        prev.map((p) => (getGasingPackageId(p) === pkgId ? updatedItem : p))
+      );
+      onNotify(
+        'success',
+        nextStatus === 'Aktif' ? 'Paket GASING Diaktifkan' : 'Paket GASING Dinonaktifkan',
+        `${pkg.Judul} kini berstatus ${nextStatus}.`
+      );
+      await onRefreshData();
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal mengubah status paket GASING',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setTogglingPkgId(null);
     }
   };
 
@@ -184,24 +249,25 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   const handleDeleteHasilGasing = async (item: HasilGasingItem) => {
     setSaving(true);
     try {
-      const fotoSiswa = resolveGasingFotoSiswa(item);
+      const fotoSiswaList = resolveGasingFotoSiswaList(item);
+      const fotoSiswa = fotoSiswaList[0] || '';
       const fotoKoreksi = resolveGasingFotoKoreksi(item);
       const namaSiswa = resolveGasingNamaSiswa(item) || 'Siswa';
-      const siswaFileId = extractGoogleDriveId(fotoSiswa) || '';
+      const siswaFileIds = fotoSiswaList.map((u) => extractGoogleDriveId(u) || '').filter(Boolean);
       const koreksiFileId = extractGoogleDriveId(fotoKoreksi) || '';
-      const fileIds = [siswaFileId, koreksiFileId].filter(Boolean);
-      const linkDrives = [fotoSiswa, fotoKoreksi].filter(Boolean);
+      const fileIds = [...siswaFileIds, koreksiFileId].filter(Boolean);
+      const linkDrives = [...fotoSiswaList, fotoKoreksi].filter(Boolean);
 
       await gasPost('deleteGasingHasil', {
         id: item.ID_Gasing,
         ID_Gasing: item.ID_Gasing,
         kode: item.ID_Gasing,
-        fileId: siswaFileId || koreksiFileId,
+        fileId: siswaFileIds[0] || koreksiFileId,
         koreksiFileId,
         fileIds,
         linkDrive: fotoSiswa || fotoKoreksi,
         Link_Drive: fotoSiswa || fotoKoreksi,
-        Link_Foto_Drive: fotoSiswa,
+        Link_Foto_Drive: item.Link_Foto_Drive || fotoSiswa,
         Link_Foto_Koreksi: fotoKoreksi,
         linkDrives,
         trashDriveFile: true,
@@ -374,7 +440,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
       </div>
 
       {subTab === 'koreksi' ? (
-        <div className="surface-card rounded-2xl overflow-hidden">
+        <div key="gasing-sub-koreksi" className="surface-card rounded-2xl overflow-hidden animate-view-enter">
           {filteredSubmissions.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-600">
               {hasilGasing.length === 0
@@ -388,7 +454,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                     <th className="py-3 px-4">Waktu</th>
                     <th className="py-3 px-4">Absen · Nama Siswa</th>
-                    <th className="py-3 px-4">Semester · Paket</th>
+                    <th className="py-3 px-4">Paket</th>
                     <th className="py-3 px-4">Foto Siswa &amp; Koreksi</th>
                     <th className="py-3 px-4">Status &amp; Nilai</th>
                     <th className="py-3 px-4 text-right">Aksi</th>
@@ -398,7 +464,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                   {filteredSubmissions.map((item) => {
                     const noAbsen = resolveGasingNoAbsen(item);
                     const namaSiswa = resolveGasingNamaSiswa(item);
-                    const fotoSiswa = resolveGasingFotoSiswa(item);
+                    const fotoSiswaList = resolveGasingFotoSiswaList(item);
                     const fotoKoreksi = resolveGasingFotoKoreksi(item);
                     const sudahDinilai = String(item.Nilai_Guru ?? '').trim() !== '';
                     return (
@@ -413,24 +479,35 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           <span>{namaSiswa || '-'}</span>
                         </td>
                         <td className="py-3 px-4 text-slate-600">
-                          {item.Semester} · <span className="font-mono">{item.ID_Paket || '-'}</span>
+                          <span className="font-mono">{item.ID_Paket || '-'}</span>
                         </td>
                         <td className="py-3 px-4">
-                          <div className="flex flex-wrap items-center gap-3">
-                            {fotoSiswa && (
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            {fotoSiswaList.slice(0, 3).map((fotoUrl, photoIdx) => (
                               <button
+                                key={`${item.ID_Gasing}-thumb-${photoIdx}`}
                                 type="button"
                                 onClick={() => setGradingItem(item)}
-                                title="Klik untuk melihat & mengoreksi foto kiriman siswa"
-                                className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0 hover:border-emerald-500 transition-colors flex items-center justify-center"
+                                title={`Klik untuk melihat & mengoreksi lembar ${photoIdx + 1}`}
+                                className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0 hover:border-emerald-500 transition-colors flex items-center justify-center"
                               >
                                 <DriveImage
-                                  src={fotoSiswa}
-                                  alt={`Foto kiriman ${namaSiswa || 'siswa'}`}
+                                  src={fotoUrl}
+                                  alt={`Foto lembar ${photoIdx + 1} ${namaSiswa || 'siswa'}`}
                                   className="w-full h-full object-cover"
                                   fallback={<ImageIcon className="w-4 h-4 text-slate-400" />}
                                 />
+                                {fotoSiswaList.length > 1 && (
+                                  <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-slate-900/75 text-white text-[9px] font-bold">
+                                    {photoIdx + 1}
+                                  </span>
+                                )}
                               </button>
+                            ))}
+                            {fotoSiswaList.length > 3 && (
+                              <span className="text-[11px] font-bold text-slate-600">
+                                +{fotoSiswaList.length - 3}
+                              </span>
                             )}
                             {fotoKoreksi && (
                               <button
@@ -448,16 +525,23 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                               </button>
                             )}
                             <div className="flex flex-col gap-1">
-                              {fotoSiswa ? (
-                                <a
-                                  href={toDriveFileOpenUrl(fotoSiswa)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
-                                >
-                                  <span>Foto Siswa</span>
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
+                              {fotoSiswaList.length > 0 ? (
+                                fotoSiswaList.map((fotoUrl, photoIdx) => (
+                                  <a
+                                    key={`${item.ID_Gasing}-lnk-${photoIdx}`}
+                                    href={toDriveFileOpenUrl(fotoUrl)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                                  >
+                                    <span>
+                                      {fotoSiswaList.length > 1
+                                        ? `Lembar ${photoIdx + 1}`
+                                        : 'Foto Siswa'}
+                                    </span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                ))
                               ) : (
                                 <span className="text-xs text-slate-400">-</span>
                               )}
@@ -525,16 +609,17 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div key="gasing-sub-kelola" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
           <form
+            ref={gasingFormRef}
             onSubmit={handleSaveGasingSoal}
-            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4"
+            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 scroll-mt-24"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900">
-                {soalForm.ID_Paket ? 'Edit Paket GASING' : 'Tambah Paket Soal GASING'}
+                {editingGasingId ? 'Edit Paket GASING' : 'Tambah Paket Soal GASING'}
               </h2>
-              {soalForm.ID_Paket && (
+              {editingGasingId && (
                 <button
                   type="button"
                   onClick={resetSoalForm}
@@ -550,35 +635,26 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                 <label className="block text-xs font-medium text-slate-700 mb-1">Kode Paket</label>
                 <input
                   type="text"
+                  readOnly={editingGasingId !== null}
                   value={soalForm.ID_Paket}
                   onChange={(e) => setSoalForm({ ...soalForm, ID_Paket: e.target.value })}
                   placeholder="Otomatis jika kosong"
-                  className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg"
+                  className={`w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-200 rounded-lg ${
+                    editingGasingId !== null ? 'text-slate-600 cursor-not-allowed' : ''
+                  }`}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Semester</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Status Paket</label>
                 <select
-                  value={soalForm.Semester}
-                  onChange={(e) => setSoalForm({ ...soalForm, Semester: e.target.value })}
+                  value={soalForm.Status}
+                  onChange={(e) => setSoalForm({ ...soalForm, Status: e.target.value })}
                   className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
                 >
-                  <option value="Semester 1">Semester 1</option>
-                  <option value="Semester 2">Semester 2</option>
+                  <option value="Aktif">Aktif</option>
+                  <option value="Tidak Aktif">Tidak Aktif</option>
                 </select>
               </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Status</label>
-              <select
-                value={soalForm.Status}
-                onChange={(e) => setSoalForm({ ...soalForm, Status: e.target.value })}
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-              >
-                <option value="Aktif">Aktif</option>
-                <option value="Nonaktif">Nonaktif</option>
-              </select>
             </div>
 
             <div>
@@ -625,7 +701,13 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
               className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
-              <span>{saving ? 'Menyimpan...' : 'Simpan Paket GASING'}</span>
+              <span>
+                {saving
+                  ? 'Menyimpan...'
+                  : editingGasingId
+                  ? 'Perbarui Paket GASING'
+                  : 'Simpan Paket GASING'}
+              </span>
             </button>
           </form>
 
@@ -642,13 +724,28 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                   const rawSoal = extractGasingRawSoal(pkg);
                   const parsed = parseGasingQuestions(rawSoal);
                   const starCount = parsed.filter((q) => q.tipe === 'tantangan').length;
+                  const isAktif = isSoalStatusAktif(pkg.Status);
+                  const isToggling = togglingPkgId === pkgId;
                   return (
                     <div key={`${pkgId || 'gasing'}-${idx}`} className="py-4 flex items-start justify-between gap-4">
-                      <div>
-                        <p className="text-xs text-slate-500 mb-1">
-                          <span className="font-mono">{pkgId || '-'}</span> · {pkg.Semester} ·{' '}
-                          {pkg.Status}
-                        </p>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <span className="text-xs font-mono text-slate-500">{pkgId || '-'}</span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                              isAktif
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                : 'bg-slate-200/80 text-slate-700 border-slate-300'
+                            }`}
+                          >
+                            {isAktif ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : (
+                              <PauseCircle className="w-3 h-3" />
+                            )}
+                            <span>{isAktif ? 'Aktif' : 'Tidak Aktif'}</span>
+                          </span>
+                        </div>
                         <h3 className="text-sm font-bold text-slate-900">{pkg.Judul}</h3>
                         <p className="text-xs text-slate-600 mt-1 flex items-center gap-2">
                           <span>{parsed.length} butir soal</span>
@@ -664,17 +761,33 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() =>
+                          disabled={isToggling || saving}
+                          onClick={() => handleToggleGasingStatus(pkg)}
+                          className={`btn-depth px-2.5 py-1.5 rounded-xl text-xs font-bold border disabled:opacity-50 ${
+                            isAktif
+                              ? 'bg-white text-slate-700 border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                              : 'bg-emerald-700 text-white border-emerald-600 hover:bg-emerald-800'
+                          }`}
+                        >
+                          {isToggling ? '...' : isAktif ? 'Nonaktifkan' : 'Aktifkan'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingGasingId(pkgId);
                             setSoalForm({
                               ID_Paket: pkgId,
-                              Semester: pkg.Semester,
-                              Judul: pkg.Judul,
-                              Tahap: pkg.Tahap,
-                              Status: pkg.Status,
+                              Judul: pkg.Judul || '',
+                              Tahap: pkg.Tahap || '',
+                              Status: isAktif ? 'Aktif' : 'Tidak Aktif',
                               Instruksi: extractGasingInstruksi(pkg),
                               Daftar_Soal: formatGasingSoalForEdit(rawSoal),
-                            })
-                          }
+                            });
+                            window.setTimeout(() => {
+                              gasingFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                            }, 40);
+                          }}
+                          title="Edit paket GASING"
                           className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"
                         >
                           <Edit3 className="w-4 h-4" />
@@ -683,6 +796,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           type="button"
                           onClick={() => handleDeleteGasingSoal(pkg)}
                           disabled={saving}
+                          title="Hapus paket GASING"
                           className="p-2 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50"
                         >
                           <Trash2 className="w-4 h-4" />

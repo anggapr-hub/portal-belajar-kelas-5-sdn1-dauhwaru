@@ -232,6 +232,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
       </div>
 
       {/* Material Grid */}
+      <div key={`${semesterFilter}-${mapelFilter}`} className="animate-view-enter">
       {filteredMateri.length === 0 ? (
         <div className="surface-card rounded-2xl p-10 text-center">
           <BookOpen className="w-10 h-10 text-emerald-400 mx-auto mb-3" />
@@ -311,6 +312,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
           })}
         </div>
       )}
+      </div>
 
       {/* Detail Materi Modal */}
       {selectedMateri && (

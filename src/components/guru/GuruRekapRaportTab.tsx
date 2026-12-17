@@ -25,6 +25,7 @@ import {
   markItemsDeleted,
   normalizeMapelCode,
   parseDetailJawaban,
+  recordPendingSavedEvaluasi,
   toDriveFileOpenUrl,
   toDrivePreviewUrl,
 } from '../../services/gasApi';
@@ -291,7 +292,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       const catatan = gradingCatatanGuru.trim();
       const serializedDetail = JSON.stringify(updatedDetails);
 
-      await gasPost('gradeEvaluasi', {
+      const gradePayload = {
         ID_Hasil: gradingRow.ID_Hasil,
         id: gradingRow.ID_Hasil,
         Skor: finalScore,
@@ -299,20 +300,53 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         Status_Koreksi: 'Sudah Dikoreksi',
         Catatan_Guru: catatan,
         catatan_guru: catatan,
-      });
+      };
+
+      try {
+        await gasPost('gradeEvaluasi', gradePayload);
+      } catch (gradeErr) {
+        const msg = gradeErr instanceof Error ? gradeErr.message.toLowerCase() : '';
+        if (
+          msg.includes('tidak dikenali') ||
+          msg.includes('unknown') ||
+          msg.includes('action')
+        ) {
+          await gasPost('submitEvaluasi', {
+            ...gradingRow,
+            ID_Hasil: gradingRow.ID_Hasil,
+            Waktu: gradingRow.Waktu || new Date().toISOString(),
+            Semester: gradingRow.Semester || 'Semester 1',
+            Jenis_Tes: gradingRow.Jenis_Tes || 'UH',
+            Mapel: normalizeMapelCode(gradingRow.Mapel || ''),
+            Paket_Soal: gradingRow.Paket_Soal || 'Paket 1',
+            Nama_Siswa: gradingRow.Nama_Siswa || '',
+            No_Absen: gradingRow.No_Absen || '',
+            NISN: gradingRow.NISN || '',
+            Tanggal_Lahir: gradingRow.Tanggal_Lahir || '',
+            Pelanggaran_Tab: Number(gradingRow.Pelanggaran_Tab || 0),
+            Skor: finalScore,
+            Detail_Jawaban: serializedDetail,
+            Status_Koreksi: 'Sudah Dikoreksi',
+            Catatan_Guru: catatan,
+            catatan_guru: catatan,
+          });
+        } else {
+          throw gradeErr;
+        }
+      }
+
+      const updatedRow: LogEvaluasiItem = {
+        ...gradingRow,
+        Skor: finalScore,
+        Detail_Jawaban: serializedDetail,
+        Status_Koreksi: 'Sudah Dikoreksi',
+        Catatan_Guru: catatan,
+      };
+
+      recordPendingSavedEvaluasi(updatedRow);
 
       onLogEvaluasiChange?.((prev) =>
-        prev.map((item) =>
-          item.ID_Hasil === gradingRow.ID_Hasil
-            ? {
-                ...item,
-                Skor: finalScore,
-                Detail_Jawaban: serializedDetail,
-                Status_Koreksi: 'Sudah Dikoreksi',
-                Catatan_Guru: catatan,
-              }
-            : item
-        )
+        prev.map((item) => (item.ID_Hasil === gradingRow.ID_Hasil ? updatedRow : item))
       );
 
       try {
@@ -660,7 +694,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       </div>
 
       {section === 'evaluasi' ? (
-        <div className="space-y-5">
+        <div key="sec-evaluasi" className="space-y-5 animate-view-enter">
           {/* Filters */}
           <div className="surface-card rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
             <div className="flex flex-wrap items-center gap-2">
@@ -964,7 +998,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         </div>
       ) : (
         /* Rekap Raport Semester 1 & Semester 2 */
-        <div className="surface-card rounded-2xl overflow-hidden">
+        <div key={section} className="surface-card rounded-2xl overflow-hidden animate-view-enter">
           <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">

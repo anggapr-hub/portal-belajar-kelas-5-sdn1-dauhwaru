@@ -16,7 +16,7 @@ import {
   buildDriveImageCandidates,
   fileToBase64,
   resolveGasingFotoKoreksi,
-  resolveGasingFotoSiswa,
+  resolveGasingFotoSiswaList,
   resolveGasingNamaSiswa,
   resolveGasingNoAbsen,
   toDriveFileOpenUrl,
@@ -71,11 +71,13 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   // Resolve all possible field names (root & nested)
   const resolvedAbsen = resolveGasingNoAbsen(item) || '-';
   const resolvedNama = resolveGasingNamaSiswa(item) || 'Siswa';
-  const studentPhotoUrl = useMemo(() => resolveGasingFotoSiswa(item), [item]);
+  const studentPhotos = useMemo(() => resolveGasingFotoSiswaList(item), [item]);
+  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
+  const studentPhotoUrl = studentPhotos[selectedPhotoIdx] || studentPhotos[0] || '';
   const existingKoreksiUrl = useMemo(() => resolveGasingFotoKoreksi(item), [item]);
 
   const [bgSourceMode, setBgSourceMode] = useState<'siswa' | 'koreksi'>(
-    studentPhotoUrl ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa'
+    studentPhotos.length > 0 ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa'
   );
 
   const rawPhotoUrl =
@@ -104,10 +106,11 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
-    setBgSourceMode(studentPhotoUrl ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa');
+    setSelectedPhotoIdx(0);
+    setBgSourceMode(studentPhotos.length > 0 ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa');
     setLocalBgUrl(null);
     setManualUploadFile(null);
-  }, [item.ID_Gasing, studentPhotoUrl, existingKoreksiUrl]);
+  }, [item.ID_Gasing, studentPhotos.length, existingKoreksiUrl]);
 
   useEffect(() => {
     setCandidateIdx(0);
@@ -474,7 +477,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
           <div>
             <p className="text-xs text-slate-500">
-              Koreksi Langsung GASING · {item.Semester} · Paket{' '}
+              Koreksi Langsung GASING · Paket{' '}
               <span className="font-mono">{item.ID_Paket || '-'}</span> · Absen {resolvedAbsen}
             </p>
             <h3 id="gasing-grade-title" className="text-lg font-bold text-slate-900">
@@ -519,6 +522,28 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 p-5">
           {/* Left: Canvas Corat-Coret (Mouse, Pentouch, Touch) */}
           <div className="lg:col-span-8 flex flex-col gap-3">
+            {studentPhotos.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-slate-600 mr-1">Lembar Siswa:</span>
+                {studentPhotos.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setBgSourceMode('siswa');
+                      setSelectedPhotoIdx(idx);
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold border ui-smooth ${
+                      bgSourceMode === 'siswa' && selectedPhotoIdx === idx
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Lembar {idx + 1}
+                  </button>
+                ))}
+              </div>
+            )}
             {/* Annotation Toolbar */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
               {/* Tool selector */}

@@ -383,6 +383,9 @@ export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalIt
       ? 'Aktif'
       : 'Nonaktif',
     Tipe_Soal: tipe,
+    Teks_Bacaan: asStr(
+      deepPick(raw, ['Teks_Bacaan', 'teks_bacaan', 'Wacana', 'wacana', 'Bacaan', 'bacaan', 'Passage'], '')
+    ),
     Pertanyaan: asStr(deepPick(raw, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], '')),
     Gambar_URL: asStr(deepPick(raw, ['Gambar_URL', 'gambar_url', 'Link_Gambar', 'Gambar', 'Image_URL'], '')),
     Opsi_A: asStr(deepPick(raw, ['Opsi_A', 'opsi_a', 'Pilihan_A', 'A', 'opsiA'], '')),
@@ -541,6 +544,8 @@ export function normalizeGasingSoal(raw: Record<string, unknown>, idx: number): 
     ''
   ).trim();
   const resolvedSoal = extractGasingRawSoal(raw);
+  const rawStatus = pick(raw, ['Status', 'status', 'Status_Paket', 'Status_Aktif'], 'Aktif');
+  const normalizedStatus = isSoalStatusAktif(rawStatus) ? 'Aktif' : 'Tidak Aktif';
   return {
     ...raw,
     ID_Paket: resolvedId,
@@ -550,7 +555,7 @@ export function normalizeGasingSoal(raw: Record<string, unknown>, idx: number): 
       pick(raw, ['Judul', 'Judul_Latihan', 'Topik', 'Nama_Paket', 'judul'], `Latihan GASING ${idx + 1}`)
     ),
     Tahap: asStr(pick(raw, ['Tahap', 'Level', 'Tingkat', 'Materi', 'tahap'], 'Tahap 1')),
-    Status: asStr(pick(raw, ['Status', 'status'], 'Aktif')),
+    Status: normalizedStatus,
     Instruksi: extractGasingInstruksi(raw),
     Daftar_Soal: Array.isArray(resolvedSoal)
       ? (resolvedSoal as GasingQuestionItem[])
@@ -617,8 +622,47 @@ export function resolveGasingNamaSiswa(item: unknown): string {
   return asStr(deepPick(item, GASING_NAMA_KEYS, '')).trim();
 }
 
+export function parseMultiImageUrls(rawVal: unknown): string[] {
+  if (Array.isArray(rawVal)) {
+    return rawVal
+      .map((v) => normalizeImageSource(asStr(v, '')))
+      .filter(Boolean);
+  }
+  const str = asStr(rawVal, '').trim();
+  if (!str) return [];
+
+  if (str.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(str);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .map((v) => normalizeImageSource(asStr(v, '')))
+          .filter(Boolean);
+      }
+    } catch {
+      // Fall through to delimiter split
+    }
+  }
+
+  // Split by pipe, newline, or comma only when followed by another URL/data-URI
+  const parts = str.split(/\s*\|\s*|\r?\n+|,\s*(?=(?:https?:|data:|blob:))/i);
+  const normalized = parts.map((p) => normalizeImageSource(p)).filter(Boolean);
+  return Array.from(new Set(normalized));
+}
+
+export function resolveGasingFotoSiswaList(item: unknown): string[] {
+  const fromPrimary = parseMultiImageUrls(deepPick(item, GASING_FOTO_SISWA_KEYS, ''));
+  if (fromPrimary.length > 0) return fromPrimary;
+  if (item && typeof item === 'object') {
+    const rawList = (item as Record<string, unknown>).Foto_Siswa_List;
+    if (rawList) return parseMultiImageUrls(rawList);
+  }
+  return [];
+}
+
 export function resolveGasingFotoSiswa(item: unknown): string {
-  return normalizeImageSource(asStr(deepPick(item, GASING_FOTO_SISWA_KEYS, ''), ''));
+  const list = resolveGasingFotoSiswaList(item);
+  return list[0] || '';
 }
 
 export function resolveGasingFotoKoreksi(item: unknown): string {
@@ -627,7 +671,10 @@ export function resolveGasingFotoKoreksi(item: unknown): string {
 
 export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number): HasilGasingItem {
   const rawNilai = deepPick(raw, ['Nilai_Guru', 'nilai_guru', 'Nilai', 'Skor'], '');
-  const fotoSiswa = resolveGasingFotoSiswa(raw);
+  const rawFotoField = asStr(deepPick(raw, GASING_FOTO_SISWA_KEYS, ''), '').trim();
+  const fotoList = parseMultiImageUrls(rawFotoField);
+  const fotoSiswa = fotoList[0] || '';
+  const storedLinkFoto = fotoList.length > 1 ? fotoList.join(' | ') : fotoSiswa;
   const fotoKoreksi = resolveGasingFotoKoreksi(raw);
   const noAbsen = resolveGasingNoAbsen(raw);
   const namaSiswa = resolveGasingNamaSiswa(raw);
@@ -641,7 +688,7 @@ export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number):
     ID_Paket: asStr(deepPick(raw, ['ID_Paket', 'id_paket', 'Paket', 'ID_Soal'], '')).trim(),
     Nama_Siswa: namaSiswa,
     No_Absen: noAbsen,
-    Link_Foto_Drive: fotoSiswa,
+    Link_Foto_Drive: storedLinkFoto,
     Foto_Siswa_URL: fotoSiswa,
     File_URL: fotoSiswa,
     Nilai_Guru: typeof rawNilai === 'number' ? rawNilai : asStr(rawNilai, ''),
@@ -1319,11 +1366,22 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     const survivingEval: PendingEvalEntry[] = [];
     const deletedEvalSet = new Set(reg.evaluasi);
 
+    const now = Date.now();
     pendingEvalEntries.forEach((entry) => {
       const keys = getEvaluasiSyncKeys(entry.item);
       if (keys.some((k) => deletedEvalSet.has(k))) return;
-      if (evalById.has(entry.item.ID_Hasil)) {
-        // Confirmed in Log_Evaluasi sheet; prune pending entry
+      const serverEv = evalById.get(entry.item.ID_Hasil);
+      if (serverEv) {
+        const sameGrade =
+          Number(serverEv.Skor) === Number(entry.item.Skor) &&
+          String(serverEv.Catatan_Guru || '') === String(entry.item.Catatan_Guru || '') &&
+          String(serverEv.Status_Koreksi || '') === String(entry.item.Status_Koreksi || '');
+        if (sameGrade || now - entry.savedAt > 20_000) {
+          // Confirmed in Log_Evaluasi sheet; prune pending entry
+          return;
+        }
+        evalById.set(entry.item.ID_Hasil, entry.item);
+        survivingEval.push(entry);
         return;
       }
       evalById.set(entry.item.ID_Hasil, entry.item);

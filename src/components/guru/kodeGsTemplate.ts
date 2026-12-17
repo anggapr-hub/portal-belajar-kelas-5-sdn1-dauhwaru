@@ -108,6 +108,7 @@ var HEADERS = {
     'Bab_Topik',
     'Status',
     'Tipe_Soal',
+    'Teks_Bacaan',
     'Pertanyaan',
     'Gambar_URL',
     'Opsi_A',
@@ -223,6 +224,8 @@ function doPost(e) {
         result = handleSubmitEvaluasi_(env.ssMaster, payload);
         break;
       case 'gradeEvaluasi':
+      case 'koreksiEvaluasi':
+      case 'updateEvaluasi':
         result = handleGradeEvaluasi_(env.ssMaster, payload);
         break;
       case 'deleteEvaluasi':
@@ -516,7 +519,9 @@ function handleSavePengaturan_(ssMaster, payload) {
 function handleUpsertMateri_(env, payload) {
   var mapel = normalizeMapel_(payload.Mapel || payload.mapel || payload.sheetName || payload.tab || 'Bhs_Indonesia');
   var sheet = ensureSheetWithHeaders_(env.ssMateri, mapel, HEADERS.MATERI);
-  var id = String(payload.ID_Materi || payload.id || payload.kode || ('MTR-' + Date.now())).trim();
+  var id = String(
+    payload.ID_Materi || payload.Original_ID_Materi || payload.id || payload.kode || ('MTR-' + Date.now())
+  ).trim();
 
   var docUrl = String(payload.Link_Dokumen_Drive || payload.Dokumen_URL || '').trim();
   if (payload.fileBase64) {
@@ -542,7 +547,52 @@ function handleUpsertMateri_(env, payload) {
     Tanggal: new Date().toISOString(),
   };
 
-  upsertRowByKey_(sheet, ['ID_Materi', 'id', 'kode'], id, rowObj);
+  var lookupIds = [id];
+  if (payload.Original_ID_Materi) {
+    lookupIds.push(String(payload.Original_ID_Materi).trim());
+  }
+
+  var updatedById = false;
+  for (var idx = 0; idx < lookupIds.length; idx++) {
+    if (lookupIds[idx] && patchRowByKey_(sheet, ['ID_Materi', 'id', 'kode'], lookupIds[idx], rowObj)) {
+      updatedById = true;
+      break;
+    }
+  }
+
+  // Fallback jika baris materi lama di spreadsheet belum memiliki ID_Materi dan sedang mode Edit
+  if (!updatedById && payload.isEdit === true && sheet.getLastRow() > 1) {
+    var origJudul = String(payload.Original_Judul_Materi || payload.Judul_Materi || '').trim().toLowerCase();
+    var targetSem = String(rowObj.Semester || '').trim().toLowerCase();
+    if (origJudul) {
+      var lastCol = Math.max(sheet.getLastColumn(), 1);
+      var hdrs = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+        return String(h || '').trim();
+      });
+      var lowerHdrs = hdrs.map(function (h) { return h.toLowerCase(); });
+      var judulCol = lowerHdrs.indexOf('judul_materi');
+      var semCol = lowerHdrs.indexOf('semester');
+      if (judulCol !== -1) {
+        var rowsData = sheet.getRange(2, 1, sheet.getLastRow() - 1, lastCol).getValues();
+        for (var r = 0; r < rowsData.length; r++) {
+          var rowJudul = String(rowsData[r][judulCol] || '').trim().toLowerCase();
+          var rowSem = semCol !== -1 ? String(rowsData[r][semCol] || '').trim().toLowerCase() : targetSem;
+          if (rowJudul === origJudul && (!targetSem || !rowSem || rowSem === targetSem)) {
+            var rowValues = hdrs.map(function (h) {
+              return rowObj[h] !== undefined ? rowObj[h] : '';
+            });
+            sheet.getRange(r + 2, 1, 1, hdrs.length).setValues([rowValues]);
+            updatedById = true;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (!updatedById) {
+    upsertRowByKey_(sheet, ['ID_Materi', 'id', 'kode'], id, rowObj);
+  }
   return rowObj;
 }
 
@@ -612,6 +662,7 @@ function handleUpsertSoal_(env, payload) {
     Bab_Topik: String(payload.Bab_Topik || ''),
     Status: String(payload.Status || 'Aktif'),
     Tipe_Soal: String(payload.Tipe_Soal || 'PG'),
+    Teks_Bacaan: String(payload.Teks_Bacaan || payload.teks_bacaan || payload.Wacana || ''),
     Pertanyaan: String(payload.Pertanyaan || ''),
     Gambar_URL: imgUrl,
     Opsi_A: String(payload.Opsi_A || ''),
@@ -812,15 +863,34 @@ function handleSubmitGasingSiswa_(env, payload) {
   var sheet = ensureSheetWithHeaders_(env.ssBankSoal, 'Hasil_GASING', HEADERS.HASIL_GASING);
   var id = String(payload.ID_Gasing || ('HG-' + Date.now())).trim();
 
-  var fotoUrl = String(payload.Link_Foto_Drive || '').trim();
-  if (payload.fileBase64) {
-    fotoUrl = saveBase64ToDrive_(
-      resolveTargetFolder_(env, payload.targetFolder, env.folders.gasingSiswa),
+  var targetFolder = resolveTargetFolder_(env, payload.targetFolder, env.folders.gasingSiswa);
+  var fotoUrls = [];
+
+  if (Array.isArray(payload.files) && payload.files.length > 0) {
+    payload.files.forEach(function (f, idx) {
+      if (f && f.fileBase64) {
+        var uploadedUrl = saveBase64ToDrive_(
+          targetFolder,
+          f.fileBase64,
+          f.fileName || ('GASING_Siswa_' + id + '_Lembar_' + (idx + 1) + '.jpg'),
+          f.mimeType
+        );
+        if (uploadedUrl) fotoUrls.push(uploadedUrl);
+      }
+    });
+  } else if (payload.fileBase64) {
+    var singleUrl = saveBase64ToDrive_(
+      targetFolder,
       payload.fileBase64,
       payload.fileName || ('GASING_Siswa_' + id + '.jpg'),
       payload.mimeType
     );
+    if (singleUrl) fotoUrls.push(singleUrl);
   }
+
+  var fotoUrl = fotoUrls.length > 0
+    ? fotoUrls.join(' | ')
+    : String(payload.Link_Foto_Drive || '').trim();
 
   var rowObj = {
     ID_Gasing: id,
@@ -975,9 +1045,13 @@ function trashDriveFilesFromPayload_(payload) {
     if (payload[k]) linkCandidates.push(payload[k]);
   });
 
-  linkCandidates.forEach(function (url) {
-    var extracted = extractDriveId_(url);
-    if (extracted) ids.push(extracted);
+  linkCandidates.forEach(function (rawEntry) {
+    String(rawEntry || '')
+      .split(/\\s*\\|\\s*|\\r?\\n/)
+      .forEach(function (url) {
+        var extracted = extractDriveId_(url);
+        if (extracted) ids.push(extracted);
+      });
   });
 
   var seen = {};
@@ -1120,22 +1194,26 @@ function upsertRowByKey_(sheet, keyFields, targetId, rowObj) {
 }
 
 function patchRowByKey_(sheet, keyFields, targetId, patchObj) {
+  var cleanTargetId = String(targetId || '').trim();
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return false;
+  if (lastRow < 2 || !cleanTargetId) return false;
   var lastCol = Math.max(sheet.getLastColumn(), 1);
-  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  var lowerHeaders = headers.map(function (h) { return h.toLowerCase(); });
   var data = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
   var keyCols = keyFields
-    .map(function (f) { return headers.indexOf(f); })
+    .map(function (f) { return lowerHeaders.indexOf(String(f).toLowerCase()); })
     .filter(function (idx) { return idx !== -1; });
 
   for (var i = 0; i < data.length; i++) {
     var matched = keyCols.some(function (col) {
-      return String(data[i][col] || '').trim() === targetId;
+      return String(data[i][col] || '').trim() === cleanTargetId;
     });
     if (matched) {
       Object.keys(patchObj).forEach(function (field) {
-        var colIdx = headers.indexOf(field);
+        var colIdx = lowerHeaders.indexOf(String(field).toLowerCase());
         if (colIdx !== -1) {
           sheet.getRange(i + 2, colIdx + 1).setValue(patchObj[field]);
         }
@@ -1147,19 +1225,23 @@ function patchRowByKey_(sheet, keyFields, targetId, patchObj) {
 }
 
 function deleteRowByKeys_(sheet, keyFields, targetId) {
+  var cleanTargetId = String(targetId || '').trim();
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return 0;
+  if (lastRow < 2 || !cleanTargetId) return 0;
   var lastCol = Math.max(sheet.getLastColumn(), 1);
-  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  var lowerHeaders = headers.map(function (h) { return h.toLowerCase(); });
   var data = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
   var keyCols = keyFields
-    .map(function (f) { return headers.indexOf(f); })
+    .map(function (f) { return lowerHeaders.indexOf(String(f).toLowerCase()); })
     .filter(function (idx) { return idx !== -1; });
 
   var deleted = 0;
   for (var i = data.length - 1; i >= 0; i--) {
     var matched = keyCols.some(function (col) {
-      return String(data[i][col] || '').trim() === targetId;
+      return String(data[i][col] || '').trim() === cleanTargetId;
     });
     if (matched) {
       sheet.deleteRow(i + 2);

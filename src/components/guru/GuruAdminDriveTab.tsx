@@ -374,7 +374,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
       <div className="lg:col-span-7 surface-card rounded-2xl p-6 space-y-5">
         <div>
           <h2 className="text-base font-bold text-slate-900 mb-3">
-            Arsip Administrasi ({filteredDocs.length})
+            Arsip Administrasi
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
