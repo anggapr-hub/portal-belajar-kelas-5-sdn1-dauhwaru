@@ -125,6 +125,7 @@ export interface HasilGasingItem {
   Link_Foto_Koreksi?: string;
   Foto_Koreksi_URL?: string;
   Status?: string;
+  _mergedIds?: string[];
   [key: string]: unknown;
 }
 

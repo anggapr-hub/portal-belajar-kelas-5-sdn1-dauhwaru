@@ -3,6 +3,7 @@ import {
   Check,
   Eraser,
   ExternalLink,
+  Hand,
   Highlighter,
   PenTool,
   RefreshCw,
@@ -35,15 +36,15 @@ interface GasingAnnotationModalProps {
     fileName: string;
     mimeType: string;
     localPreviewDataUrl?: string;
-    files?: Array<{
-      fileBase64: string;
-      fileName: string;
-      mimeType: string;
-    }>;
   }) => Promise<void>;
 }
 
 type DrawTool = 'pen' | 'highlighter' | 'eraser' | 'stamp_check' | 'stamp_cross' | 'stamp_star';
+
+const CANVAS_WIDTH = 1200;
+const SHEET_HEADER_HEIGHT = 44;
+const SHEET_GAP = 14;
+const MAX_STAGE_HEIGHT = 5600;
 
 const COLOR_SWATCHES = [
   { name: 'Merah', value: '#DC2626' },
@@ -59,6 +60,111 @@ const SIZE_OPTIONS = [
   { label: 'Tebal', value: 10 },
 ];
 
+interface SheetStageBgProps {
+  rawUrl: string;
+  reloadTick: number;
+  alt: string;
+  style: React.CSSProperties;
+  onDimensions: (w: number, h: number) => void;
+  onReloadRequest: () => void;
+}
+
+const SheetStageBg: React.FC<SheetStageBgProps> = ({
+  rawUrl,
+  reloadTick,
+  alt,
+  style,
+  onDimensions,
+  onReloadRequest,
+}) => {
+  const candidates = useMemo(() => buildDriveImageCandidates(rawUrl), [rawUrl]);
+  const [candidateIdx, setCandidateIdx] = useState(0);
+  const [allFailed, setAllFailed] = useState(false);
+
+  useEffect(() => {
+    setCandidateIdx(0);
+    setAllFailed(false);
+  }, [rawUrl, reloadTick]);
+
+  const currentUrl = !allFailed ? candidates[candidateIdx] || '' : '';
+  const openUrl = useMemo(() => toDriveFileOpenUrl(rawUrl), [rawUrl]);
+
+  if (!currentUrl) {
+    return (
+      <div
+        style={style}
+        className="absolute inset-x-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs text-slate-600 bg-slate-100"
+      >
+        <p className="font-semibold text-slate-700">
+          Pratinjau foto Google Drive belum dapat dimuat di kanvas.
+        </p>
+        <div className="relative z-20 flex flex-wrap items-center justify-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            onClick={onReloadRequest}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Muat Ulang Foto</span>
+          </button>
+          <a
+            href={openUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-sky-800 bg-white border border-sky-200 rounded-lg hover:bg-sky-50"
+          >
+            <span>Buka Foto Asli</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      key={`${currentUrl}-${reloadTick}`}
+      src={currentUrl}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      style={style}
+      onLoad={(e) => {
+        setAllFailed(false);
+        const img = e.currentTarget;
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          onDimensions(img.naturalWidth, img.naturalHeight);
+        }
+      }}
+      onError={() => {
+        if (candidateIdx < candidates.length - 1) {
+          setCandidateIdx((i) => i + 1);
+        } else {
+          setAllFailed(true);
+        }
+      }}
+      className="absolute inset-x-0 w-full object-contain pointer-events-none select-none bg-white"
+    />
+  );
+};
+
+async function loadCorsImageFromUrl(rawUrl: string): Promise<HTMLImageElement | null> {
+  const candidates = buildDriveImageCandidates(rawUrl);
+  for (const url of candidates) {
+    const loaded = await new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image();
+      if (!url.startsWith('data:') && !url.startsWith('blob:')) {
+        img.crossOrigin = 'anonymous';
+        img.referrerPolicy = 'no-referrer';
+      }
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    if (loaded) return loaded;
+  }
+  return null;
+}
+
 export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   item,
   saving,
@@ -68,157 +174,196 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const [nilaiGuru, setNilaiGuru] = useState(String(item.Nilai_Guru ?? ''));
   const [catatanGuru, setCatatanGuru] = useState(item.Catatan_Guru || '');
   const [tool, setTool] = useState<DrawTool>('pen');
+  const [interactionMode, setInteractionMode] = useState<'draw' | 'scroll'>('draw');
   const [color, setColor] = useState<string>('#DC2626');
   const [brushSize, setBrushSize] = useState<number>(5);
   const [hasStrokes, setHasStrokes] = useState(false);
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
 
-  // Resolve all possible field names (root & nested)
   const resolvedAbsen = resolveGasingNoAbsen(item) || '-';
   const resolvedNama = resolveGasingNamaSiswa(item) || 'Siswa';
   const studentPhotos = useMemo(() => resolveGasingFotoSiswaList(item), [item]);
-  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
-  const studentPhotoUrl = studentPhotos[selectedPhotoIdx] || studentPhotos[0] || '';
   const existingKoreksiList = useMemo(() => resolveGasingFotoKoreksiList(item), [item]);
-  const existingKoreksiUrl =
-    existingKoreksiList[selectedPhotoIdx] || existingKoreksiList[0] || '';
 
   const [bgSourceMode, setBgSourceMode] = useState<'siswa' | 'koreksi'>(
-    studentPhotos.length > 0 ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa'
+    studentPhotos.length > 0 ? 'siswa' : existingKoreksiList.length > 0 ? 'koreksi' : 'siswa'
   );
-
-  const rawPhotoUrl =
-    bgSourceMode === 'koreksi' && existingKoreksiUrl
-      ? existingKoreksiUrl
-      : studentPhotoUrl || existingKoreksiUrl;
-
-  const openPhotoUrl = useMemo(() => toDriveFileOpenUrl(rawPhotoUrl), [rawPhotoUrl]);
-  const openKoreksiUrl = useMemo(
-    () => toDriveFileOpenUrl(existingKoreksiUrl),
-    [existingKoreksiUrl]
-  );
-  const candidates = useMemo(() => buildDriveImageCandidates(rawPhotoUrl), [rawPhotoUrl]);
-  const [candidateIdx, setCandidateIdx] = useState(0);
-  const [allImgFailed, setAllImgFailed] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [localBgUrl, setLocalBgUrl] = useState<string | null>(null);
-  const [corsBgImage, setCorsBgImage] = useState<HTMLImageElement | null>(null);
   const [manualUploadFile, setManualUploadFile] = useState<File | null>(null);
+  const [sheetDims, setSheetDims] = useState<Record<number, { width: number; height: number }>>({});
+  const [corsBgImages, setCorsBgImages] = useState<Record<number, HTMLImageElement | null>>({});
 
-  const displayBgUrl = localBgUrl || (!allImgFailed ? candidates[candidateIdx] || '' : '');
+  const activePhotoUrls = useMemo(() => {
+    if (localBgUrl) return [localBgUrl];
+    if (bgSourceMode === 'koreksi' && existingKoreksiList.length > 0) {
+      return existingKoreksiList;
+    }
+    if (studentPhotos.length > 0) return studentPhotos;
+    if (existingKoreksiList.length > 0) return existingKoreksiList;
+    return [];
+  }, [localBgUrl, bgSourceMode, existingKoreksiList, studentPhotos]);
+
+  const primaryPhotoUrl = activePhotoUrls[0] || '';
+  const openPhotoUrl = useMemo(() => toDriveFileOpenUrl(primaryPhotoUrl), [primaryPhotoUrl]);
+  const openKoreksiUrl = useMemo(
+    () => toDriveFileOpenUrl(existingKoreksiList[0] || ''),
+    [existingKoreksiList]
+  );
+
+  const stageGeometry = useMemo(() => {
+    if (activePhotoUrls.length === 0) {
+      return {
+        totalHeight: 900,
+        layouts: [] as Array<{ yHeader: number; headerHeight: number; yImg: number; imgHeight: number }>,
+      };
+    }
+
+    const isMulti = activePhotoUrls.length > 1;
+    const headerH = isMulti ? SHEET_HEADER_HEIGHT : 0;
+    const rawLayouts: Array<{ headerHeight: number; imgHeight: number }> = activePhotoUrls.map((_, idx) => {
+      const dim = sheetDims[idx];
+      const ratio = dim && dim.width > 0 && dim.height > 0 ? dim.height / dim.width : 0.75;
+      const imgHeight = Math.max(360, Math.min(3400, Math.round(CANVAS_WIDTH * ratio)));
+      return { headerHeight: headerH, imgHeight };
+    });
+
+    const fixedOverhead = rawLayouts.reduce(
+      (acc, l, idx) => acc + l.headerHeight + (idx < rawLayouts.length - 1 ? SHEET_GAP : 0),
+      0
+    );
+    const totalRawImgH = rawLayouts.reduce((acc, l) => acc + l.imgHeight, 0);
+    const maxImgBudget = Math.max(600, MAX_STAGE_HEIGHT - fixedOverhead);
+    const scaleFactor = totalRawImgH > maxImgBudget ? maxImgBudget / totalRawImgH : 1;
+
+    let curY = 0;
+    const layouts = rawLayouts.map((l, idx) => {
+      const scaledImgH = Math.max(240, Math.round(l.imgHeight * scaleFactor));
+      const yHeader = curY;
+      const yImg = curY + l.headerHeight;
+      curY = yImg + scaledImgH + (idx < rawLayouts.length - 1 ? SHEET_GAP : 0);
+      return {
+        yHeader,
+        headerHeight: l.headerHeight,
+        yImg,
+        imgHeight: scaledImgH,
+      };
+    });
+
+    return {
+      totalHeight: Math.max(700, curY),
+      layouts,
+    };
+  }, [activePhotoUrls, sheetDims]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const stageViewportRef = useRef<HTMLDivElement>(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
-  const sheetDrawingsRef = useRef<Record<number, ImageData>>({});
-  const sheetUndoRef = useRef<Record<number, ImageData[]>>({});
-  const dirtySheetsRef = useRef<Set<number>>(new Set());
+  const hasStrokesRef = useRef(false);
 
   useEffect(() => {
-    setSelectedPhotoIdx(0);
-    setBgSourceMode(studentPhotos.length > 0 ? 'siswa' : existingKoreksiList.length > 0 ? 'koreksi' : 'siswa');
+    hasStrokesRef.current = hasStrokes;
+  }, [hasStrokes]);
+
+  useEffect(() => {
+    setBgSourceMode(
+      studentPhotos.length > 0 ? 'siswa' : existingKoreksiList.length > 0 ? 'koreksi' : 'siswa'
+    );
     setLocalBgUrl(null);
     setManualUploadFile(null);
-    sheetDrawingsRef.current = {};
-    sheetUndoRef.current = {};
-    dirtySheetsRef.current = new Set();
+    setSheetDims({});
+    setCorsBgImages({});
     setUndoStack([]);
     setHasStrokes(false);
-  }, [item.ID_Gasing, studentPhotos.length, existingKoreksiList.length]);
-
-  useEffect(() => {
-    setCandidateIdx(0);
-    setAllImgFailed(false);
+    setInteractionMode('draw');
     setReloadTick(0);
-  }, [item.ID_Gasing, rawPhotoUrl]);
+  }, [item.ID_Gasing, studentPhotos.length, existingKoreksiList.length]);
 
   const handleReloadPhoto = useCallback(() => {
     setLocalBgUrl(null);
-    setCandidateIdx(0);
-    setAllImgFailed(false);
     setReloadTick((t) => t + 1);
   }, []);
 
-  // Try loading background image sequentially with CORS so we can merge photo + teacher ink on export
+  const handleSheetDimensions = useCallback((idx: number, w: number, h: number) => {
+    setSheetDims((prev) => {
+      const existing = prev[idx];
+      if (existing && existing.width === w && existing.height === h) return prev;
+      return { ...prev, [idx]: { width: w, height: h } };
+    });
+  }, []);
+
+  // Preload CORS images in background so we can merge all sheets + strokes cleanly on save
   useEffect(() => {
-    setCorsBgImage(null);
-    const urlsToTry = localBgUrl ? [localBgUrl] : candidates;
-    if (urlsToTry.length === 0) return;
-
     let cancelled = false;
-    let tryIdx = 0;
+    setCorsBgImages({});
+    if (activePhotoUrls.length === 0) return;
 
-    const attemptLoad = () => {
-      if (cancelled || tryIdx >= urlsToTry.length) return;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.referrerPolicy = 'no-referrer';
-      img.onload = () => {
-        if (!cancelled) setCorsBgImage(img);
-      };
-      img.onerror = () => {
-        tryIdx += 1;
-        if (!cancelled && tryIdx < urlsToTry.length) {
-          attemptLoad();
-        }
-      };
-      img.src = urlsToTry[tryIdx];
-    };
+    Promise.all(
+      activePhotoUrls.map(async (url, idx) => {
+        const img = await loadCorsImageFromUrl(url);
+        return [idx, img] as const;
+      })
+    ).then((pairs) => {
+      if (cancelled) return;
+      const next: Record<number, HTMLImageElement | null> = {};
+      pairs.forEach(([idx, img]) => {
+        next[idx] = img;
+      });
+      setCorsBgImages(next);
+    });
 
-    attemptLoad();
     return () => {
       cancelled = true;
     };
-  }, [localBgUrl, candidates, reloadTick]);
+  }, [activePhotoUrls, reloadTick]);
 
-  // Initialize crisp canvas resolution
+  // Keep canvas logical height synchronized with stageGeometry without wiping strokes
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    canvas.width = 1200;
-    canvas.height = 900;
+    const targetH = stageGeometry.totalHeight;
+    if (canvas.width === CANVAS_WIDTH && canvas.height === targetH) return;
+
+    let backup: HTMLCanvasElement | null = null;
+    if (hasStrokesRef.current && canvas.width > 0 && canvas.height > 0) {
+      backup = document.createElement('canvas');
+      backup.width = canvas.width;
+      backup.height = canvas.height;
+      const bCtx = backup.getContext('2d');
+      bCtx?.drawImage(canvas, 0, 0);
+    }
+
+    canvas.width = CANVAS_WIDTH;
+    canvas.height = targetH;
     const ctx = canvas.getContext('2d');
     if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (backup) {
+        ctx.drawImage(backup, 0, 0);
+      }
+    }
+  }, [stageGeometry.totalHeight]);
+
+  // Clear canvas only when switching to another submission
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
   }, [item.ID_Gasing]);
 
-  const handleSwitchPhotoSheet = useCallback(
-    (nextIdx: number, nextMode: 'siswa' | 'koreksi' = 'siswa') => {
-      const canvas = canvasRef.current;
-      const ctx = canvas?.getContext('2d');
-      if (canvas && ctx) {
-        if (hasStrokes) {
-          sheetDrawingsRef.current[selectedPhotoIdx] = ctx.getImageData(
-            0,
-            0,
-            canvas.width,
-            canvas.height
-          );
-          dirtySheetsRef.current.add(selectedPhotoIdx);
-        } else {
-          delete sheetDrawingsRef.current[selectedPhotoIdx];
-          dirtySheetsRef.current.delete(selectedPhotoIdx);
-        }
-        sheetUndoRef.current[selectedPhotoIdx] = undoStack;
-
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        const savedNext = sheetDrawingsRef.current[nextIdx];
-        if (savedNext) {
-          ctx.putImageData(savedNext, 0, 0);
-        }
-      }
-
-      const nextHasStrokes = dirtySheetsRef.current.has(nextIdx);
-      setUndoStack(sheetUndoRef.current[nextIdx] || []);
-      setHasStrokes(nextHasStrokes);
-      setBgSourceMode(nextMode);
-      setSelectedPhotoIdx(nextIdx);
-      setLocalBgUrl(null);
-    },
-    [hasStrokes, selectedPhotoIdx, undoStack]
-  );
+  const jumpToSheet = (idx: number) => {
+    const viewport = stageViewportRef.current;
+    const layout = stageGeometry.layouts[idx];
+    if (!viewport || !layout) return;
+    const ratio = layout.yHeader / Math.max(1, stageGeometry.totalHeight);
+    viewport.scrollTo({
+      top: Math.max(0, Math.round(viewport.scrollHeight * ratio) - 8),
+      behavior: 'smooth',
+    });
+  };
 
   const pushUndoSnapshot = useCallback(() => {
     const canvas = canvasRef.current;
@@ -233,11 +378,20 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx || undoStack.length === 0) return;
     const previous = undoStack[undoStack.length - 1];
-    ctx.putImageData(previous, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (previous.width === canvas.width && previous.height === canvas.height) {
+      ctx.putImageData(previous, 0, 0);
+    } else {
+      const temp = document.createElement('canvas');
+      temp.width = previous.width;
+      temp.height = previous.height;
+      const tCtx = temp.getContext('2d');
+      tCtx?.putImageData(previous, 0, 0);
+      ctx.drawImage(temp, 0, 0);
+    }
     setUndoStack((prev) => prev.slice(0, -1));
     if (undoStack.length <= 1) {
       setHasStrokes(false);
-      dirtySheetsRef.current.delete(selectedPhotoIdx);
     }
   };
 
@@ -248,15 +402,13 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     pushUndoSnapshot();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     setHasStrokes(false);
-    dirtySheetsRef.current.delete(selectedPhotoIdx);
-    delete sheetDrawingsRef.current[selectedPhotoIdx];
   };
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
     return {
       x: (e.clientX - rect.left) * scaleX,
       y: (e.clientY - rect.top) * scaleY,
@@ -318,6 +470,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (interactionMode === 'scroll') return;
     e.preventDefault();
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -336,7 +489,6 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     isDrawingRef.current = true;
     lastPointRef.current = pt;
 
-    // Draw initial dot for taps
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -362,7 +514,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current || !lastPointRef.current) return;
+    if (interactionMode === 'scroll' || !isDrawingRef.current || !lastPointRef.current) return;
     e.preventDefault();
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -422,141 +574,98 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const loadCorsImageFromUrl = async (rawUrl: string): Promise<HTMLImageElement | null> => {
-    const urls = buildDriveImageCandidates(rawUrl);
-    for (const url of urls) {
-      const loaded = await new Promise<HTMLImageElement | null>((resolve) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.referrerPolicy = 'no-referrer';
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = url;
-      });
-      if (loaded) return loaded;
-    }
-    return null;
-  };
-
-  const renderCompositePngDataUrl = (
-    bgImg: HTMLImageElement | null,
-    strokeImageData: ImageData | null,
-    fallbackCanvas: HTMLCanvasElement | null
-  ): string | null => {
-    const width = fallbackCanvas?.width || 1200;
-    const height = fallbackCanvas?.height || 900;
+  const renderUnifiedCompositeDataUrl = async (): Promise<string | null> => {
+    const canvas = canvasRef.current;
+    const exportWidth = CANVAS_WIDTH;
+    const exportHeight = stageGeometry.totalHeight;
 
     const exportCanvas = document.createElement('canvas');
-    exportCanvas.width = width;
-    exportCanvas.height = height;
+    exportCanvas.width = exportWidth;
+    exportCanvas.height = exportHeight;
     const ctx = exportCanvas.getContext('2d');
     if (!ctx) return null;
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+    ctx.fillRect(0, 0, exportWidth, exportHeight);
 
-    if (bgImg) {
-      const imgRatio = bgImg.naturalWidth / Math.max(1, bgImg.naturalHeight);
-      const canvasRatio = exportCanvas.width / exportCanvas.height;
-      let drawW = exportCanvas.width;
-      let drawH = exportCanvas.height;
-      let offsetX = 0;
-      let offsetY = 0;
-      if (imgRatio > canvasRatio) {
-        drawH = exportCanvas.width / imgRatio;
-        offsetY = (exportCanvas.height - drawH) / 2;
-      } else {
-        drawW = exportCanvas.height * imgRatio;
-        offsetX = (exportCanvas.width - drawW) / 2;
+    if (activePhotoUrls.length > 0) {
+      for (let i = 0; i < activePhotoUrls.length; i += 1) {
+        const layout = stageGeometry.layouts[i];
+        if (!layout) continue;
+
+        if (activePhotoUrls.length > 1 && layout.headerHeight > 0) {
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(0, layout.yHeader, exportWidth, layout.headerHeight);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 20px sans-serif';
+          ctx.fillText(
+            `Lembar ${i + 1} dari ${activePhotoUrls.length}`,
+            18,
+            layout.yHeader + 29
+          );
+        }
+
+        const bgImg = corsBgImages[i] || (await loadCorsImageFromUrl(activePhotoUrls[i]));
+        if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
+          const imgRatio = bgImg.naturalWidth / bgImg.naturalHeight;
+          const boxRatio = exportWidth / Math.max(1, layout.imgHeight);
+          let drawW = exportWidth;
+          let drawH = layout.imgHeight;
+          let offsetX = 0;
+          let offsetY = layout.yImg;
+          if (imgRatio > boxRatio) {
+            drawH = exportWidth / imgRatio;
+            offsetY = layout.yImg + (layout.imgHeight - drawH) / 2;
+          } else {
+            drawW = layout.imgHeight * imgRatio;
+            offsetX = (exportWidth - drawW) / 2;
+          }
+          ctx.drawImage(bgImg, offsetX, offsetY, drawW, drawH);
+        }
       }
-      ctx.drawImage(bgImg, offsetX, offsetY, drawW, drawH);
     }
 
-    if (strokeImageData) {
-      const tempCanvas = document.createElement('canvas');
-      tempCanvas.width = strokeImageData.width;
-      tempCanvas.height = strokeImageData.height;
-      const tCtx = tempCanvas.getContext('2d');
-      if (tCtx) {
-        tCtx.putImageData(strokeImageData, 0, 0);
-        ctx.drawImage(tempCanvas, 0, 0);
-      }
-    } else if (fallbackCanvas) {
-      ctx.drawImage(fallbackCanvas, 0, 0);
+    if (canvas) {
+      ctx.drawImage(canvas, 0, 0, exportWidth, exportHeight);
     }
 
     if (nilaiGuru.trim() !== '') {
       ctx.save();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
       ctx.strokeStyle = '#DC2626';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.roundRect(exportCanvas.width - 210, 24, 184, 74, 14);
+      ctx.roundRect(exportWidth - 210, 24, 184, 74, 14);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#DC2626';
       ctx.font = 'bold 18px sans-serif';
-      ctx.fillText('NILAI GURU', exportCanvas.width - 190, 52);
+      ctx.fillText('NILAI GURU', exportWidth - 190, 52);
       ctx.font = 'bold 34px monospace';
-      ctx.fillText(nilaiGuru.trim(), exportCanvas.width - 190, 86);
+      ctx.fillText(nilaiGuru.trim(), exportWidth - 190, 86);
       ctx.restore();
     }
 
-    return exportCanvas.toDataURL('image/png');
+    return exportCanvas.toDataURL('image/jpeg', 0.88);
   };
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nilaiGuru.trim()) return;
 
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext('2d');
-    if (canvas && ctx) {
-      if (hasStrokes) {
-        sheetDrawingsRef.current[selectedPhotoIdx] = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        dirtySheetsRef.current.add(selectedPhotoIdx);
-      } else {
-        delete sheetDrawingsRef.current[selectedPhotoIdx];
-        dirtySheetsRef.current.delete(selectedPhotoIdx);
-      }
-    }
-
     let fileBase64 = '';
     let fileName = '';
     let mimeType = '';
     let localPreviewDataUrl = '';
-    const annotatedFiles: Array<{ fileBase64: string; fileName: string; mimeType: string }> = [];
 
-    const dirtyIndices = Array.from(dirtySheetsRef.current).sort((a, b) => a - b);
-
-    if (dirtyIndices.length > 0) {
-      for (const sIdx of dirtyIndices) {
-        const bgUrl = studentPhotos[sIdx] || existingKoreksiList[sIdx] || '';
-        const bgImg =
-          sIdx === selectedPhotoIdx
-            ? corsBgImage
-            : bgUrl
-            ? await loadCorsImageFromUrl(bgUrl)
-            : null;
-        const dataUrl = renderCompositePngDataUrl(
-          bgImg,
-          sheetDrawingsRef.current[sIdx] || null,
-          sIdx === selectedPhotoIdx ? canvas : null
-        );
-        if (dataUrl) {
-          if (!localPreviewDataUrl) localPreviewDataUrl = dataUrl;
-          annotatedFiles.push({
-            fileBase64: dataUrl.split(',')[1] || '',
-            fileName: `koreksi_${item.ID_Gasing}_L${sIdx + 1}_${Date.now()}.png`,
-            mimeType: 'image/png',
-          });
-        }
-      }
-      if (annotatedFiles.length > 0) {
-        fileBase64 = annotatedFiles[0].fileBase64;
-        fileName = annotatedFiles[0].fileName;
-        mimeType = annotatedFiles[0].mimeType;
+    if (hasStrokes) {
+      const dataUrl = await renderUnifiedCompositeDataUrl();
+      if (dataUrl) {
+        localPreviewDataUrl = dataUrl;
+        fileBase64 = dataUrl.split(',')[1] || '';
+        fileName = `koreksi_${item.ID_Gasing}_${Date.now()}.jpg`;
+        mimeType = 'image/jpeg';
       }
     } else if (manualUploadFile) {
       const enc = await fileToBase64(manualUploadFile);
@@ -573,7 +682,6 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       fileName,
       mimeType,
       localPreviewDataUrl,
-      ...(annotatedFiles.length > 0 ? { files: annotatedFiles } : {}),
     });
   };
 
@@ -603,7 +711,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {rawPhotoUrl && (
+            {primaryPhotoUrl && (
               <>
                 <button
                   type="button"
@@ -635,67 +743,47 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
           </div>
         </div>
 
-        {/* Body: Left Interactive Canvas + Right Score & Feedback */}
+        {/* Body: Left Unified Interactive Canvas + Right Score & Feedback */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 p-5">
-          {/* Left: Canvas Corat-Coret (Mouse, Pentouch, Touch) */}
+          {/* Left: Unified Canvas Corat-Coret (Mouse, Pentouch, Touch) */}
           <div className="lg:col-span-8 flex flex-col gap-3">
-            {studentPhotos.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-700">
-                    Semua Lembar Foto Siswa ({studentPhotos.length} Foto)
+            {activePhotoUrls.length > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-bold text-emerald-900 mr-1">
+                    {activePhotoUrls.length} Lembar dalam 1 Kanvas:
                   </span>
-                  {studentPhotos.length > 1 && (
-                    <span className="text-[11px] text-slate-500">
-                      Klik lembar untuk melihat atau mencoret-coret
-                    </span>
-                  )}
+                  {activePhotoUrls.map((_, idx) => (
+                    <button
+                      key={`jump-sheet-${idx}`}
+                      type="button"
+                      onClick={() => jumpToSheet(idx)}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                    >
+                      Lembar {idx + 1}
+                    </button>
+                  ))}
                 </div>
-                <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-                  {studentPhotos.map((pUrl, idx) => {
-                    const isSelected = bgSourceMode === 'siswa' && selectedPhotoIdx === idx;
-                    return (
-                      <button
-                        key={`modal-sheet-${idx}`}
-                        type="button"
-                        onClick={() => handleSwitchPhotoSheet(idx, 'siswa')}
-                        className={`relative shrink-0 rounded-xl overflow-hidden border-2 ui-smooth text-left ${
-                          isSelected
-                            ? 'border-emerald-600 ring-2 ring-emerald-200 shadow-sm'
-                            : 'border-slate-200 hover:border-emerald-400'
-                        }`}
-                      >
-                        <div className="w-24 h-16 bg-slate-100 flex items-center justify-center">
-                          <DriveImage
-                            src={pUrl}
-                            alt={`Foto Lembar ${idx + 1} ${resolvedNama}`}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        <span
-                          className={`block px-2 py-0.5 text-[10px] font-bold text-center ${
-                            isSelected
-                              ? 'bg-emerald-700 text-white'
-                              : 'bg-slate-50 text-slate-700'
-                          }`}
-                        >
-                          Lembar {idx + 1}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <span className="text-[11px] text-emerald-800">
+                  Gulir ke bawah untuk mencoret lembar berikutnya
+                </span>
               </div>
             )}
+
             {/* Annotation Toolbar */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2">
               {/* Tool selector */}
               <div className="flex flex-wrap items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setTool('pen')}
+                  onClick={() => {
+                    setInteractionMode('draw');
+                    setTool('pen');
+                  }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    tool === 'pen' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 border border-slate-200'
+                    interactionMode === 'draw' && tool === 'pen'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-white text-slate-700 border border-slate-200'
                   }`}
                 >
                   <PenTool className="w-3.5 h-3.5" />
@@ -703,9 +791,12 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTool('highlighter')}
+                  onClick={() => {
+                    setInteractionMode('draw');
+                    setTool('highlighter');
+                  }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    tool === 'highlighter'
+                    interactionMode === 'draw' && tool === 'highlighter'
                       ? 'bg-slate-900 text-white'
                       : 'bg-white text-slate-700 border border-slate-200'
                   }`}
@@ -715,9 +806,12 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTool('eraser')}
+                  onClick={() => {
+                    setInteractionMode('draw');
+                    setTool('eraser');
+                  }}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    tool === 'eraser'
+                    interactionMode === 'draw' && tool === 'eraser'
                       ? 'bg-slate-900 text-white'
                       : 'bg-white text-slate-700 border border-slate-200'
                   }`}
@@ -727,10 +821,13 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTool('stamp_check')}
+                  onClick={() => {
+                    setInteractionMode('draw');
+                    setTool('stamp_check');
+                  }}
                   title="Tap kanvas untuk cap Benar"
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    tool === 'stamp_check'
+                    interactionMode === 'draw' && tool === 'stamp_check'
                       ? 'bg-emerald-700 text-white'
                       : 'bg-white text-emerald-700 border border-emerald-200'
                   }`}
@@ -740,10 +837,13 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTool('stamp_cross')}
+                  onClick={() => {
+                    setInteractionMode('draw');
+                    setTool('stamp_cross');
+                  }}
                   title="Tap kanvas untuk cap Salah / Perbaiki"
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    tool === 'stamp_cross'
+                    interactionMode === 'draw' && tool === 'stamp_cross'
                       ? 'bg-rose-700 text-white'
                       : 'bg-white text-rose-700 border border-rose-200'
                   }`}
@@ -753,16 +853,32 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setTool('stamp_star')}
+                  onClick={() => {
+                    setInteractionMode('draw');
+                    setTool('stamp_star');
+                  }}
                   title="Tap kanvas untuk cap Bintang"
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                    tool === 'stamp_star'
+                    interactionMode === 'draw' && tool === 'stamp_star'
                       ? 'bg-amber-500 text-white'
                       : 'bg-white text-amber-700 border border-amber-200'
                   }`}
                 >
                   <Star className="w-3.5 h-3.5 fill-current" />
                   <span>Cap ★</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInteractionMode((m) => (m === 'draw' ? 'scroll' : 'draw'))}
+                  title="Aktifkan mode geser layar di perangkat sentuh"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    interactionMode === 'scroll'
+                      ? 'bg-sky-700 text-white'
+                      : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Hand className="w-3.5 h-3.5" />
+                  <span>{interactionMode === 'scroll' ? 'Mode Geser Aktif' : 'Geser'}</span>
                 </button>
               </div>
 
@@ -774,7 +890,10 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                       key={sw.value}
                       type="button"
                       aria-label={`Warna ${sw.name}`}
-                      onClick={() => setColor(sw.value)}
+                      onClick={() => {
+                        setInteractionMode('draw');
+                        setColor(sw.value);
+                      }}
                       style={{ backgroundColor: sw.value }}
                       className={`w-5 h-5 rounded-full border-2 transition-transform ${
                         color === sw.value ? 'border-slate-900 scale-115' : 'border-white'
@@ -822,74 +941,74 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
               </div>
             </div>
 
-            {/* Interactive Canvas Stage */}
+            {/* Interactive Unified Scrollable Canvas Stage */}
             <div
-              ref={containerRef}
-              className="relative w-full aspect-[4/3] rounded-xl border border-slate-300 bg-slate-100 overflow-hidden select-none"
+              ref={stageViewportRef}
+              className="relative w-full max-h-[60vh] overflow-y-auto rounded-xl border border-slate-300 bg-slate-100 select-none"
             >
-              {displayBgUrl ? (
-                <img
-                  key={`${displayBgUrl}-${reloadTick}`}
-                  src={displayBgUrl}
-                  alt={`Lembar jawaban ${resolvedNama}`}
-                  referrerPolicy="no-referrer"
-                  onLoad={() => setAllImgFailed(false)}
-                  onError={() => {
-                    if (!localBgUrl && candidateIdx < candidates.length - 1) {
-                      setCandidateIdx((i) => i + 1);
-                    } else if (!localBgUrl) {
-                      setAllImgFailed(true);
-                    }
-                  }}
-                  className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-                />
-              ) : rawPhotoUrl ? (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs text-slate-600">
-                  <p className="font-semibold text-slate-700">
-                    Pratinjau foto Google Drive belum dapat dimuat di kanvas.
-                  </p>
-                  <div className="relative z-20 flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleReloadPhoto}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>Muat Ulang Foto</span>
-                    </button>
-                    <a
-                      href={openPhotoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-sky-800 bg-white border border-sky-200 rounded-lg hover:bg-sky-50"
-                    >
-                      <span>Buka Foto Asli</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
+              <div
+                className="relative w-full bg-white"
+                style={{ aspectRatio: `${CANVAS_WIDTH} / ${stageGeometry.totalHeight}` }}
+              >
+                {activePhotoUrls.length > 0 ? (
+                  stageGeometry.layouts.map((layout, idx) => (
+                    <React.Fragment key={`unified-sheet-${idx}-${activePhotoUrls[idx]}`}>
+                      {activePhotoUrls.length > 1 && layout.headerHeight > 0 && (
+                        <div
+                          style={{
+                            top: `${(layout.yHeader / stageGeometry.totalHeight) * 100}%`,
+                            height: `${(layout.headerHeight / stageGeometry.totalHeight) * 100}%`,
+                          }}
+                          className="absolute inset-x-0 px-3 bg-slate-800 text-white flex items-center justify-between text-xs font-bold pointer-events-none"
+                        >
+                          <span>
+                            Lembar {idx + 1} dari {activePhotoUrls.length}
+                          </span>
+                          <span className="text-[11px] font-normal text-slate-300">
+                            1 Pekerjaan Utuh
+                          </span>
+                        </div>
+                      )}
+                      <SheetStageBg
+                        rawUrl={activePhotoUrls[idx]}
+                        reloadTick={reloadTick}
+                        alt={`Lembar jawaban ${resolvedNama} (${idx + 1})`}
+                        style={{
+                          top: `${(layout.yImg / stageGeometry.totalHeight) * 100}%`,
+                          height: `${(layout.imgHeight / stageGeometry.totalHeight) * 100}%`,
+                        }}
+                        onDimensions={(w, h) => handleSheetDimensions(idx, w, h)}
+                        onReloadRequest={handleReloadPhoto}
+                      />
+                    </React.Fragment>
+                  ))
+                ) : (
+                  <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500 pointer-events-none">
+                    Tidak ada pratinjau foto · Gunakan kanvas ini untuk corat-coret langsung
                   </div>
-                </div>
-              ) : (
-                <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500 pointer-events-none">
-                  Tidak ada pratinjau foto · Gunakan kanvas ini untuk corat-coret langsung
-                </div>
-              )}
+                )}
 
-              <canvas
-                ref={canvasRef}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerUp}
-                className="relative z-10 w-full h-full touch-none cursor-crosshair"
-              />
+                <canvas
+                  ref={canvasRef}
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
+                  className={`absolute inset-0 z-10 w-full h-full ${
+                    interactionMode === 'scroll'
+                      ? 'pointer-events-none cursor-grab'
+                      : 'touch-none cursor-crosshair'
+                  }`}
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <span>
-                Mendukung Mouse, Stylus / Pen-Touch (peka tekanan), dan Sentuhan Layar.
+                Mendukung Mouse, Stylus / Pen-Touch, dan Sentuhan Layar. Gunakan tombol Geser jika menggulir di tablet/HP.
               </span>
               <div className="flex flex-wrap items-center gap-3">
-                {rawPhotoUrl && (
+                {primaryPhotoUrl && (
                   <button
                     type="button"
                     onClick={handleReloadPhoto}
@@ -931,7 +1050,6 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                   className="w-full px-3.5 py-2.5 text-lg font-bold font-mono bg-white border border-slate-300 rounded-xl focus:outline-none focus:border-emerald-600"
                 />
 
-                {/* Quick score buttons for rapid tablet/pen grading */}
                 <div className="flex flex-wrap gap-1.5 mt-2">
                   {[100, 95, 90, 85, 80, 75, 70].map((preset) => (
                     <button
@@ -981,11 +1099,11 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
 
               <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 leading-relaxed">
                 {hasStrokes
-                  ? 'Coretan pada kanvas akan otomatis digabung dan diunggah sebagai Foto Koreksi Guru.'
+                  ? 'Seluruh lembar dan coretan pada kanvas akan otomatis digabung menjadi 1 gambar Foto Koreksi Guru.'
                   : 'Anda dapat langsung memberi nilai & catatan, atau mencoret-coret kanvas di sebelah kiri.'}
               </div>
 
-              {existingKoreksiUrl && (
+              {existingKoreksiList.length > 0 && (
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-emerald-900">
@@ -1003,7 +1121,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                   </div>
                   <div className="w-full h-28 rounded-lg overflow-hidden border border-emerald-200 bg-white flex items-center justify-center">
                     <DriveImage
-                      src={existingKoreksiUrl}
+                      src={existingKoreksiList[0]}
                       alt={`Hasil koreksi ${resolvedNama}`}
                       className="w-full h-full object-contain"
                       fallback={
@@ -1013,7 +1131,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                       }
                     />
                   </div>
-                  {studentPhotoUrl && (
+                  {studentPhotos.length > 0 && (
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"

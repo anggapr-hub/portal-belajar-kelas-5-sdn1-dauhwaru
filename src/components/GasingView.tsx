@@ -17,6 +17,7 @@ import {
   deduplicateHasilGasing,
   extractGasingInstruksi,
   extractGasingRawSoal,
+  fileToBase64,
   formatWaktuIndo,
   gasPost,
   getGasingPackageId,
@@ -159,6 +160,97 @@ export const GasingView: React.FC<GasingViewProps> = ({
     setSelectedFiles((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const loadImageElementFromFile = (file: File): Promise<HTMLImageElement | null> =>
+    new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+
+  const mergeGasingPhotosToSingleFile = async (
+    files: File[],
+    studentLabel: string
+  ): Promise<File> => {
+    if (files.length <= 1) return files[0];
+    const loaded = (await Promise.all(files.map((f) => loadImageElementFromFile(f)))).filter(
+      (img): img is HTMLImageElement => img !== null && img.naturalWidth > 0 && img.naturalHeight > 0
+    );
+    if (loaded.length <= 1) {
+      return files[0];
+    }
+
+    const headerH = 44;
+    const gapY = 16;
+    let targetW = loaded.length <= 3 ? 1200 : 1000;
+
+    const computeRawHeight = (w: number) =>
+      loaded.reduce((acc, img, i) => {
+        const scaledH = Math.max(240, Math.round(w * (img.naturalHeight / img.naturalWidth)));
+        return acc + headerH + scaledH + (i < loaded.length - 1 ? gapY : 0);
+      }, 0);
+
+    let totalH = computeRawHeight(targetW);
+    if (totalH > 4600) {
+      const shrink = 4600 / totalH;
+      targetW = Math.max(720, Math.round(targetW * shrink));
+      totalH = computeRawHeight(targetW);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = totalH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return files[0];
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    let curY = 0;
+    loaded.forEach((img, idx) => {
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(0, curY, targetW, headerH);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(`Lembar ${idx + 1} dari ${loaded.length}`, 18, curY + 29);
+
+      curY += headerH;
+      const drawH = Math.max(240, Math.round(targetW * (img.naturalHeight / img.naturalWidth)));
+      ctx.drawImage(img, 0, curY, targetW, drawH);
+      curY += drawH + gapY;
+    });
+
+    const slugName = studentLabel
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '') || 'siswa';
+    const outName = `gasing_${slugName}_${loaded.length}lembar_${Date.now()}.jpg`;
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85)
+    );
+    if (blob) {
+      return new File([blob], outName, { type: 'image/jpeg' });
+    }
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const byteString = atob(dataUrl.split(',')[1] || '');
+    const ab = new ArrayBuffer(byteString.length);
+    const ia = new Uint8Array(ab);
+    for (let i = 0; i < byteString.length; i += 1) {
+      ia[i] = byteString.charCodeAt(i);
+    }
+    return new File([ab], outName, { type: 'image/jpeg' });
+  };
+
   const handleSubmitGasing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentPaket) {
@@ -180,18 +272,20 @@ export const GasingView: React.FC<GasingViewProps> = ({
 
     setSubmitting(true);
     try {
-      const encodedList = await Promise.all(
-        selectedFiles.map((item) => compressImageToBase64(item.file))
-      );
+      const rawFiles = selectedFiles.map((item) => item.file);
+      const uploadedCount = rawFiles.length;
+      const singleUnifiedFile =
+        rawFiles.length > 1
+          ? await mergeGasingPhotosToSingleFile(rawFiles, namaSiswa)
+          : rawFiles[0];
+
+      const primaryFile =
+        rawFiles.length > 1
+          ? await fileToBase64(singleUnifiedFile)
+          : await compressImageToBase64(singleUnifiedFile);
+
       const idGasing = `HG-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       const paketId = getGasingPackageId(currentPaket);
-      const primaryFile = encodedList[0];
-      const filesPayload = encodedList.map((item) => ({
-        fileBase64: item.base64,
-        base64: item.base64,
-        fileName: item.fileName,
-        mimeType: item.mimeType,
-      }));
 
       const primaryRes = await gasPost<Record<string, unknown>>('submitGasingSiswa', {
         ID_Gasing: idGasing,
@@ -205,7 +299,6 @@ export const GasingView: React.FC<GasingViewProps> = ({
         fileBase64: primaryFile.base64,
         fileName: primaryFile.fileName,
         mimeType: primaryFile.mimeType,
-        files: filesPayload,
         targetFolder: '04_Aset_Soal_&_GASING/GASING_01_Hasil_Siswa',
       });
 
@@ -215,80 +308,12 @@ export const GasingView: React.FC<GasingViewProps> = ({
         primaryRes.data?.File_URL ??
         primaryRes.data?.url ??
         '';
-      let collectedUrls = parseMultiImageUrls(returnedRaw);
-
-      // Fallback when older Kode.gs only handles single fileBase64 and ignores payload.files
-      if (encodedList.length > 1 && collectedUrls.length < encodedList.length) {
-        const extraUrls: string[] = [];
-        const tempIds: string[] = [];
-        for (let i = 1; i < encodedList.length; i += 1) {
-          const tempId = `${idGasing}-P${i + 1}`;
-          tempIds.push(tempId);
-          try {
-            const extraRes = await gasPost<Record<string, unknown>>('submitGasingSiswa', {
-              ID_Gasing: tempId,
-              id: tempId,
-              Semester: currentPaket.Semester || 'Umum',
-              ID_Paket: paketId,
-              Judul_Paket: currentPaket.Judul || '',
-              Nama_Siswa: namaSiswa.trim(),
-              No_Absen: noAbsen.trim(),
-              Status: 'Belum Dikoreksi',
-              fileBase64: encodedList[i].base64,
-              fileName: encodedList[i].fileName,
-              mimeType: encodedList[i].mimeType,
-              targetFolder: '04_Aset_Soal_&_GASING/GASING_01_Hasil_Siswa',
-            });
-            const extraUrl = parseMultiImageUrls(
-              extraRes.data?.Link_Foto_Drive ??
-                extraRes.data?.Foto_Siswa_URL ??
-                extraRes.data?.File_URL ??
-                extraRes.data?.url ??
-                ''
-            )[0];
-            if (extraUrl) extraUrls.push(extraUrl);
-          } catch {
-            // Continue uploading remaining photos
-          }
-        }
-
-        if (extraUrls.length > 0) {
-          collectedUrls = Array.from(new Set([...collectedUrls, ...extraUrls]));
-          await gasPost('submitGasingSiswa', {
-            ID_Gasing: idGasing,
-            id: idGasing,
-            Semester: currentPaket.Semester || 'Umum',
-            ID_Paket: paketId,
-            Judul_Paket: currentPaket.Judul || '',
-            Nama_Siswa: namaSiswa.trim(),
-            No_Absen: noAbsen.trim(),
-            Status: 'Belum Dikoreksi',
-            Link_Foto_Drive: collectedUrls.join(' | '),
-            targetFolder: '04_Aset_Soal_&_GASING/GASING_01_Hasil_Siswa',
-          });
-          // Clean up temporary helper rows without trashing Drive files
-          await Promise.all(
-            tempIds.map((tid) =>
-              gasPost('deleteGasingHasil', {
-                id: tid,
-                ID_Gasing: tid,
-                kode: tid,
-                trashDriveFile: false,
-              }).catch(() => {})
-            )
-          );
-        }
-      }
-
+      const collectedUrls = parseMultiImageUrls(returnedRaw);
       const finalUrls =
-        collectedUrls.length >= encodedList.length
+        collectedUrls.length > 0
           ? collectedUrls
           : [
-              ...collectedUrls,
-              ...selectedFiles
-                .slice(collectedUrls.length)
-                .map((f) => f.previewUrl)
-                .filter(Boolean),
+              `data:${primaryFile.mimeType};base64,${primaryFile.base64}`,
             ];
       const finalLinkJoined = finalUrls.join(' | ');
 
@@ -308,12 +333,13 @@ export const GasingView: React.FC<GasingViewProps> = ({
         Status: 'Belum Dikoreksi',
       });
 
-      const uploadedCount = encodedList.length;
       setSelectedFiles([]);
       onNotify(
         'success',
         'Foto GASING berhasil dikirim',
-        `${uploadedCount} foto hasil pekerjaan Anda sudah masuk ke Panel Guru untuk diperiksa dan dinilai.`
+        uploadedCount > 1
+          ? `${uploadedCount} foto telah digabung menjadi 1 pekerjaan utuh dan masuk ke Panel Guru.`
+          : 'Foto hasil pekerjaan Anda sudah masuk ke Panel Guru untuk diperiksa dan dinilai.'
       );
       await onRefreshData();
       setActiveTab('hasil');

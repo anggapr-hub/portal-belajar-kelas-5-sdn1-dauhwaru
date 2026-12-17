@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  deduplicateHasilGasing,
   deepPick,
   extractGasingInstruksi,
   extractGasingRawSoal,
@@ -19,6 +20,7 @@ import {
   formatGasingSoalForEdit,
   formatWaktuIndo,
   gasPost,
+  getGasingBaseSubmissionId,
   getGasingHasilSyncKeys,
   getGasingPackageId,
   getGasingSoalSyncKeys,
@@ -81,14 +83,16 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   // Grade student submission modal state
   const [gradingItem, setGradingItem] = useState<HasilGasingItem | null>(null);
 
+  const deduplicatedHasil = useMemo(() => deduplicateHasilGasing(hasilGasing), [hasilGasing]);
+
   const sudahDikoreksiCount = useMemo(
-    () => hasilGasing.filter((item) => String(item.Nilai_Guru ?? '').trim() !== '').length,
-    [hasilGasing]
+    () => deduplicatedHasil.filter((item) => String(item.Nilai_Guru ?? '').trim() !== '').length,
+    [deduplicatedHasil]
   );
-  const belumDikoreksiCount = hasilGasing.length - sudahDikoreksiCount;
+  const belumDikoreksiCount = deduplicatedHasil.length - sudahDikoreksiCount;
 
   const filteredSubmissions = useMemo(() => {
-    return [...hasilGasing]
+    return [...deduplicatedHasil]
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
       .filter((item) => {
         const sudah = String(item.Nilai_Guru ?? '').trim() !== '';
@@ -96,7 +100,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         if (statusFilter === 'sudah') return sudah;
         return true;
       });
-  }, [hasilGasing, statusFilter]);
+  }, [deduplicatedHasil, statusFilter]);
 
   const resetSoalForm = () => {
     setEditingGasingId(null);
@@ -279,23 +283,46 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
       const fileIds = [...siswaFileIds, ...koreksiFileIds].filter(Boolean);
       const linkDrives = [...fotoSiswaList, ...fotoKoreksiList].filter(Boolean);
 
-      await gasPost('deleteGasingHasil', {
-        id: item.ID_Gasing,
-        ID_Gasing: item.ID_Gasing,
-        kode: item.ID_Gasing,
-        fileId: siswaFileIds[0] || koreksiFileId,
-        koreksiFileId,
-        fileIds,
-        linkDrive: fotoSiswa || fotoKoreksi,
-        Link_Drive: fotoSiswa || fotoKoreksi,
-        Link_Foto_Drive: item.Link_Foto_Drive || fotoSiswa,
-        Link_Foto_Koreksi: fotoKoreksi,
-        linkDrives,
-        trashDriveFile: true,
-      });
+      const idsToDelete = Array.from(
+        new Set(
+          [item.ID_Gasing, ...(Array.isArray(item._mergedIds) ? item._mergedIds : [])]
+            .map((id) => String(id || '').trim())
+            .filter(Boolean)
+        )
+      );
 
+      for (let i = 0; i < idsToDelete.length; i += 1) {
+        const targetId = idsToDelete[i];
+        await gasPost('deleteGasingHasil', {
+          id: targetId,
+          ID_Gasing: targetId,
+          kode: targetId,
+          ...(i === 0
+            ? {
+                fileId: siswaFileIds[0] || koreksiFileId,
+                koreksiFileId,
+                fileIds,
+                linkDrive: fotoSiswa || fotoKoreksi,
+                Link_Drive: fotoSiswa || fotoKoreksi,
+                Link_Foto_Drive: item.Link_Foto_Drive || fotoSiswa,
+                Link_Foto_Koreksi: fotoKoreksi,
+                linkDrives,
+                trashDriveFile: true,
+              }
+            : { trashDriveFile: false }),
+        });
+      }
+
+      const idDeleteSet = new Set(idsToDelete);
+      const baseTarget = getGasingBaseSubmissionId(item.ID_Gasing);
       markItemsDeleted('gasingHasil', getGasingHasilSyncKeys(item));
-      onHasilGasingChange?.((prev) => prev.filter((h) => h.ID_Gasing !== item.ID_Gasing));
+      onHasilGasingChange?.((prev) =>
+        prev.filter(
+          (h) =>
+            !idDeleteSet.has(String(h.ID_Gasing || '').trim()) &&
+            getGasingBaseSubmissionId(h.ID_Gasing) !== baseTarget
+        )
+      );
       onNotify('success', 'Kiriman GASING dihapus', `Data ${namaSiswa} dan file Drive terkait telah dihapus.`);
       await onRefreshData();
     } catch (err) {
@@ -312,26 +339,28 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
     fileName: string;
     mimeType: string;
     localPreviewDataUrl?: string;
-    files?: Array<{
-      fileBase64: string;
-      fileName: string;
-      mimeType: string;
-    }>;
   }) => {
     if (!gradingItem) return;
     setSaving(true);
     try {
       const namaSiswa = resolveGasingNamaSiswa(gradingItem) || 'Siswa';
-      const filesList = payload.files && payload.files.length > 0 ? payload.files : [];
+      const primaryId = String(gradingItem.ID_Gasing || '').trim();
+      const mergedIds = Array.from(
+        new Set(
+          [primaryId, ...(Array.isArray(gradingItem._mergedIds) ? gradingItem._mergedIds : [])]
+            .map((id) => String(id || '').trim())
+            .filter(Boolean)
+        )
+      );
+
       const res = await gasPost<Record<string, unknown>>('gradeGasingGuru', {
-        ID_Gasing: gradingItem.ID_Gasing,
+        ID_Gasing: primaryId,
         Nilai_Guru: payload.nilaiGuru,
         Catatan_Guru: payload.catatanGuru,
         Status: 'Sudah Dikoreksi',
         fileBase64: payload.fileBase64,
         fileName: payload.fileName,
         mimeType: payload.mimeType,
-        ...(filesList.length > 0 ? { files: filesList } : {}),
         targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
       });
 
@@ -351,74 +380,68 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         ],
         ''
       );
-      let returnedUrls = parseMultiImageUrls(rawKoreksiFromServer);
-
-      // Sequential fallback if multiple annotated sheets were submitted on older Kode.gs
-      if (filesList.length > 1 && returnedUrls.length < filesList.length) {
-        const extraUrls: string[] = [];
-        for (let i = 1; i < filesList.length; i += 1) {
-          try {
-            const extraRes = await gasPost<Record<string, unknown>>('gradeGasingGuru', {
-              ID_Gasing: gradingItem.ID_Gasing,
-              Nilai_Guru: payload.nilaiGuru,
-              Catatan_Guru: payload.catatanGuru,
-              Status: 'Sudah Dikoreksi',
-              fileBase64: filesList[i].fileBase64,
-              fileName: filesList[i].fileName,
-              mimeType: filesList[i].mimeType,
-              targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
-            });
-            const u = parseMultiImageUrls(
-              deepPick(
-                extraRes.data || extraRes,
-                ['Link_Foto_Koreksi', 'Foto_Koreksi_URL', 'Link_Drive', 'File_URL', 'url'],
-                ''
-              )
-            )[0];
-            if (u) extraUrls.push(u);
-          } catch {
-            // Continue uploading remaining annotated sheets
-          }
-        }
-        if (extraUrls.length > 0) {
-          returnedUrls = Array.from(new Set([...returnedUrls, ...extraUrls]));
-          await gasPost('gradeGasingGuru', {
-            ID_Gasing: gradingItem.ID_Gasing,
-            Nilai_Guru: payload.nilaiGuru,
-            Catatan_Guru: payload.catatanGuru,
-            Status: 'Sudah Dikoreksi',
-            Link_Foto_Koreksi: returnedUrls.join(' | '),
-            targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
-          });
-        }
-      }
-
+      const returnedUrls = parseMultiImageUrls(rawKoreksiFromServer);
       const existingKoreksiList = resolveGasingFotoKoreksiList(gradingItem);
       const finalKoreksiUrls =
         returnedUrls.length > 0
-          ? returnedUrls
+          ? [returnedUrls[0]]
           : payload.localPreviewDataUrl
           ? [payload.localPreviewDataUrl]
           : existingKoreksiList;
-      const joinedKoreksi = finalKoreksiUrls.join(' | ');
+      const unifiedKoreksiUrl = finalKoreksiUrls[0] || '';
+
+      // Synchronize any legacy split helper rows (-P2, -P3) with the exact same single grade, note & correction URL
+      const extraIds = mergedIds.filter((id) => id !== primaryId);
+      if (extraIds.length > 0) {
+        await Promise.all(
+          extraIds.map((extraId) =>
+            gasPost('gradeGasingGuru', {
+              ID_Gasing: extraId,
+              Nilai_Guru: payload.nilaiGuru,
+              Catatan_Guru: payload.catatanGuru,
+              Status: 'Sudah Dikoreksi',
+              ...(returnedUrls[0] ? { Link_Foto_Koreksi: returnedUrls[0] } : {}),
+              targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
+            }).catch(() => {})
+          )
+        );
+      }
 
       const updatedItem: HasilGasingItem = {
         ...gradingItem,
         Nilai_Guru: payload.nilaiGuru,
         Catatan_Guru: payload.catatanGuru,
         Status: 'Sudah Dikoreksi',
-        ...(joinedKoreksi
+        ...(unifiedKoreksiUrl
           ? {
-              Link_Foto_Koreksi: joinedKoreksi,
-              Foto_Koreksi_URL: finalKoreksiUrls[0] || '',
+              Link_Foto_Koreksi: unifiedKoreksiUrl,
+              Foto_Koreksi_URL: unifiedKoreksiUrl,
             }
           : {}),
       };
 
       recordPendingSavedGasingHasil(updatedItem);
 
+      const mergedSet = new Set(mergedIds);
+      const baseTarget = getGasingBaseSubmissionId(primaryId);
       onHasilGasingChange?.((prev) =>
-        prev.map((h) => (h.ID_Gasing === gradingItem.ID_Gasing ? updatedItem : h))
+        prev.map((h) =>
+          mergedSet.has(String(h.ID_Gasing || '').trim()) ||
+          getGasingBaseSubmissionId(h.ID_Gasing) === baseTarget
+            ? {
+                ...h,
+                Nilai_Guru: payload.nilaiGuru,
+                Catatan_Guru: payload.catatanGuru,
+                Status: 'Sudah Dikoreksi',
+                ...(unifiedKoreksiUrl
+                  ? {
+                      Link_Foto_Koreksi: unifiedKoreksiUrl,
+                      Foto_Koreksi_URL: unifiedKoreksiUrl,
+                    }
+                  : {}),
+              }
+            : h
+        )
       );
 
       onNotify(
@@ -448,7 +471,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
           >
-            Koreksi Kiriman Siswa ({hasilGasing.length})
+            Koreksi Kiriman Siswa ({deduplicatedHasil.length})
           </button>
           <button
             type="button"
@@ -477,7 +500,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
           >
-            Semua ({hasilGasing.length})
+            Semua ({deduplicatedHasil.length})
           </button>
           <button
             type="button"
@@ -516,7 +539,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         <div key="gasing-sub-koreksi" className="surface-card rounded-2xl overflow-hidden animate-view-enter">
           {filteredSubmissions.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-600">
-              {hasilGasing.length === 0
+              {deduplicatedHasil.length === 0
                 ? 'Belum ada siswa yang mengirimkan foto latihan GASING.'
                 : 'Tidak ada kiriman pada filter status koreksi ini.'}
             </div>

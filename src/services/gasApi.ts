@@ -1316,43 +1316,136 @@ export function recordPendingSavedGasingHasil(item: HasilGasingItem): void {
   writePendingSavedGasingHasil(entries);
 }
 
+export function getGasingBaseSubmissionId(id: string): string {
+  return asStr(id).trim().replace(/-P\d+$/i, '');
+}
+
+function isSplitHelperGasingId(id: string): boolean {
+  return /-P\d+$/i.test(asStr(id).trim());
+}
+
+function parseTimestampMs(raw: unknown): number | null {
+  const s = asStr(raw).trim();
+  if (!s) return null;
+  const ms = Date.parse(s);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function getGasingStudentPaketKey(item: HasilGasingItem): string {
+  const absen = resolveGasingNoAbsen(item).toLowerCase();
+  const nama = resolveGasingNamaSiswa(item).toLowerCase().replace(/\s+/g, ' ');
+  const paket = asStr(item.ID_Paket).trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!nama || !paket) return '';
+  return `${absen}::${nama}::${paket}`;
+}
+
+function mergeTwoHasilGasing(prev: HasilGasingItem, row: HasilGasingItem): HasilGasingItem {
+  const prevId = asStr(prev.ID_Gasing).trim();
+  const rowId = asStr(row.ID_Gasing).trim();
+  const prevIsHelper = isSplitHelperGasingId(prevId);
+  const rowIsHelper = isSplitHelperGasingId(rowId);
+
+  // Prefer the non-helper (primary) record as anchor
+  const primary = prevIsHelper && !rowIsHelper ? row : prev;
+  const secondary = primary === prev ? row : prev;
+
+  const primaryFotos = resolveGasingFotoSiswaList(primary);
+  const secondaryFotos = resolveGasingFotoSiswaList(secondary);
+  const mergedFotos = Array.from(new Set([...primaryFotos, ...secondaryFotos])).filter(Boolean);
+  const mergedLinkFoto =
+    mergedFotos.length > 1
+      ? mergedFotos.join(' | ')
+      : mergedFotos[0] || primary.Link_Foto_Drive || secondary.Link_Foto_Drive || '';
+
+  const primaryKoreksi = resolveGasingFotoKoreksiList(primary);
+  const secondaryKoreksi = resolveGasingFotoKoreksiList(secondary);
+  const mergedKoreksiList = Array.from(new Set([...primaryKoreksi, ...secondaryKoreksi])).filter(Boolean);
+  const mergedLinkKoreksi =
+    mergedKoreksiList.length > 1
+      ? mergedKoreksiList.join(' | ')
+      : mergedKoreksiList[0] || '';
+
+  const primaryNilai = asStr(primary.Nilai_Guru).trim();
+  const secondaryNilai = asStr(secondary.Nilai_Guru).trim();
+  const resolvedNilai =
+    primaryNilai !== '' ? primary.Nilai_Guru : secondaryNilai !== '' ? secondary.Nilai_Guru : '';
+
+  const resolvedCatatan =
+    asStr(primary.Catatan_Guru).trim() || asStr(secondary.Catatan_Guru).trim() || '';
+
+  const mergedIdSet = new Set<string>([
+    ...(Array.isArray(prev._mergedIds) ? prev._mergedIds : []),
+    ...(Array.isArray(row._mergedIds) ? row._mergedIds : []),
+    prevId,
+    rowId,
+  ].filter(Boolean));
+
+  const canonicalId = getGasingBaseSubmissionId(asStr(primary.ID_Gasing).trim()) || asStr(primary.ID_Gasing).trim();
+  const hasNilai = asStr(resolvedNilai).trim() !== '';
+
+  return {
+    ...secondary,
+    ...primary,
+    ID_Gasing: canonicalId,
+    Link_Foto_Drive: mergedLinkFoto,
+    Foto_Siswa_URL: mergedFotos[0] || '',
+    File_URL: mergedFotos[0] || '',
+    Nilai_Guru: resolvedNilai,
+    Catatan_Guru: resolvedCatatan,
+    Link_Foto_Koreksi: mergedLinkKoreksi,
+    Foto_Koreksi_URL: mergedKoreksiList[0] || '',
+    Status: hasNilai
+      ? 'Sudah Dikoreksi'
+      : asStr(primary.Status || secondary.Status || 'Belum Dikoreksi'),
+    _mergedIds: Array.from(mergedIdSet),
+  };
+}
+
 export function deduplicateHasilGasing(rows: HasilGasingItem[]): HasilGasingItem[] {
   const result: HasilGasingItem[] = [];
-  const idxById = new Map<string, number>();
+  const idxByBaseId = new Map<string, number>();
 
   rows.forEach((row) => {
-    const id = asStr(row.ID_Gasing).trim();
-    if (!id) {
-      result.push(row);
-      return;
-    }
-    const existingIdx = idxById.get(id);
-    if (existingIdx === undefined) {
-      idxById.set(id, result.length);
-      result.push(row);
-    } else {
-      const prev = result[existingIdx];
-      const prevFotos = resolveGasingFotoSiswaList(prev);
-      const nextFotos = resolveGasingFotoSiswaList(row);
-      const mergedFotos = nextFotos.length >= prevFotos.length ? nextFotos : prevFotos;
-      const mergedLinkFoto =
-        mergedFotos.length > 1 ? mergedFotos.join(' | ') : mergedFotos[0] || prev.Link_Foto_Drive || row.Link_Foto_Drive || '';
-      const prevNilai = asStr(prev.Nilai_Guru).trim();
-      const nextNilai = asStr(row.Nilai_Guru).trim();
-      const prevKoreksi = resolveGasingFotoKoreksi(prev);
-      const nextKoreksi = resolveGasingFotoKoreksi(row);
+    const rawId = asStr(row.ID_Gasing).trim();
+    const baseId = getGasingBaseSubmissionId(rawId);
 
-      result[existingIdx] = {
-        ...prev,
-        ...row,
-        Link_Foto_Drive: mergedLinkFoto,
-        Foto_Siswa_URL: mergedFotos[0] || '',
-        File_URL: mergedFotos[0] || '',
-        Nilai_Guru: nextNilai !== '' ? row.Nilai_Guru : prevNilai !== '' ? prev.Nilai_Guru : '',
-        Catatan_Guru: asStr(row.Catatan_Guru).trim() || asStr(prev.Catatan_Guru).trim() || '',
-        Link_Foto_Koreksi: nextKoreksi || prevKoreksi,
-        Foto_Koreksi_URL: nextKoreksi || prevKoreksi,
-      };
+    let existingIdx = baseId ? idxByBaseId.get(baseId) : undefined;
+
+    // Fallback: merge rows from the exact same student + absen + paket submitted within 90s
+    // (catches legacy split multi-photo uploads even if their IDs lacked -P2 suffix)
+    if (existingIdx === undefined) {
+      const spKey = getGasingStudentPaketKey(row);
+      const rowMs = parseTimestampMs(row.Waktu);
+      if (spKey && rowMs !== null) {
+        const matchIdx = result.findIndex((cand) => {
+          if (getGasingStudentPaketKey(cand) !== spKey) return false;
+          const candMs = parseTimestampMs(cand.Waktu);
+          if (candMs === null) return false;
+          return Math.abs(candMs - rowMs) <= 90_000;
+        });
+        if (matchIdx !== -1) {
+          existingIdx = matchIdx;
+        }
+      }
+    }
+
+    if (existingIdx === undefined) {
+      const normalizedItem: HasilGasingItem = rawId
+        ? {
+            ...row,
+            ID_Gasing: baseId || rawId,
+            _mergedIds: Array.from(
+              new Set([...(Array.isArray(row._mergedIds) ? row._mergedIds : []), rawId].filter(Boolean))
+            ),
+          }
+        : row;
+      const nextIdx = result.length;
+      result.push(normalizedItem);
+      if (baseId) idxByBaseId.set(baseId, nextIdx);
+    } else {
+      const merged = mergeTwoHasilGasing(result[existingIdx], row);
+      result[existingIdx] = merged;
+      if (baseId) idxByBaseId.set(baseId, existingIdx);
     }
   });
 
@@ -1463,12 +1556,18 @@ export function getGasingHasilSyncKeys(item: HasilGasingItem): string[] {
   const id = asStr(item.ID_Gasing).trim();
   const keys: string[] = [];
   if (id) keys.push(`id:${id}`);
+  if (Array.isArray(item._mergedIds)) {
+    item._mergedIds.forEach((mid) => {
+      const cleanMid = asStr(mid).trim();
+      if (cleanMid) keys.push(`id:${cleanMid}`);
+    });
+  }
   keys.push(
     `sig:${asStr(item.Waktu).trim()}::${asStr(item.No_Absen).trim()}::${asStr(item.Nama_Siswa)
       .trim()
       .toLowerCase()}::${asStr(item.ID_Paket).trim()}`
   );
-  return keys;
+  return Array.from(new Set(keys));
 }
 
 export function getAdminDocSyncKeys(item: AdministrasiDocItem): string[] {
@@ -1895,21 +1994,46 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     const now = Date.now();
     pendingGasingHasil.forEach((entry) => {
       if (getGasingHasilSyncKeys(entry.item).some((k) => deletedHgSet.has(k))) return;
-      const serverHg = hgMap.get(entry.item.ID_Gasing);
+      const baseId = getGasingBaseSubmissionId(entry.item.ID_Gasing);
+      const serverHg = hgMap.get(baseId) || hgMap.get(entry.item.ID_Gasing);
       if (serverHg) {
         const samePhotos =
           resolveGasingFotoSiswaList(serverHg).length >=
           resolveGasingFotoSiswaList(entry.item).length;
+        const entryKoreksi = resolveGasingFotoKoreksiList(entry.item);
+        const serverKoreksi = resolveGasingFotoKoreksiList(serverHg);
+        const sameKoreksi =
+          entryKoreksi.length === 0 ||
+          (serverKoreksi.length > 0 && serverKoreksi[0] === entryKoreksi[0]);
         const sameGrade =
           String(serverHg.Nilai_Guru ?? '').trim() === String(entry.item.Nilai_Guru ?? '').trim() &&
           String(serverHg.Catatan_Guru ?? '').trim() === String(entry.item.Catatan_Guru ?? '').trim();
-        if ((samePhotos && sameGrade) || now - entry.savedAt > PENDING_EVAL_TTL_MS) {
+        if ((samePhotos && sameGrade && sameKoreksi) || now - entry.savedAt > PENDING_EVAL_TTL_MS) {
           return;
         }
-        hgMap.set(entry.item.ID_Gasing, { ...serverHg, ...entry.item });
+        const mergedFotos = Array.from(
+          new Set([...resolveGasingFotoSiswaList(serverHg), ...resolveGasingFotoSiswaList(entry.item)])
+        ).filter(Boolean);
+        hgMap.set(serverHg.ID_Gasing, {
+          ...serverHg,
+          ...entry.item,
+          ID_Gasing: serverHg.ID_Gasing,
+          Link_Foto_Drive:
+            mergedFotos.length > 1
+              ? mergedFotos.join(' | ')
+              : mergedFotos[0] || serverHg.Link_Foto_Drive || entry.item.Link_Foto_Drive || '',
+          Foto_Siswa_URL: mergedFotos[0] || '',
+          File_URL: mergedFotos[0] || '',
+          _mergedIds: Array.from(
+            new Set([
+              ...(Array.isArray(serverHg._mergedIds) ? serverHg._mergedIds : []),
+              ...(Array.isArray(entry.item._mergedIds) ? entry.item._mergedIds : []),
+            ])
+          ),
+        });
         survivingHg.push(entry);
       } else {
-        hgMap.set(entry.item.ID_Gasing, entry.item);
+        hgMap.set(baseId || entry.item.ID_Gasing, entry.item);
         survivingHg.push(entry);
       }
     });
