@@ -302,14 +302,19 @@ export function buildDriveImageCandidates(rawUrl?: string): string[] {
   return Array.from(new Set(list));
 }
 
+export function isExternalHttpUrl(rawUrl?: string): boolean {
+  const normalized = normalizeImageSource(rawUrl);
+  return /^https?:\/\//i.test(normalized);
+}
+
 export function toDriveFileOpenUrl(rawUrl?: string): string {
   const normalized = normalizeImageSource(rawUrl);
   if (!normalized) return '';
-  if (normalized.startsWith('http') || normalized.startsWith('data:') || normalized.startsWith('blob:')) {
+  if (normalized.startsWith('data:') || normalized.startsWith('blob:')) {
     return normalized;
   }
   const id = extractGoogleDriveId(normalized);
-  if (id) {
+  if (id && (normalized.includes('google.com') || normalized.includes('googleusercontent.com') || /^[a-zA-Z0-9_-]{15,80}$/.test(normalized))) {
     return `https://drive.google.com/file/d/${id}/view`;
   }
   return normalized;

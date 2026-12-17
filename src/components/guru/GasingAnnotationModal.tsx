@@ -16,6 +16,7 @@ import {
 import {
   buildDriveImageCandidates,
   fileToBase64,
+  isExternalHttpUrl,
   resolveGasingFotoKoreksiList,
   resolveGasingFotoSiswaList,
   resolveGasingNamaSiswa,
@@ -111,7 +112,11 @@ const SheetStageBg: React.FC<SheetStageBgProps> = ({
             href={openUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-sky-800 bg-white border border-sky-200 rounded-lg hover:bg-sky-50"
+            className={
+              isExternalHttpUrl(rawUrl)
+                ? 'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-sky-800 bg-white border border-sky-200 rounded-lg hover:bg-sky-50'
+                : 'hidden'
+            }
           >
             <span>Buka Foto Asli</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -576,8 +581,16 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
 
   const renderUnifiedCompositeDataUrl = async (): Promise<string | null> => {
     const canvas = canvasRef.current;
-    const exportWidth = CANVAS_WIDTH;
-    const exportHeight = stageGeometry.totalHeight;
+    const rawW = CANVAS_WIDTH;
+    const rawH = stageGeometry.totalHeight;
+    const maxExportW = 1080;
+    const maxExportH = 3600;
+    const scaleW = maxExportW / rawW;
+    const scaleH = rawH > maxExportH ? maxExportH / rawH : 1;
+    const exportScale = Math.min(scaleW, scaleH, 1);
+
+    const exportWidth = Math.max(480, Math.round(rawW * exportScale));
+    const exportHeight = Math.max(360, Math.round(rawH * exportScale));
 
     const exportCanvas = document.createElement('canvas');
     exportCanvas.width = exportWidth;
@@ -593,31 +606,36 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
         const layout = stageGeometry.layouts[i];
         if (!layout) continue;
 
-        if (activePhotoUrls.length > 1 && layout.headerHeight > 0) {
+        const yHeaderScaled = Math.round(layout.yHeader * exportScale);
+        const headerHScaled = Math.round(layout.headerHeight * exportScale);
+        const yImgScaled = Math.round(layout.yImg * exportScale);
+        const imgHScaled = Math.round(layout.imgHeight * exportScale);
+
+        if (activePhotoUrls.length > 1 && headerHScaled > 0) {
           ctx.fillStyle = '#1E293B';
-          ctx.fillRect(0, layout.yHeader, exportWidth, layout.headerHeight);
+          ctx.fillRect(0, yHeaderScaled, exportWidth, headerHScaled);
           ctx.fillStyle = '#FFFFFF';
-          ctx.font = 'bold 20px sans-serif';
+          ctx.font = `bold ${Math.max(14, Math.round(20 * exportScale))}px sans-serif`;
           ctx.fillText(
             `Lembar ${i + 1} dari ${activePhotoUrls.length}`,
-            18,
-            layout.yHeader + 29
+            Math.round(18 * exportScale),
+            yHeaderScaled + Math.round(29 * exportScale)
           );
         }
 
         const bgImg = corsBgImages[i] || (await loadCorsImageFromUrl(activePhotoUrls[i]));
         if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
           const imgRatio = bgImg.naturalWidth / bgImg.naturalHeight;
-          const boxRatio = exportWidth / Math.max(1, layout.imgHeight);
+          const boxRatio = exportWidth / Math.max(1, imgHScaled);
           let drawW = exportWidth;
-          let drawH = layout.imgHeight;
+          let drawH = imgHScaled;
           let offsetX = 0;
-          let offsetY = layout.yImg;
+          let offsetY = yImgScaled;
           if (imgRatio > boxRatio) {
             drawH = exportWidth / imgRatio;
-            offsetY = layout.yImg + (layout.imgHeight - drawH) / 2;
+            offsetY = yImgScaled + (imgHScaled - drawH) / 2;
           } else {
-            drawW = layout.imgHeight * imgRatio;
+            drawW = imgHScaled * imgRatio;
             offsetX = (exportWidth - drawW) / 2;
           }
           ctx.drawImage(bgImg, offsetX, offsetY, drawW, drawH);
@@ -631,23 +649,27 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
 
     if (nilaiGuru.trim() !== '') {
       ctx.save();
+      const boxW = Math.round(184 * exportScale);
+      const boxH = Math.round(74 * exportScale);
+      const boxX = exportWidth - boxW - Math.round(24 * exportScale);
+      const boxY = Math.round(22 * exportScale);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
       ctx.strokeStyle = '#DC2626';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = Math.max(2.5, Math.round(4 * exportScale));
       ctx.beginPath();
-      ctx.roundRect(exportWidth - 210, 24, 184, 74, 14);
+      ctx.roundRect(boxX, boxY, boxW, boxH, Math.round(14 * exportScale));
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#DC2626';
-      ctx.font = 'bold 18px sans-serif';
-      ctx.fillText('NILAI GURU', exportWidth - 190, 52);
-      ctx.font = 'bold 34px monospace';
-      ctx.fillText(nilaiGuru.trim(), exportWidth - 190, 86);
+      ctx.font = `bold ${Math.max(13, Math.round(18 * exportScale))}px sans-serif`;
+      ctx.fillText('NILAI GURU', boxX + Math.round(20 * exportScale), boxY + Math.round(28 * exportScale));
+      ctx.font = `bold ${Math.max(22, Math.round(34 * exportScale))}px monospace`;
+      ctx.fillText(nilaiGuru.trim(), boxX + Math.round(20 * exportScale), boxY + Math.round(62 * exportScale));
       ctx.restore();
     }
 
-    return exportCanvas.toDataURL('image/jpeg', 0.88);
+    return exportCanvas.toDataURL('image/jpeg', 0.78);
   };
 
   const handleSubmitForm = async (e: React.FormEvent) => {
@@ -721,15 +743,17 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Muat Ulang Foto</span>
                 </button>
-                <a
-                  href={openPhotoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-lg hover:bg-sky-100"
-                >
-                  <span>Buka Foto Asli</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                {isExternalHttpUrl(primaryPhotoUrl) && (
+                  <a
+                    href={openPhotoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-lg hover:bg-sky-100"
+                  >
+                    <span>Buka Foto Asli</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
               </>
             )}
             <button
@@ -1109,15 +1133,17 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                     <span className="text-xs font-bold text-emerald-900">
                       Foto Koreksi Tersimpan
                     </span>
-                    <a
-                      href={openKoreksiUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
-                    >
-                      <span>Buka</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
+                    {isExternalHttpUrl(existingKoreksiList[0]) && (
+                      <a
+                        href={openKoreksiUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline"
+                      >
+                        <span>Buka</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
                   <div className="w-full h-28 rounded-lg overflow-hidden border border-emerald-200 bg-white flex items-center justify-center">
                     <DriveImage

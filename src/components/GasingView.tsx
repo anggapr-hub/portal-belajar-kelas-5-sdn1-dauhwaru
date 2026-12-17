@@ -11,6 +11,8 @@ import {
   Star,
   Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   compressImageToBase64,
@@ -22,6 +24,7 @@ import {
   gasPost,
   getGasingPackageId,
   getGasingSoalSyncKeys,
+  isExternalHttpUrl,
   isItemMarkedDeleted,
   isLegacyGasingExampleId,
   isSoalStatusAktif,
@@ -65,13 +68,29 @@ export const GasingView: React.FC<GasingViewProps> = ({
   const [selectedFiles, setSelectedFiles] = useState<SelectedPhotoItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
-  // Results search
+  // Results search & lightbox preview modal
   const [searchQuery, setSearchQuery] = useState('');
+  const [lightboxData, setLightboxData] = useState<{
+    title: string;
+    subtitle?: string;
+    urls: string[];
+    activeIdx: number;
+    zoom: number;
+  } | null>(null);
   const questionsSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void onRefreshData().catch(() => {});
   }, [onRefreshData]);
+
+  useEffect(() => {
+    if (!lightboxData) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxData(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxData]);
 
   const activePackages = useMemo(() => {
     return gasingSoal.filter((item) => {
@@ -187,9 +206,9 @@ export const GasingView: React.FC<GasingViewProps> = ({
       return files[0];
     }
 
-    const headerH = 44;
-    const gapY = 16;
-    let targetW = loaded.length <= 3 ? 1200 : 1000;
+    const headerH = 40;
+    const gapY = 12;
+    let targetW = loaded.length <= 3 ? 1080 : 920;
 
     const computeRawHeight = (w: number) =>
       loaded.reduce((acc, img, i) => {
@@ -198,9 +217,9 @@ export const GasingView: React.FC<GasingViewProps> = ({
       }, 0);
 
     let totalH = computeRawHeight(targetW);
-    if (totalH > 4600) {
-      const shrink = 4600 / totalH;
-      targetW = Math.max(720, Math.round(targetW * shrink));
+    if (totalH > 3600) {
+      const shrink = 3600 / totalH;
+      targetW = Math.max(680, Math.round(targetW * shrink));
       totalH = computeRawHeight(targetW);
     }
 
@@ -218,8 +237,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
       ctx.fillStyle = '#1E293B';
       ctx.fillRect(0, curY, targetW, headerH);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 20px sans-serif';
-      ctx.fillText(`Lembar ${idx + 1} dari ${loaded.length}`, 18, curY + 29);
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText(`Lembar ${idx + 1} dari ${loaded.length}`, 16, curY + 26);
 
       curY += headerH;
       const drawH = Math.max(240, Math.round(targetW * (img.naturalHeight / img.naturalWidth)));
@@ -235,13 +254,13 @@ export const GasingView: React.FC<GasingViewProps> = ({
     const outName = `gasing_${slugName}_${loaded.length}lembar_${Date.now()}.jpg`;
 
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85)
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.78)
     );
     if (blob) {
       return new File([blob], outName, { type: 'image/jpeg' });
     }
 
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
     const byteString = atob(dataUrl.split(',')[1] || '');
     const ab = new ArrayBuffer(byteString.length);
     const ia = new Uint8Array(ab);
@@ -786,12 +805,27 @@ export const GasingView: React.FC<GasingViewProps> = ({
                           </p>
                           <div className={fotoKoreksiList.length > 1 ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : ''}>
                             {fotoKoreksiList.map((kUrl, kIdx) => (
-                              <DriveImage
+                              <button
                                 key={`${item.ID_Gasing}-kimg-${kIdx}`}
-                                src={kUrl}
-                                alt={`Hasil koreksi ${item.Nama_Siswa} lembar ${kIdx + 1}`}
-                                className="w-full max-h-48 object-contain rounded-lg bg-white"
-                              />
+                                type="button"
+                                onClick={() =>
+                                  setLightboxData({
+                                    title: `Hasil Koreksi Guru · ${namaSiswaItem}`,
+                                    subtitle: `Paket ${item.ID_Paket || '-'}${sudahDinilai ? ` · Nilai ${nilaiStr}` : ''}`,
+                                    urls: fotoKoreksiList,
+                                    activeIdx: kIdx,
+                                    zoom: 1,
+                                  })
+                                }
+                                title="Ketuk untuk memperbesar foto hasil koreksi"
+                                className="w-full block rounded-lg overflow-hidden bg-white hover:opacity-95 focus-visible:outline-2 focus-visible:outline-emerald-600 cursor-zoom-in"
+                              >
+                                <DriveImage
+                                  src={kUrl}
+                                  alt={`Hasil koreksi ${item.Nama_Siswa} lembar ${kIdx + 1}`}
+                                  className="w-full max-h-48 object-contain rounded-lg bg-white"
+                                />
+                              </button>
                             ))}
                           </div>
                         </div>
@@ -799,44 +833,213 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
-                      {fotoSiswaList.map((fotoUrl, photoIdx) => (
-                        <a
-                          key={`${item.ID_Gasing}-foto-${photoIdx}`}
-                          href={toDriveFileOpenUrl(fotoUrl)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          <span>
-                            {fotoSiswaList.length > 1 ? `Foto Lembar ${photoIdx + 1}` : 'Foto Siswa'}
-                          </span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ))}
-                      {fotoKoreksiList.map((kUrl, kIdx) => (
-                        <a
-                          key={`${item.ID_Gasing}-klnk-${kIdx}`}
-                          href={toDriveFileOpenUrl(kUrl)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800"
+                      {fotoSiswaList.map((fotoUrl, photoIdx) =>
+                        isExternalHttpUrl(fotoUrl) ? (
+                          <a
+                            key={`${item.ID_Gasing}-foto-${photoIdx}`}
+                            href={toDriveFileOpenUrl(fotoUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>
+                              {fotoSiswaList.length > 1 ? `Foto Lembar ${photoIdx + 1}` : 'Foto Siswa'}
+                            </span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : (
+                          <button
+                            key={`${item.ID_Gasing}-foto-${photoIdx}`}
+                            type="button"
+                            onClick={() =>
+                              setLightboxData({
+                                title: `Foto Pekerjaan · ${namaSiswaItem}`,
+                                subtitle: `Paket ${item.ID_Paket || '-'}`,
+                                urls: fotoSiswaList,
+                                activeIdx: photoIdx,
+                                zoom: 1,
+                              })
+                            }
+                            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5" />
+                            <span>
+                              {fotoSiswaList.length > 1 ? `Foto Lembar ${photoIdx + 1}` : 'Foto Siswa'}
+                            </span>
+                          </button>
+                        )
+                      )}
+                      {fotoKoreksiList.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxData({
+                              title: `Hasil Koreksi Guru · ${namaSiswaItem}`,
+                              subtitle: `Paket ${item.ID_Paket || '-'}${sudahDinilai ? ` · Nilai ${nilaiStr}` : ''}`,
+                              urls: fotoKoreksiList,
+                              activeIdx: 0,
+                              zoom: 1,
+                            })
+                          }
+                          className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>
-                            {fotoKoreksiList.length > 1
-                              ? `Foto Koreksi ${kIdx + 1}`
-                              : 'Lihat Foto Koreksi Guru'}
-                          </span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ))}
+                          <span>Lihat Foto Koreksi Guru</span>
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Fullscreen Responsive Lightbox Modal for Viewing Correction Photos */}
+      {lightboxData && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxData.title}
+          className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+          onClick={() => setLightboxData(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden"
+          >
+            {/* Header */}
+            <div className="px-4 py-3 sm:px-5 sm:py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 bg-white">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                  {lightboxData.title}
+                </h3>
+                {lightboxData.subtitle && (
+                  <p className="text-xs text-slate-500 truncate">{lightboxData.subtitle}</p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                {/* Zoom Controls */}
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+                  <button
+                    type="button"
+                    aria-label="Perkecil gambar"
+                    onClick={() =>
+                      setLightboxData((prev) =>
+                        prev ? { ...prev, zoom: Math.max(0.75, Number((prev.zoom - 0.25).toFixed(2))) } : null
+                      )
+                    }
+                    className="p-1.5 rounded-lg text-slate-700 hover:bg-white transition-colors"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxData((prev) => (prev ? { ...prev, zoom: 1 } : null))
+                    }
+                    className="px-2 py-1 text-xs font-bold font-mono tabular-nums text-slate-700 hover:bg-white rounded-lg"
+                  >
+                    {Math.round(lightboxData.zoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Perbesar gambar"
+                    onClick={() =>
+                      setLightboxData((prev) =>
+                        prev ? { ...prev, zoom: Math.min(2.5, Number((prev.zoom + 0.25).toFixed(2))) } : null
+                      )
+                    }
+                    className="p-1.5 rounded-lg text-slate-700 hover:bg-white transition-colors"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {isExternalHttpUrl(lightboxData.urls[lightboxData.activeIdx]) && (
+                  <a
+                    href={toDriveFileOpenUrl(lightboxData.urls[lightboxData.activeIdx])}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Buka di Tab Baru</span>
+                    <span className="sm:hidden">Tab Baru</span>
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setLightboxData(null)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Tutup</span>
+                </button>
+              </div>
+            </div>
+
+            {lightboxData.urls.length > 1 && (
+              <div className="px-4 py-2 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-1.5">
+                {lightboxData.urls.map((_, uIdx) => (
+                  <button
+                    key={`lb-tab-${uIdx}`}
+                    type="button"
+                    onClick={() =>
+                      setLightboxData((prev) => (prev ? { ...prev, activeIdx: uIdx, zoom: 1 } : null))
+                    }
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+                      lightboxData.activeIdx === uIdx
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Lembar {uIdx + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Scrollable & Zoomable Image Stage */}
+            <div className="flex-1 overflow-auto bg-slate-900/10 p-3 sm:p-5 flex items-start justify-center">
+              <div
+                style={{
+                  width: lightboxData.zoom === 1 ? '100%' : `${Math.round(lightboxData.zoom * 100)}%`,
+                  maxWidth: lightboxData.zoom === 1 ? '56rem' : 'none',
+                }}
+                className="mx-auto transition-[width] duration-150"
+              >
+                <DriveImage
+                  src={lightboxData.urls[lightboxData.activeIdx]}
+                  alt={lightboxData.title}
+                  className="w-full h-auto rounded-xl border border-slate-200 bg-white shadow-md"
+                  fallback={
+                    <div className="p-8 rounded-xl bg-white border border-slate-200 text-center space-y-3">
+                      <ImageIcon className="w-10 h-10 text-slate-400 mx-auto" />
+                      <p className="text-sm font-semibold text-slate-800">
+                        Pratinjau gambar belum dapat ditampilkan langsung.
+                      </p>
+                      {isExternalHttpUrl(lightboxData.urls[lightboxData.activeIdx]) && (
+                        <a
+                          href={toDriveFileOpenUrl(lightboxData.urls[lightboxData.activeIdx])}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-700 rounded-xl hover:bg-emerald-800"
+                        >
+                          <span>Buka File di Google Drive</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  }
+                />
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

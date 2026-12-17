@@ -24,6 +24,7 @@ import {
   getGasingHasilSyncKeys,
   getGasingPackageId,
   getGasingSoalSyncKeys,
+  isExternalHttpUrl,
   isLegacyGasingExampleId,
   isSoalStatusAktif,
   markItemsDeleted,
@@ -618,41 +619,71 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                             ))}
                             <div className="flex flex-col gap-1">
                               {fotoSiswaList.length > 0 ? (
-                                fotoSiswaList.map((fotoUrl, photoIdx) => (
-                                  <a
-                                    key={`${item.ID_Gasing}-lnk-${photoIdx}`}
-                                    href={toDriveFileOpenUrl(fotoUrl)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
-                                  >
-                                    <span>
-                                      {fotoSiswaList.length > 1
-                                        ? `Lembar ${photoIdx + 1}`
-                                        : 'Foto Siswa'}
-                                    </span>
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                ))
+                                fotoSiswaList.map((fotoUrl, photoIdx) =>
+                                  isExternalHttpUrl(fotoUrl) ? (
+                                    <a
+                                      key={`${item.ID_Gasing}-lnk-${photoIdx}`}
+                                      href={toDriveFileOpenUrl(fotoUrl)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                                    >
+                                      <span>
+                                        {fotoSiswaList.length > 1
+                                          ? `Lembar ${photoIdx + 1}`
+                                          : 'Foto Siswa'}
+                                      </span>
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  ) : (
+                                    <button
+                                      key={`${item.ID_Gasing}-lnk-${photoIdx}`}
+                                      type="button"
+                                      onClick={() => setGradingItem(item)}
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline text-left"
+                                    >
+                                      <span>
+                                        {fotoSiswaList.length > 1
+                                          ? `Lembar ${photoIdx + 1}`
+                                          : 'Foto Siswa'}
+                                      </span>
+                                    </button>
+                                  )
+                                )
                               ) : (
                                 <span className="text-xs text-slate-400">-</span>
                               )}
-                              {fotoKoreksiList.map((kUrl, kIdx) => (
-                                <a
-                                  key={`${item.ID_Gasing}-klnk-${kIdx}`}
-                                  href={toDriveFileOpenUrl(kUrl)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
-                                >
-                                  <span>
-                                    {fotoKoreksiList.length > 1
-                                      ? `Hasil Coretan ${kIdx + 1}`
-                                      : 'Hasil Coretan'}
-                                  </span>
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
-                              ))}
+                              {fotoKoreksiList.map((kUrl, kIdx) =>
+                                isExternalHttpUrl(kUrl) ? (
+                                  <a
+                                    key={`${item.ID_Gasing}-klnk-${kIdx}`}
+                                    href={toDriveFileOpenUrl(kUrl)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+                                  >
+                                    <span>
+                                      {fotoKoreksiList.length > 1
+                                        ? `Hasil Coretan ${kIdx + 1}`
+                                        : 'Hasil Coretan'}
+                                    </span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                ) : (
+                                  <button
+                                    key={`${item.ID_Gasing}-klnk-${kIdx}`}
+                                    type="button"
+                                    onClick={() => setGradingItem(item)}
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline text-left"
+                                  >
+                                    <span>
+                                      {fotoKoreksiList.length > 1
+                                        ? `Hasil Coretan ${kIdx + 1}`
+                                        : 'Hasil Coretan'}
+                                    </span>
+                                  </button>
+                                )
+                              )}
                             </div>
                           </div>
                         </td>
