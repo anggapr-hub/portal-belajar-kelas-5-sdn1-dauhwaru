@@ -8,6 +8,7 @@ import { ToastContainer } from './components/ToastContainer';
 import { TopBar } from './components/TopBar';
 import { GuruArea, PanelGuruView } from './components/guru/PanelGuruView';
 import { DEFAULT_MAPEL_LIST } from './constants';
+import { resolveViewFromLocation, syncBrowserUrl } from './services/deepLink';
 import { fetchAllPortalData } from './services/gasApi';
 import {
   AdministrasiDocItem,
@@ -60,8 +61,19 @@ interface HistoryEntry {
   guruArea: GuruArea;
 }
 
+function buildInitialHistory(): HistoryEntry[] {
+  const initialView = resolveViewFromLocation();
+  if (initialView === 'beranda') {
+    return [{ view: 'beranda', guruArea: 'hub' }];
+  }
+  return [
+    { view: 'beranda', guruArea: 'hub' },
+    { view: initialView, guruArea: 'hub' },
+  ];
+}
+
 export default function App() {
-  const [history, setHistory] = useState<HistoryEntry[]>([{ view: 'beranda', guruArea: 'hub' }]);
+  const [history, setHistory] = useState<HistoryEntry[]>(buildInitialHistory);
   const currentEntry = history[history.length - 1];
   const activeView = currentEntry.view;
   const guruArea = currentEntry.guruArea;
@@ -130,6 +142,33 @@ export default function App() {
     }, 60000);
     return () => window.clearInterval(timer);
   }, [examLocked, refreshData]);
+
+  // Sync active view when browser URL changes (back/forward or hashchange)
+  useEffect(() => {
+    const handleUrlChange = () => {
+      const nextView = resolveViewFromLocation();
+      if (examLocked) {
+        syncBrowserUrl(activeView, 'replace');
+        return;
+      }
+      setHistory((prev) => {
+        const last = prev[prev.length - 1];
+        if (last.view === nextView) return prev;
+        if (nextView === 'beranda') {
+          return [{ view: 'beranda', guruArea: 'hub' }];
+        }
+        return [...prev, { view: nextView, guruArea: 'hub' }];
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    window.addEventListener('popstate', handleUrlChange);
+    window.addEventListener('hashchange', handleUrlChange);
+    return () => {
+      window.removeEventListener('popstate', handleUrlChange);
+      window.removeEventListener('hashchange', handleUrlChange);
+    };
+  }, [activeView, examLocked]);
 
   const handleMateriChange = useCallback(
     (updater: MateriItem[] | ((prev: MateriItem[]) => MateriItem[])) => {
@@ -232,6 +271,7 @@ export default function App() {
         return [...prev, { view, guruArea: 'hub' }];
       });
     }
+    syncBrowserUrl(view, 'push');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -251,7 +291,10 @@ export default function App() {
 
   const handleGoBack = () => {
     if (!canGoBack) return;
-    setHistory((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+    const nextHistory = history.length > 1 ? history.slice(0, -1) : history;
+    const nextView = nextHistory[nextHistory.length - 1]?.view ?? 'beranda';
+    setHistory(nextHistory);
+    syncBrowserUrl(nextView, 'replace');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -270,7 +313,7 @@ export default function App() {
 
       <main className="flex-1">
         <div key={activeView} className="animate-view-enter">
-          {activeView === 'beranda' && <HomeView onNavigate={handleNavigate} />}
+          {activeView === 'beranda' && <HomeView onNavigate={handleNavigate} onNotify={notify} />}
 
           {activeView === 'belajar' && (
             <RuangBelajarView
