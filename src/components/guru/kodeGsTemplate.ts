@@ -662,7 +662,19 @@ function handleUpsertSoal_(env, payload) {
     Bab_Topik: String(payload.Bab_Topik || ''),
     Status: String(payload.Status || 'Aktif'),
     Tipe_Soal: String(payload.Tipe_Soal || 'PG'),
-    Teks_Bacaan: String(payload.Teks_Bacaan || payload.teks_bacaan || payload.Wacana || ''),
+    Teks_Bacaan: String(
+      payload.Teks_Bacaan ||
+        payload.teks_bacaan ||
+        payload.teksBacaan ||
+        payload.TeksBacaan ||
+        payload.Wacana ||
+        payload.wacana ||
+        payload.Bacaan ||
+        payload.bacaan ||
+        payload.Teks_Wacana ||
+        payload.Stimulus ||
+        ''
+    ),
     Pertanyaan: String(payload.Pertanyaan || ''),
     Gambar_URL: imgUrl,
     Opsi_A: String(payload.Opsi_A || ''),
@@ -1346,7 +1358,7 @@ function patchRowByKey_(sheet, keyFields, targetId, patchObj) {
 }
 
 function deleteRowByKeys_(sheet, keyFields, targetId) {
-  var cleanTargetId = String(targetId || '').trim();
+  var cleanTargetId = String(targetId || '').trim().toLowerCase();
   var lastRow = sheet.getLastRow();
   if (lastRow < 2 || !cleanTargetId) return 0;
   var lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -1362,7 +1374,7 @@ function deleteRowByKeys_(sheet, keyFields, targetId) {
   var deleted = 0;
   for (var i = data.length - 1; i >= 0; i--) {
     var matched = keyCols.some(function (col) {
-      return String(data[i][col] || '').trim() === cleanTargetId;
+      return String(data[i][col] || '').trim().toLowerCase() === cleanTargetId;
     });
     if (matched) {
       sheet.deleteRow(i + 2);

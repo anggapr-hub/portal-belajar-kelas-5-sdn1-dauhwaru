@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   Camera,
@@ -20,6 +20,9 @@ import {
   formatWaktuIndo,
   gasPost,
   getGasingPackageId,
+  getGasingSoalSyncKeys,
+  isItemMarkedDeleted,
+  isLegacyGasingExampleId,
   isSoalStatusAktif,
   parseGasingQuestions,
   parseMultiImageUrls,
@@ -65,11 +68,31 @@ export const GasingView: React.FC<GasingViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const questionsSectionRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    void onRefreshData().catch(() => {});
+  }, [onRefreshData]);
+
   const activePackages = useMemo(() => {
-    return gasingSoal.filter(
-      (item) => isSoalStatusAktif(item.Status) && String(item.Judul || '').trim() !== ''
-    );
+    return gasingSoal.filter((item) => {
+      const pkgId = getGasingPackageId(item);
+      if (!pkgId || isLegacyGasingExampleId(pkgId)) return false;
+      if (isItemMarkedDeleted('gasingSoal', getGasingSoalSyncKeys(item))) return false;
+      if (!isSoalStatusAktif(item.Status)) return false;
+      if (String(item.Judul || '').trim() === '') return false;
+      return true;
+    });
   }, [gasingSoal]);
+
+  useEffect(() => {
+    if (activePackages.length === 0) {
+      if (selectedPaketId !== '') setSelectedPaketId('');
+      return;
+    }
+    const stillExists = activePackages.some((p) => getGasingPackageId(p) === selectedPaketId);
+    if (!selectedPaketId || !stillExists) {
+      setSelectedPaketId(getGasingPackageId(activePackages[0]));
+    }
+  }, [activePackages, selectedPaketId]);
 
   const currentPaket = useMemo(() => {
     if (activePackages.length === 0) return null;
@@ -305,9 +328,11 @@ export const GasingView: React.FC<GasingViewProps> = ({
     }
   };
 
+  const deduplicatedHasil = useMemo(() => deduplicateHasilGasing(hasilGasing), [hasilGasing]);
+
   const filteredHasil = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return deduplicateHasilGasing(hasilGasing)
+    return deduplicatedHasil
       .slice()
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
       .filter((row) => {
@@ -315,7 +340,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
         const hay = `${row.Nama_Siswa} ${row.No_Absen} ${row.ID_Paket}`.toLowerCase();
         return hay.includes(q);
       });
-  }, [hasilGasing, searchQuery]);
+  }, [deduplicatedHasil, searchQuery]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -655,11 +680,11 @@ export const GasingView: React.FC<GasingViewProps> = ({
             <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
               <span className="px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold">
                 Belum Dikoreksi:{' '}
-                {hasilGasing.filter((h) => String(h.Nilai_Guru ?? '').trim() === '').length}
+                {deduplicatedHasil.filter((h) => String(h.Nilai_Guru ?? '').trim() === '').length}
               </span>
               <span className="px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
                 Sudah Dikoreksi:{' '}
-                {hasilGasing.filter((h) => String(h.Nilai_Guru ?? '').trim() !== '').length}
+                {deduplicatedHasil.filter((h) => String(h.Nilai_Guru ?? '').trim() !== '').length}
               </span>
               <span className="text-slate-500 font-medium">
                 {filteredHasil.length} kiriman

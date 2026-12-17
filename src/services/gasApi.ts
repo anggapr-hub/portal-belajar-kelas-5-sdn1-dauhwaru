@@ -189,9 +189,11 @@ export function isSoalStatusAktif(status: unknown): boolean {
     st.includes('non-aktif') ||
     st.includes('non aktif') ||
     st.includes('tidak aktif') ||
+    st.includes('belum aktif') ||
     st.includes('tidak diujikan') ||
     st === 'draft' ||
     st === 'arsip' ||
+    st === 'archived' ||
     st === 'false' ||
     st === '0' ||
     st === 'tidak' ||
@@ -199,7 +201,10 @@ export function isSoalStatusAktif(status: unknown): boolean {
     st === 'inactive' ||
     st === 'disabled' ||
     st === 'ditutup' ||
-    st === 'sembunyi'
+    st === 'tutup' ||
+    st === 'sembunyi' ||
+    st === 'sembunyikan' ||
+    st === 'hidden'
   ) {
     return false;
   }
@@ -349,6 +354,56 @@ export function normalizeMateri(raw: Record<string, unknown>, idx: number): Mate
   };
 }
 
+export const WACANA_FIELD_KEYS = [
+  'Teks_Bacaan',
+  'teks_bacaan',
+  'teksBacaan',
+  'TeksBacaan',
+  'Wacana',
+  'wacana',
+  'Bacaan',
+  'bacaan',
+  'Teks_Wacana',
+  'teks_wacana',
+  'Wacana_Teks',
+  'wacana_teks',
+  'Teks_Stimulus',
+  'teks_stimulus',
+  'Stimulus',
+  'stimulus',
+  'Passage',
+  'passage',
+  'Teks_Cerita',
+  'teks_cerita',
+  'Cerita',
+  'cerita',
+  'Narasi',
+  'narasi',
+  'Isi_Bacaan',
+  'isi_bacaan',
+];
+
+export function stripEmbeddedWacana(rawPertanyaan: string): { wacana: string; pertanyaan: string } {
+  const text = String(rawPertanyaan || '').trim();
+  if (!text) return { wacana: '', pertanyaan: '' };
+  const match = text.match(/^\s*\[{1,2}WACANA\]{1,2}\s*([\s\S]*?)\s*\[{1,2}\/WACANA\]{1,2}\s*([\s\S]*)$/i);
+  if (match) {
+    return {
+      wacana: (match[1] || '').trim(),
+      pertanyaan: (match[2] || '').trim(),
+    };
+  }
+  return { wacana: '', pertanyaan: text };
+}
+
+export function resolveSoalTeksBacaan(item: unknown): string {
+  if (!item || typeof item !== 'object') return '';
+  const direct = asStr(deepPick(item, WACANA_FIELD_KEYS, ''), '').trim();
+  if (direct) return direct;
+  const rawPertanyaan = asStr(deepPick(item, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], ''), '');
+  return stripEmbeddedWacana(rawPertanyaan).wacana;
+}
+
 export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalItem {
   const tipeRaw = asStr(
     deepPick(raw, ['Tipe_Soal', 'tipe_soal', 'Tipe', 'Jenis_Soal', 'tipe'], 'PG')
@@ -359,6 +414,10 @@ export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalIt
       : tipeRaw.includes('uraian') || tipeRaw.includes('essay')
       ? 'Uraian'
       : 'PG';
+
+  const rawPertanyaan = asStr(deepPick(raw, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], ''));
+  const parsedEmbedded = stripEmbeddedWacana(rawPertanyaan);
+  const directWacana = asStr(deepPick(raw, WACANA_FIELD_KEYS, ''), '').trim();
 
   return {
     ...raw,
@@ -386,27 +445,8 @@ export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalIt
       ? 'Aktif'
       : 'Nonaktif',
     Tipe_Soal: tipe,
-    Teks_Bacaan: asStr(
-      deepPick(
-        raw,
-        [
-          'Teks_Bacaan',
-          'teks_bacaan',
-          'teksBacaan',
-          'TeksBacaan',
-          'Wacana',
-          'wacana',
-          'Bacaan',
-          'bacaan',
-          'Passage',
-          'passage',
-          'Teks_Wacana',
-          'teks_wacana',
-        ],
-        ''
-      )
-    ),
-    Pertanyaan: asStr(deepPick(raw, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], '')),
+    Teks_Bacaan: directWacana || parsedEmbedded.wacana,
+    Pertanyaan: parsedEmbedded.pertanyaan,
     Gambar_URL: asStr(deepPick(raw, ['Gambar_URL', 'gambar_url', 'Link_Gambar', 'Gambar', 'Image_URL'], '')),
     Opsi_A: asStr(deepPick(raw, ['Opsi_A', 'opsi_a', 'Pilihan_A', 'A', 'opsiA'], '')),
     Opsi_B: asStr(deepPick(raw, ['Opsi_B', 'opsi_b', 'Pilihan_B', 'B', 'opsiB'], '')),
@@ -431,6 +471,19 @@ export const GASING_SOAL_FIELD_KEYS = [
   'Isi_Soal',
   'Soal',
 ] as const;
+
+export const LEGACY_GASING_EXAMPLE_IDS = new Set([
+  'GSG-6790',
+  'GSG-4055',
+  'GSG-6623',
+  'GSG-4943',
+]);
+
+export function isLegacyGasingExampleId(id: string): boolean {
+  const clean = asStr(id).trim().toUpperCase();
+  if (!clean) return false;
+  return LEGACY_GASING_EXAMPLE_IDS.has(clean);
+}
 
 export function getGasingPackageId(item: Partial<GasingSoalItem> & Record<string, unknown>): string {
   return asStr(
@@ -943,14 +996,90 @@ export function saveSoalWacana(idSoal: string, teksBacaan: string): void {
   if (!cleanId) return;
   try {
     const current = readSoalWacanaMap();
-    current[cleanId] = {
-      text: String(teksBacaan || '').trim(),
-      updatedAt: Date.now(),
-    };
+    const trimmed = String(teksBacaan || '').trim();
+    if (trimmed) {
+      current[cleanId] = {
+        text: trimmed,
+        updatedAt: Date.now(),
+      };
+    } else {
+      delete current[cleanId];
+    }
     localStorage.setItem(SOAL_WACANA_STORAGE_KEY, JSON.stringify(current));
   } catch {
     // Ignore storage errors
   }
+}
+
+function extractServerWacanaMap(rawPengaturan: Record<string, unknown>): Record<string, string> {
+  const map: Record<string, string> = {};
+  Object.entries(rawPengaturan).forEach(([k, v]) => {
+    if (!k.startsWith('SOAL_WACANA_')) return;
+    const rawStr = asStr(v, '').trim();
+    if (!rawStr) return;
+    try {
+      const parsed = JSON.parse(rawStr);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.entries(parsed as Record<string, unknown>).forEach(([id, txt]) => {
+          const cleanId = String(id || '').trim();
+          const cleanTxt = asStr(txt, '').trim();
+          if (cleanId && cleanTxt) {
+            map[cleanId] = cleanTxt;
+          }
+        });
+      }
+    } catch {
+      // Ignore malformed JSON
+    }
+  });
+  return map;
+}
+
+export async function syncSoalWacanaToServer(
+  mapel: string,
+  idSoal: string,
+  teksBacaan: string,
+  existingSoalForMapel: SoalItem[]
+): Promise<void> {
+  const cleanMapel = normalizeMapelCode(mapel);
+  const cleanId = String(idSoal || '').trim();
+  if (!cleanId) return;
+  const key = `SOAL_WACANA_${cleanMapel}`;
+
+  const nextMap: Record<string, string> = {};
+  existingSoalForMapel.forEach((s) => {
+    if (normalizeMapelCode(s.Mapel) !== cleanMapel) return;
+    const sid = String(s.ID_Soal || '').trim();
+    const w = resolveSoalTeksBacaan(s);
+    if (sid && w) nextMap[sid] = w;
+  });
+
+  const cleanText = String(teksBacaan || '').trim();
+  if (cleanText) {
+    nextMap[cleanId] = cleanText;
+  } else {
+    delete nextMap[cleanId];
+  }
+
+  let serialized = JSON.stringify(nextMap);
+  // Keep safely inside Google Sheets 50,000 char cell limit
+  if (serialized.length > 45000) {
+    const trimmedMap: Record<string, string> = cleanText ? { [cleanId]: cleanText } : {};
+    for (const [k, v] of Object.entries(nextMap)) {
+      if (k === cleanId) continue;
+      trimmedMap[k] = v;
+      if (JSON.stringify(trimmedMap).length > 45000) {
+        delete trimmedMap[k];
+        break;
+      }
+    }
+    serialized = JSON.stringify(trimmedMap);
+  }
+
+  await gasPost('savePengaturan', {
+    pengaturan: { [key]: serialized },
+    [key]: serialized,
+  });
 }
 
 const PENDING_EVAL_STORAGE_KEY = 'portal_k5_pending_eval_v1';
@@ -1574,13 +1703,22 @@ export async function fetchAllPortalData(): Promise<PortalData> {
   const materiArr = filterAndPruneDeleted('materi', materiRawArr, getMateriSyncKeys, reg);
 
   const wacanaMap = readSoalWacanaMap();
+  const serverWacanaMap = extractServerWacanaMap(rawPengaturan);
   const soalRawArr = Array.isArray(raw.soal)
     ? (raw.soal as Array<Record<string, unknown>>)
         .map(normalizeSoal)
         .filter((s) => s.Pertanyaan.trim() !== '')
         .map((s) => {
+          const direct = resolveSoalTeksBacaan(s);
+          if (direct) {
+            return direct === s.Teks_Bacaan ? s : { ...s, Teks_Bacaan: direct };
+          }
+          const serverFallback = serverWacanaMap[s.ID_Soal];
+          if (serverFallback) {
+            return { ...s, Teks_Bacaan: serverFallback };
+          }
           const cachedWacana = wacanaMap[s.ID_Soal];
-          if (!String(s.Teks_Bacaan || '').trim() && cachedWacana && cachedWacana.text) {
+          if (cachedWacana && cachedWacana.text) {
             return { ...s, Teks_Bacaan: cachedWacana.text };
           }
           return s;
@@ -1644,7 +1782,10 @@ export async function fetchAllPortalData(): Promise<PortalData> {
   const gasingSoalRawArr = Array.isArray(rawGasingSoal)
     ? (rawGasingSoal as Array<Record<string, unknown>>)
         .map(normalizeGasingSoal)
-        .filter((pkg) => String(pkg.Judul || '').trim() !== '')
+        .filter((pkg) => {
+          const pkgId = getGasingPackageId(pkg);
+          return String(pkg.Judul || '').trim() !== '' && !isLegacyGasingExampleId(pkgId);
+        })
     : [];
   const gasingSoalAfterDelete = filterAndPruneDeleted(
     'gasingSoal',
@@ -1666,13 +1807,18 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     const now = Date.now();
     pendingGasing.forEach((entry) => {
       const pid = getGasingPackageId(entry.item);
-      if (!pid) return;
+      if (!pid || isLegacyGasingExampleId(pid)) return;
       if (getGasingSoalSyncKeys(entry.item).some((k) => deletedGasingSet.has(k))) return;
       const serverPkg = gasingMap.get(pid);
       if (serverPkg) {
         const sameStatus = isSoalStatusAktif(serverPkg.Status) === isSoalStatusAktif(entry.item.Status);
         const sameJudul = String(serverPkg.Judul || '').trim() === String(entry.item.Judul || '').trim();
-        if ((sameStatus && sameJudul) || now - entry.savedAt > 60_000) {
+        const sameSoal =
+          formatGasingSoalForEdit(extractGasingRawSoal(serverPkg)).trim() ===
+          formatGasingSoalForEdit(extractGasingRawSoal(entry.item)).trim();
+        const sameInstruksi =
+          extractGasingInstruksi(serverPkg) === extractGasingInstruksi(entry.item);
+        if ((sameStatus && sameJudul && sameSoal && sameInstruksi) || now - entry.savedAt > 60_000) {
           return;
         }
       }

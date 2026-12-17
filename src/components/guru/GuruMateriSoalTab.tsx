@@ -26,7 +26,9 @@ import {
   normalizeSemester,
   recordPendingSavedSoal,
   removePendingSavedSoalByIds,
+  resolveSoalTeksBacaan,
   saveSoalWacana,
+  syncSoalWacanaToServer,
 } from '../../services/gasApi';
 import { MateriItem, SoalItem } from '../../types';
 import { DriveImage } from '../DriveImage';
@@ -447,6 +449,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         };
       }
 
+      const cleanWacana = soalForm.Teks_Bacaan.trim();
       const payload = {
         isNew: !isEditing,
         ID_Soal: id,
@@ -468,11 +471,16 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Bab_Topik: soalForm.Bab_Topik.trim(),
         bab_topik: soalForm.Bab_Topik.trim(),
         Tipe_Soal: soalForm.Tipe_Soal,
-        Teks_Bacaan: soalForm.Teks_Bacaan.trim(),
-        teks_bacaan: soalForm.Teks_Bacaan.trim(),
-        teksBacaan: soalForm.Teks_Bacaan.trim(),
-        Wacana: soalForm.Teks_Bacaan.trim(),
-        Bacaan: soalForm.Teks_Bacaan.trim(),
+        Teks_Bacaan: cleanWacana,
+        teks_bacaan: cleanWacana,
+        teksBacaan: cleanWacana,
+        TeksBacaan: cleanWacana,
+        Wacana: cleanWacana,
+        wacana: cleanWacana,
+        Bacaan: cleanWacana,
+        bacaan: cleanWacana,
+        Teks_Wacana: cleanWacana,
+        Stimulus: cleanWacana,
         Pertanyaan: soalForm.Pertanyaan.trim(),
         Opsi_A: nonPg ? '' : soalForm.Opsi_A,
         Opsi_B: nonPg ? '' : soalForm.Opsi_B,
@@ -493,6 +501,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         res.data?.Gambar_URL ?? res.data?.url ?? soalForm.Gambar_URL ?? ''
       ).trim();
 
+      const serverSavedWacana = res.data ? resolveSoalTeksBacaan(res.data) : '';
+      if (cleanWacana !== serverSavedWacana || (isEditing && !cleanWacana)) {
+        try {
+          await syncSoalWacanaToServer(activeMapel, finalId, cleanWacana, soal);
+        } catch {
+          // Non-fatal fallback: localStorage cache still keeps wacana
+        }
+      }
+
       const savedSoal: SoalItem = {
         ID_Soal: finalId,
         Semester: activeSemester,
@@ -502,7 +519,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Bab_Topik: soalForm.Bab_Topik.trim(),
         Status: soalForm.Status,
         Tipe_Soal: soalForm.Tipe_Soal,
-        Teks_Bacaan: soalForm.Teks_Bacaan.trim(),
+        Teks_Bacaan: cleanWacana,
         Pertanyaan: soalForm.Pertanyaan.trim(),
         Gambar_URL: returnedImgUrl,
         Opsi_A: nonPg ? '' : soalForm.Opsi_A,
@@ -514,7 +531,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Bobot: Number(soalForm.Bobot || 1),
       };
 
-      saveSoalWacana(finalId, soalForm.Teks_Bacaan.trim());
+      saveSoalWacana(finalId, cleanWacana);
       recordPendingSavedSoal(savedSoal, !isEditing);
 
       onSoalChange?.((prev) => {
@@ -571,11 +588,11 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       Bab_Topik: item.Bab_Topik || '',
       bab_topik: item.Bab_Topik || '',
       Tipe_Soal: item.Tipe_Soal || 'PG',
-      Teks_Bacaan: item.Teks_Bacaan || '',
-      teks_bacaan: item.Teks_Bacaan || '',
-      teksBacaan: item.Teks_Bacaan || '',
-      Wacana: item.Teks_Bacaan || '',
-      Bacaan: item.Teks_Bacaan || '',
+      Teks_Bacaan: resolveSoalTeksBacaan(item),
+      teks_bacaan: resolveSoalTeksBacaan(item),
+      teksBacaan: resolveSoalTeksBacaan(item),
+      Wacana: resolveSoalTeksBacaan(item),
+      Bacaan: resolveSoalTeksBacaan(item),
       Pertanyaan: item.Pertanyaan,
       Opsi_A: nonPg ? '' : item.Opsi_A || '',
       Opsi_B: nonPg ? '' : item.Opsi_B || '',
@@ -717,6 +734,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       });
 
       removePendingSavedSoalByIds([targetId]);
+      saveSoalWacana(targetId, '');
+      if (resolveSoalTeksBacaan(item)) {
+        void syncSoalWacanaToServer(targetMapel, targetId, '', soal).catch(() => {});
+      }
       markItemsDeleted('soal', getSoalSyncKeys(item));
       onSoalChange?.((prev) => prev.filter((s) => s.ID_Soal !== item.ID_Soal));
       if (editingSoalId === item.ID_Soal || soalForm.ID_Soal === item.ID_Soal) {
@@ -1530,7 +1551,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   {displayedSoal.map((item, idx) => {
                     const soalAktif = isSoalStatusAktif(item.Status);
                     const isItemToggling = togglingSoalId === item.ID_Soal;
-                    const hasWacana = Boolean(String(item.Teks_Bacaan || '').trim());
+                    const hasWacana = Boolean(resolveSoalTeksBacaan(item));
                     return (
                       <div key={`${item.ID_Soal}-${idx}`} className="py-3 flex items-start justify-between gap-3">
                         <div className="min-w-0 space-y-1">
@@ -1614,7 +1635,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                 Bab_Topik: item.Bab_Topik || '',
                                 Status: isSoalStatusAktif(item.Status) ? 'Aktif' : 'Nonaktif',
                                 Tipe_Soal: normalizedTipe,
-                                Teks_Bacaan: item.Teks_Bacaan || '',
+                                Teks_Bacaan: resolveSoalTeksBacaan(item),
                                 Pertanyaan: item.Pertanyaan,
                                 Gambar_URL: item.Gambar_URL || '',
                                 Opsi_A: item.Opsi_A || '',

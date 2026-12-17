@@ -22,6 +22,7 @@ import {
   getGasingHasilSyncKeys,
   getGasingPackageId,
   getGasingSoalSyncKeys,
+  isLegacyGasingExampleId,
   isSoalStatusAktif,
   markItemsDeleted,
   parseGasingQuestions,
@@ -117,10 +118,20 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
     }
     setSaving(true);
     try {
+      const existingPkgIds = new Set(
+        gasingSoal.map((p) => getGasingPackageId(p).toUpperCase()).filter(Boolean)
+      );
+      const generateSafePaketId = () => {
+        let candidate = '';
+        do {
+          candidate = `GSG-${Math.floor(1000 + Math.random() * 9000)}`;
+        } while (isLegacyGasingExampleId(candidate) || existingPkgIds.has(candidate.toUpperCase()));
+        return candidate;
+      };
       const idPaket =
         editingGasingId ||
         soalForm.ID_Paket.trim() ||
-        `GSG-${Date.now().toString().slice(-4)}`;
+        generateSafePaketId();
       const normalizedStatus = isSoalStatusAktif(soalForm.Status) ? 'Aktif' : 'Tidak Aktif';
       const savedItem: GasingSoalItem = {
         Semester: 'Umum',

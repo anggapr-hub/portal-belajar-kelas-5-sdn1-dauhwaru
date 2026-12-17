@@ -32,6 +32,7 @@ import {
   parseDetailJawaban,
   recordPendingSavedEvaluasi,
   resolveActiveToken,
+  resolveSoalTeksBacaan,
 } from '../services/gasApi';
 import {
   DetailJawabanItem,
@@ -64,6 +65,7 @@ interface ShuffledOption {
 interface PreparedSoal {
   uid: string;
   soal: SoalItem;
+  teksBacaan: string;
   options: ShuffledOption[];
 }
 
@@ -92,24 +94,6 @@ function resolvePgKunciLetter(q: SoalItem): string {
   ];
   const matched = candidates.find((c) => c.text !== '' && c.text === lower);
   return matched ? matched.key : upper;
-}
-
-function resolveSoalTeksBacaan(q: SoalItem): string {
-  const raw = q as Record<string, unknown>;
-  const val =
-    q.Teks_Bacaan ??
-    raw.teks_bacaan ??
-    raw.teksBacaan ??
-    raw.TeksBacaan ??
-    raw.Wacana ??
-    raw.wacana ??
-    raw.Bacaan ??
-    raw.bacaan ??
-    raw.Teks_Wacana ??
-    raw.Passage ??
-    raw.passage ??
-    '';
-  return String(val ?? '').trim();
 }
 
 const DEFAULT_JENIS_TES: JenisTes = 'UH';
@@ -217,6 +201,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         syncInFlightRef.current = false;
       });
   }, [onRefreshData]);
+
+  useEffect(() => {
+    if (!examStarted) {
+      triggerBackgroundSync();
+    }
+  }, [examStarted, triggerBackgroundSync]);
 
   const goToQuestion = useCallback((idx: number) => {
     setCurrentIdx(idx);
@@ -549,8 +539,9 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     const questionsToUse = strictMode ? shuffleArray(paketQuestions) : [...paketQuestions];
     const prepared: PreparedSoal[] = questionsToUse.map((q, qIdx) => {
       const uid = `${q.ID_Soal || 'SOAL'}__${qIdx}`;
+      const teksBacaan = resolveSoalTeksBacaan(q);
       if (isNonPgTipe(q.Tipe_Soal)) {
-        return { uid, soal: q, options: [] };
+        return { uid, soal: q, teksBacaan, options: [] };
       }
       const rawOpts: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> = [
         { key: 'A' as const, text: String(q.Opsi_A ?? '') },
@@ -564,6 +555,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
       return {
         uid,
         soal: q,
+        teksBacaan,
         options: ordered.map((o, idx) => ({
           originalKey: o.key,
           displayLabel: letters[idx] || o.key,
@@ -583,6 +575,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     setPreparedQuestions(prepared);
     setAnswers({});
     setCurrentIdx(0);
+    setPassageExpanded(true);
     setViolations(0);
     violationsRef.current = 0;
     setLastResult(null);
@@ -675,7 +668,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           </div>
 
           {(() => {
-            const teksBacaan = resolveSoalTeksBacaan(currentQ);
+            const teksBacaan = currentItem.teksBacaan || resolveSoalTeksBacaan(currentQ);
             if (!teksBacaan) return null;
             return (
               <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50/60 overflow-hidden">
@@ -703,7 +696,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   </button>
                 </div>
                 {passageExpanded && (
-                  <div className="p-4 max-h-56 sm:max-h-72 overflow-y-auto text-sm sm:text-[15px] text-slate-800 leading-relaxed whitespace-pre-line">
+                  <div className="p-4 max-h-60 sm:max-h-72 overflow-y-auto text-sm sm:text-[15px] text-slate-800 leading-relaxed whitespace-pre-line">
                     {teksBacaan}
                   </div>
                 )}
