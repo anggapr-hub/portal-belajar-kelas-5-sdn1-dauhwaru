@@ -15,11 +15,13 @@ import {
 import { DEFAULT_MAPEL_LIST, TAHUN_PELAJARAN_PRESETS, getMapelLabel } from '../../constants';
 import {
   clearDeletedCategory,
+  deduplicateLogEvaluasi,
   extractGoogleDriveId,
   fileToBase64,
   formatWaktuIndo,
   gasPost,
   getAdminDocSyncKeys,
+  getEvaluasiCompositeKey,
   getEvaluasiSyncKeys,
   isNonPgTipe,
   markItemsDeleted,
@@ -142,7 +144,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   }, [administrasi]);
 
   const baseFilteredEvaluasi = useMemo(() => {
-    return [...logEvaluasi]
+    return deduplicateLogEvaluasi(logEvaluasi)
+      .slice()
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
       .filter((r) => {
         if (filterJenis !== 'SEMUA' && !String(r.Jenis_Tes).toUpperCase().includes(filterJenis)) {
@@ -295,6 +298,12 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       const gradePayload = {
         ID_Hasil: gradingRow.ID_Hasil,
         id: gradingRow.ID_Hasil,
+        Waktu: gradingRow.Waktu || '',
+        Nama_Siswa: gradingRow.Nama_Siswa || '',
+        No_Absen: gradingRow.No_Absen || '',
+        Jenis_Tes: gradingRow.Jenis_Tes || '',
+        Mapel: normalizeMapelCode(gradingRow.Mapel || ''),
+        Paket_Soal: gradingRow.Paket_Soal || '',
         Skor: finalScore,
         Detail_Jawaban: serializedDetail,
         Status_Koreksi: 'Sudah Dikoreksi',
@@ -345,8 +354,16 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
       recordPendingSavedEvaluasi(updatedRow);
 
+      const targetComp = getEvaluasiCompositeKey(gradingRow);
       onLogEvaluasiChange?.((prev) =>
-        prev.map((item) => (item.ID_Hasil === gradingRow.ID_Hasil ? updatedRow : item))
+        deduplicateLogEvaluasi(
+          prev.map((item) =>
+            item.ID_Hasil === gradingRow.ID_Hasil ||
+            (targetComp !== '' && getEvaluasiCompositeKey(item) === targetComp)
+              ? updatedRow
+              : item
+          )
+        )
       );
 
       try {
@@ -813,6 +830,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                                 Menunggu Koreksi
                               </span>
                             )}
+                            {String(row.Catatan_Guru || '').trim() !== '' && (
+                              <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
+                                Catatan: {row.Catatan_Guru}
+                              </p>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-600">
                             {row.Pelanggaran_Tab}/3
@@ -910,6 +932,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                             <p className="text-sm font-semibold text-slate-900">
                               {r.Jenis_Tes} · {getMapelLabel(r.Mapel)} ({r.Paket_Soal})
                             </p>
+                            {String(r.Catatan_Guru || '').trim() !== '' && (
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                Catatan Guru: {r.Catatan_Guru}
+                              </p>
+                            )}
                           </div>
                           <div className="flex items-center gap-3">
                             <div className="text-right">

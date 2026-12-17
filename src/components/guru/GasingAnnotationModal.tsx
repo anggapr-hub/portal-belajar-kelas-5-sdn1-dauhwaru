@@ -15,7 +15,7 @@ import {
 import {
   buildDriveImageCandidates,
   fileToBase64,
-  resolveGasingFotoKoreksi,
+  resolveGasingFotoKoreksiList,
   resolveGasingFotoSiswaList,
   resolveGasingNamaSiswa,
   resolveGasingNoAbsen,
@@ -35,6 +35,11 @@ interface GasingAnnotationModalProps {
     fileName: string;
     mimeType: string;
     localPreviewDataUrl?: string;
+    files?: Array<{
+      fileBase64: string;
+      fileName: string;
+      mimeType: string;
+    }>;
   }) => Promise<void>;
 }
 
@@ -74,7 +79,9 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const studentPhotos = useMemo(() => resolveGasingFotoSiswaList(item), [item]);
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
   const studentPhotoUrl = studentPhotos[selectedPhotoIdx] || studentPhotos[0] || '';
-  const existingKoreksiUrl = useMemo(() => resolveGasingFotoKoreksi(item), [item]);
+  const existingKoreksiList = useMemo(() => resolveGasingFotoKoreksiList(item), [item]);
+  const existingKoreksiUrl =
+    existingKoreksiList[selectedPhotoIdx] || existingKoreksiList[0] || '';
 
   const [bgSourceMode, setBgSourceMode] = useState<'siswa' | 'koreksi'>(
     studentPhotos.length > 0 ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa'
@@ -104,13 +111,21 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
+  const sheetDrawingsRef = useRef<Record<number, ImageData>>({});
+  const sheetUndoRef = useRef<Record<number, ImageData[]>>({});
+  const dirtySheetsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     setSelectedPhotoIdx(0);
-    setBgSourceMode(studentPhotos.length > 0 ? 'siswa' : existingKoreksiUrl ? 'koreksi' : 'siswa');
+    setBgSourceMode(studentPhotos.length > 0 ? 'siswa' : existingKoreksiList.length > 0 ? 'koreksi' : 'siswa');
     setLocalBgUrl(null);
     setManualUploadFile(null);
-  }, [item.ID_Gasing, studentPhotos.length, existingKoreksiUrl]);
+    sheetDrawingsRef.current = {};
+    sheetUndoRef.current = {};
+    dirtySheetsRef.current = new Set();
+    setUndoStack([]);
+    setHasStrokes(false);
+  }, [item.ID_Gasing, studentPhotos.length, existingKoreksiList.length]);
 
   useEffect(() => {
     setCandidateIdx(0);
@@ -169,6 +184,42 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     }
   }, [item.ID_Gasing]);
 
+  const handleSwitchPhotoSheet = useCallback(
+    (nextIdx: number, nextMode: 'siswa' | 'koreksi' = 'siswa') => {
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (canvas && ctx) {
+        if (hasStrokes) {
+          sheetDrawingsRef.current[selectedPhotoIdx] = ctx.getImageData(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+          );
+          dirtySheetsRef.current.add(selectedPhotoIdx);
+        } else {
+          delete sheetDrawingsRef.current[selectedPhotoIdx];
+          dirtySheetsRef.current.delete(selectedPhotoIdx);
+        }
+        sheetUndoRef.current[selectedPhotoIdx] = undoStack;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const savedNext = sheetDrawingsRef.current[nextIdx];
+        if (savedNext) {
+          ctx.putImageData(savedNext, 0, 0);
+        }
+      }
+
+      const nextHasStrokes = dirtySheetsRef.current.has(nextIdx);
+      setUndoStack(sheetUndoRef.current[nextIdx] || []);
+      setHasStrokes(nextHasStrokes);
+      setBgSourceMode(nextMode);
+      setSelectedPhotoIdx(nextIdx);
+      setLocalBgUrl(null);
+    },
+    [hasStrokes, selectedPhotoIdx, undoStack]
+  );
+
   const pushUndoSnapshot = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -186,6 +237,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     setUndoStack((prev) => prev.slice(0, -1));
     if (undoStack.length <= 1) {
       setHasStrokes(false);
+      dirtySheetsRef.current.delete(selectedPhotoIdx);
     }
   };
 
@@ -196,6 +248,8 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     pushUndoSnapshot();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     setHasStrokes(false);
+    dirtySheetsRef.current.delete(selectedPhotoIdx);
+    delete sheetDrawingsRef.current[selectedPhotoIdx];
   };
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -368,23 +422,41 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const exportAnnotatedPngDataUrl = (): string | null => {
-    const drawCanvas = canvasRef.current;
-    if (!drawCanvas) return null;
+  const loadCorsImageFromUrl = async (rawUrl: string): Promise<HTMLImageElement | null> => {
+    const urls = buildDriveImageCandidates(rawUrl);
+    for (const url of urls) {
+      const loaded = await new Promise<HTMLImageElement | null>((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.referrerPolicy = 'no-referrer';
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+      if (loaded) return loaded;
+    }
+    return null;
+  };
+
+  const renderCompositePngDataUrl = (
+    bgImg: HTMLImageElement | null,
+    strokeImageData: ImageData | null,
+    fallbackCanvas: HTMLCanvasElement | null
+  ): string | null => {
+    const width = fallbackCanvas?.width || 1200;
+    const height = fallbackCanvas?.height || 900;
 
     const exportCanvas = document.createElement('canvas');
-    exportCanvas.width = drawCanvas.width;
-    exportCanvas.height = drawCanvas.height;
+    exportCanvas.width = width;
+    exportCanvas.height = height;
     const ctx = exportCanvas.getContext('2d');
     if (!ctx) return null;
 
-    // White base
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
 
-    // Composite student photo if CORS-safe image loaded
-    if (corsBgImage) {
-      const imgRatio = corsBgImage.naturalWidth / Math.max(1, corsBgImage.naturalHeight);
+    if (bgImg) {
+      const imgRatio = bgImg.naturalWidth / Math.max(1, bgImg.naturalHeight);
       const canvasRatio = exportCanvas.width / exportCanvas.height;
       let drawW = exportCanvas.width;
       let drawH = exportCanvas.height;
@@ -397,13 +469,22 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
         drawW = exportCanvas.height * imgRatio;
         offsetX = (exportCanvas.width - drawW) / 2;
       }
-      ctx.drawImage(corsBgImage, offsetX, offsetY, drawW, drawH);
+      ctx.drawImage(bgImg, offsetX, offsetY, drawW, drawH);
     }
 
-    // Draw teacher's strokes & stamps on top
-    ctx.drawImage(drawCanvas, 0, 0);
+    if (strokeImageData) {
+      const tempCanvas = document.createElement('canvas');
+      tempCanvas.width = strokeImageData.width;
+      tempCanvas.height = strokeImageData.height;
+      const tCtx = tempCanvas.getContext('2d');
+      if (tCtx) {
+        tCtx.putImageData(strokeImageData, 0, 0);
+        ctx.drawImage(tempCanvas, 0, 0);
+      }
+    } else if (fallbackCanvas) {
+      ctx.drawImage(fallbackCanvas, 0, 0);
+    }
 
-    // Stamp numeric score badge on top-right corner if score entered
     if (nilaiGuru.trim() !== '') {
       ctx.save();
       ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
@@ -429,18 +510,53 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     e.preventDefault();
     if (!nilaiGuru.trim()) return;
 
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) {
+      if (hasStrokes) {
+        sheetDrawingsRef.current[selectedPhotoIdx] = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        dirtySheetsRef.current.add(selectedPhotoIdx);
+      } else {
+        delete sheetDrawingsRef.current[selectedPhotoIdx];
+        dirtySheetsRef.current.delete(selectedPhotoIdx);
+      }
+    }
+
     let fileBase64 = '';
     let fileName = '';
     let mimeType = '';
     let localPreviewDataUrl = '';
+    const annotatedFiles: Array<{ fileBase64: string; fileName: string; mimeType: string }> = [];
 
-    if (hasStrokes) {
-      const dataUrl = exportAnnotatedPngDataUrl();
-      if (dataUrl) {
-        localPreviewDataUrl = dataUrl;
-        fileBase64 = dataUrl.split(',')[1] || '';
-        fileName = `koreksi_${item.ID_Gasing}_${Date.now()}.png`;
-        mimeType = 'image/png';
+    const dirtyIndices = Array.from(dirtySheetsRef.current).sort((a, b) => a - b);
+
+    if (dirtyIndices.length > 0) {
+      for (const sIdx of dirtyIndices) {
+        const bgUrl = studentPhotos[sIdx] || existingKoreksiList[sIdx] || '';
+        const bgImg =
+          sIdx === selectedPhotoIdx
+            ? corsBgImage
+            : bgUrl
+            ? await loadCorsImageFromUrl(bgUrl)
+            : null;
+        const dataUrl = renderCompositePngDataUrl(
+          bgImg,
+          sheetDrawingsRef.current[sIdx] || null,
+          sIdx === selectedPhotoIdx ? canvas : null
+        );
+        if (dataUrl) {
+          if (!localPreviewDataUrl) localPreviewDataUrl = dataUrl;
+          annotatedFiles.push({
+            fileBase64: dataUrl.split(',')[1] || '',
+            fileName: `koreksi_${item.ID_Gasing}_L${sIdx + 1}_${Date.now()}.png`,
+            mimeType: 'image/png',
+          });
+        }
+      }
+      if (annotatedFiles.length > 0) {
+        fileBase64 = annotatedFiles[0].fileBase64;
+        fileName = annotatedFiles[0].fileName;
+        mimeType = annotatedFiles[0].mimeType;
       }
     } else if (manualUploadFile) {
       const enc = await fileToBase64(manualUploadFile);
@@ -457,6 +573,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       fileName,
       mimeType,
       localPreviewDataUrl,
+      ...(annotatedFiles.length > 0 ? { files: annotatedFiles } : {}),
     });
   };
 
@@ -522,26 +639,52 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 p-5">
           {/* Left: Canvas Corat-Coret (Mouse, Pentouch, Touch) */}
           <div className="lg:col-span-8 flex flex-col gap-3">
-            {studentPhotos.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs font-semibold text-slate-600 mr-1">Lembar Siswa:</span>
-                {studentPhotos.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => {
-                      setBgSourceMode('siswa');
-                      setSelectedPhotoIdx(idx);
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold border ui-smooth ${
-                      bgSourceMode === 'siswa' && selectedPhotoIdx === idx
-                        ? 'bg-emerald-700 text-white border-emerald-700'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    Lembar {idx + 1}
-                  </button>
-                ))}
+            {studentPhotos.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700">
+                    Semua Lembar Foto Siswa ({studentPhotos.length} Foto)
+                  </span>
+                  {studentPhotos.length > 1 && (
+                    <span className="text-[11px] text-slate-500">
+                      Klik lembar untuk melihat atau mencoret-coret
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                  {studentPhotos.map((pUrl, idx) => {
+                    const isSelected = bgSourceMode === 'siswa' && selectedPhotoIdx === idx;
+                    return (
+                      <button
+                        key={`modal-sheet-${idx}`}
+                        type="button"
+                        onClick={() => handleSwitchPhotoSheet(idx, 'siswa')}
+                        className={`relative shrink-0 rounded-xl overflow-hidden border-2 ui-smooth text-left ${
+                          isSelected
+                            ? 'border-emerald-600 ring-2 ring-emerald-200 shadow-sm'
+                            : 'border-slate-200 hover:border-emerald-400'
+                        }`}
+                      >
+                        <div className="w-24 h-16 bg-slate-100 flex items-center justify-center">
+                          <DriveImage
+                            src={pUrl}
+                            alt={`Foto Lembar ${idx + 1} ${resolvedNama}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <span
+                          className={`block px-2 py-0.5 text-[10px] font-bold text-center ${
+                            isSelected
+                              ? 'bg-emerald-700 text-white'
+                              : 'bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          Lembar {idx + 1}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
             {/* Annotation Toolbar */}

@@ -13,15 +13,18 @@ import {
   X,
 } from 'lucide-react';
 import {
+  compressImageToBase64,
+  deduplicateHasilGasing,
   extractGasingInstruksi,
   extractGasingRawSoal,
-  fileToBase64,
   formatWaktuIndo,
   gasPost,
   getGasingPackageId,
   isSoalStatusAktif,
   parseGasingQuestions,
-  resolveGasingFotoKoreksi,
+  parseMultiImageUrls,
+  recordPendingSavedGasingHasil,
+  resolveGasingFotoKoreksiList,
   resolveGasingFotoSiswaList,
   resolveGasingNamaSiswa,
   resolveGasingNoAbsen,
@@ -63,7 +66,9 @@ export const GasingView: React.FC<GasingViewProps> = ({
   const questionsSectionRef = useRef<HTMLDivElement>(null);
 
   const activePackages = useMemo(() => {
-    return gasingSoal.filter((item) => isSoalStatusAktif(item.Status));
+    return gasingSoal.filter(
+      (item) => isSoalStatusAktif(item.Status) && String(item.Judul || '').trim() !== ''
+    );
   }, [gasingSoal]);
 
   const currentPaket = useMemo(() => {
@@ -152,11 +157,24 @@ export const GasingView: React.FC<GasingViewProps> = ({
 
     setSubmitting(true);
     try {
-      const encodedList = await Promise.all(selectedFiles.map((item) => fileToBase64(item.file)));
+      const encodedList = await Promise.all(
+        selectedFiles.map((item) => compressImageToBase64(item.file))
+      );
+      const idGasing = `HG-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const paketId = getGasingPackageId(currentPaket);
       const primaryFile = encodedList[0];
-      await gasPost('submitGasingSiswa', {
+      const filesPayload = encodedList.map((item) => ({
+        fileBase64: item.base64,
+        base64: item.base64,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+      }));
+
+      const primaryRes = await gasPost<Record<string, unknown>>('submitGasingSiswa', {
+        ID_Gasing: idGasing,
+        id: idGasing,
         Semester: currentPaket.Semester || 'Umum',
-        ID_Paket: getGasingPackageId(currentPaket),
+        ID_Paket: paketId,
         Judul_Paket: currentPaket.Judul || '',
         Nama_Siswa: namaSiswa.trim(),
         No_Absen: noAbsen.trim(),
@@ -164,8 +182,107 @@ export const GasingView: React.FC<GasingViewProps> = ({
         fileBase64: primaryFile.base64,
         fileName: primaryFile.fileName,
         mimeType: primaryFile.mimeType,
-        files: encodedList,
+        files: filesPayload,
         targetFolder: '04_Aset_Soal_&_GASING/GASING_01_Hasil_Siswa',
+      });
+
+      const returnedRaw =
+        primaryRes.data?.Link_Foto_Drive ??
+        primaryRes.data?.Foto_Siswa_URL ??
+        primaryRes.data?.File_URL ??
+        primaryRes.data?.url ??
+        '';
+      let collectedUrls = parseMultiImageUrls(returnedRaw);
+
+      // Fallback when older Kode.gs only handles single fileBase64 and ignores payload.files
+      if (encodedList.length > 1 && collectedUrls.length < encodedList.length) {
+        const extraUrls: string[] = [];
+        const tempIds: string[] = [];
+        for (let i = 1; i < encodedList.length; i += 1) {
+          const tempId = `${idGasing}-P${i + 1}`;
+          tempIds.push(tempId);
+          try {
+            const extraRes = await gasPost<Record<string, unknown>>('submitGasingSiswa', {
+              ID_Gasing: tempId,
+              id: tempId,
+              Semester: currentPaket.Semester || 'Umum',
+              ID_Paket: paketId,
+              Judul_Paket: currentPaket.Judul || '',
+              Nama_Siswa: namaSiswa.trim(),
+              No_Absen: noAbsen.trim(),
+              Status: 'Belum Dikoreksi',
+              fileBase64: encodedList[i].base64,
+              fileName: encodedList[i].fileName,
+              mimeType: encodedList[i].mimeType,
+              targetFolder: '04_Aset_Soal_&_GASING/GASING_01_Hasil_Siswa',
+            });
+            const extraUrl = parseMultiImageUrls(
+              extraRes.data?.Link_Foto_Drive ??
+                extraRes.data?.Foto_Siswa_URL ??
+                extraRes.data?.File_URL ??
+                extraRes.data?.url ??
+                ''
+            )[0];
+            if (extraUrl) extraUrls.push(extraUrl);
+          } catch {
+            // Continue uploading remaining photos
+          }
+        }
+
+        if (extraUrls.length > 0) {
+          collectedUrls = Array.from(new Set([...collectedUrls, ...extraUrls]));
+          await gasPost('submitGasingSiswa', {
+            ID_Gasing: idGasing,
+            id: idGasing,
+            Semester: currentPaket.Semester || 'Umum',
+            ID_Paket: paketId,
+            Judul_Paket: currentPaket.Judul || '',
+            Nama_Siswa: namaSiswa.trim(),
+            No_Absen: noAbsen.trim(),
+            Status: 'Belum Dikoreksi',
+            Link_Foto_Drive: collectedUrls.join(' | '),
+            targetFolder: '04_Aset_Soal_&_GASING/GASING_01_Hasil_Siswa',
+          });
+          // Clean up temporary helper rows without trashing Drive files
+          await Promise.all(
+            tempIds.map((tid) =>
+              gasPost('deleteGasingHasil', {
+                id: tid,
+                ID_Gasing: tid,
+                kode: tid,
+                trashDriveFile: false,
+              }).catch(() => {})
+            )
+          );
+        }
+      }
+
+      const finalUrls =
+        collectedUrls.length >= encodedList.length
+          ? collectedUrls
+          : [
+              ...collectedUrls,
+              ...selectedFiles
+                .slice(collectedUrls.length)
+                .map((f) => f.previewUrl)
+                .filter(Boolean),
+            ];
+      const finalLinkJoined = finalUrls.join(' | ');
+
+      recordPendingSavedGasingHasil({
+        ID_Gasing: idGasing,
+        Waktu: new Date().toISOString(),
+        Semester: currentPaket.Semester || 'Umum',
+        ID_Paket: paketId,
+        Nama_Siswa: namaSiswa.trim(),
+        No_Absen: noAbsen.trim(),
+        Link_Foto_Drive: finalLinkJoined,
+        Foto_Siswa_URL: finalUrls[0] || '',
+        File_URL: finalUrls[0] || '',
+        Nilai_Guru: '',
+        Catatan_Guru: '',
+        Link_Foto_Koreksi: '',
+        Status: 'Belum Dikoreksi',
       });
 
       const uploadedCount = encodedList.length;
@@ -190,7 +307,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
 
   const filteredHasil = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return [...hasilGasing]
+    return deduplicateHasilGasing(hasilGasing)
+      .slice()
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
       .filter((row) => {
         if (!q) return true;
@@ -258,11 +376,9 @@ export const GasingView: React.FC<GasingViewProps> = ({
             <div className="surface-card rounded-2xl p-5 space-y-4 border-[#5EEAD4] shadow-[0_10px_24px_-6px_rgba(13,148,136,0.22)]">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-base font-bold text-[#0F172A]">Pilih Paket Latihan</h2>
-                {activePackages.length > 0 && (
-                  <span className="px-2.5 py-1 rounded-full bg-[#F0FDFA] border border-[#5EEAD4] text-[11px] font-bold text-[#0D9488] tabular-nums">
-                    {activePackages.length} Paket Aktif
-                  </span>
-                )}
+                <span className="px-2.5 py-1 rounded-full bg-[#F0FDFA] border border-[#5EEAD4] text-[11px] font-bold text-[#0D9488] tabular-nums">
+                  {activePackages.length} Paket Aktif
+                </span>
               </div>
 
               {activePackages.length === 0 ? (
@@ -569,7 +685,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 const namaSiswaItem = resolveGasingNamaSiswa(item) || 'Siswa';
                 const noAbsenItem = resolveGasingNoAbsen(item) || '-';
                 const fotoSiswaList = resolveGasingFotoSiswaList(item);
-                const fotoKoreksi = resolveGasingFotoKoreksi(item);
+                const fotoKoreksiList = resolveGasingFotoKoreksiList(item);
+                const fotoKoreksi = fotoKoreksiList[0] || '';
                 return (
                   <article
                     key={item.ID_Gasing}
@@ -612,15 +729,20 @@ export const GasingView: React.FC<GasingViewProps> = ({
                       )}
 
                       {fotoKoreksi && (
-                        <div className="mb-3 rounded-xl overflow-hidden border border-emerald-200 bg-emerald-50/40 p-2">
-                          <p className="text-[11px] font-bold text-emerald-800 mb-1.5">
-                            Pratinjau Hasil Koreksi Guru:
+                        <div className="mb-3 rounded-xl overflow-hidden border border-emerald-200 bg-emerald-50/40 p-2 space-y-2">
+                          <p className="text-[11px] font-bold text-emerald-800">
+                            Pratinjau Hasil Koreksi Guru{fotoKoreksiList.length > 1 ? ` (${fotoKoreksiList.length} Lembar)` : ''}:
                           </p>
-                          <DriveImage
-                            src={fotoKoreksi}
-                            alt={`Hasil koreksi ${item.Nama_Siswa}`}
-                            className="w-full max-h-48 object-contain rounded-lg bg-white"
-                          />
+                          <div className={fotoKoreksiList.length > 1 ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : ''}>
+                            {fotoKoreksiList.map((kUrl, kIdx) => (
+                              <DriveImage
+                                key={`${item.ID_Gasing}-kimg-${kIdx}`}
+                                src={kUrl}
+                                alt={`Hasil koreksi ${item.Nama_Siswa} lembar ${kIdx + 1}`}
+                                className="w-full max-h-48 object-contain rounded-lg bg-white"
+                              />
+                            ))}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -641,18 +763,23 @@ export const GasingView: React.FC<GasingViewProps> = ({
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       ))}
-                      {fotoKoreksi && (
+                      {fotoKoreksiList.map((kUrl, kIdx) => (
                         <a
-                          href={toDriveFileOpenUrl(fotoKoreksi)}
+                          key={`${item.ID_Gasing}-klnk-${kIdx}`}
+                          href={toDriveFileOpenUrl(kUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Lihat Foto Koreksi Guru</span>
+                          <span>
+                            {fotoKoreksiList.length > 1
+                              ? `Foto Koreksi ${kIdx + 1}`
+                              : 'Lihat Foto Koreksi Guru'}
+                          </span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
-                      )}
+                      ))}
                     </div>
                   </article>
                 );

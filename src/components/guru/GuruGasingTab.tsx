@@ -25,7 +25,11 @@ import {
   isSoalStatusAktif,
   markItemsDeleted,
   parseGasingQuestions,
-  resolveGasingFotoKoreksi,
+  parseMultiImageUrls,
+  recordPendingSavedGasingHasil,
+  recordPendingSavedGasingSoal,
+  removePendingSavedGasingSoalByIds,
+  resolveGasingFotoKoreksiList,
   resolveGasingFotoSiswaList,
   resolveGasingNamaSiswa,
   resolveGasingNoAbsen,
@@ -137,6 +141,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         isEdit: editingGasingId !== null,
       });
 
+      recordPendingSavedGasingSoal(savedItem);
+
       onGasingSoalChange?.((prev) => {
         const matchPkg = (p: GasingSoalItem) =>
           getGasingPackageId(p) === idPaket ||
@@ -146,7 +152,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         if (exists) {
           return prev.map((p) => (matchPkg(p) ? savedItem : p));
         }
-        return [savedItem, ...prev];
+        return [...prev, savedItem];
       });
 
       onNotify(
@@ -187,6 +193,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         Daftar_Soal_10_Plus_1: daftarStr,
       };
       await gasPost('upsertGasingSoal', { ...updatedItem, isEdit: true });
+      recordPendingSavedGasingSoal(updatedItem);
       onGasingSoalChange?.((prev) =>
         prev.map((p) => (getGasingPackageId(p) === pkgId ? updatedItem : p))
       );
@@ -229,6 +236,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         ID_Paket: targetId,
       });
 
+      removePendingSavedGasingSoalByIds([targetId]);
       markItemsDeleted('gasingSoal', getGasingSoalSyncKeys(item));
       onGasingSoalChange?.((prev) =>
         prev.filter((p) => getGasingPackageId(p) !== targetId)
@@ -251,12 +259,14 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
     try {
       const fotoSiswaList = resolveGasingFotoSiswaList(item);
       const fotoSiswa = fotoSiswaList[0] || '';
-      const fotoKoreksi = resolveGasingFotoKoreksi(item);
+      const fotoKoreksiList = resolveGasingFotoKoreksiList(item);
+      const fotoKoreksi = fotoKoreksiList[0] || '';
       const namaSiswa = resolveGasingNamaSiswa(item) || 'Siswa';
       const siswaFileIds = fotoSiswaList.map((u) => extractGoogleDriveId(u) || '').filter(Boolean);
-      const koreksiFileId = extractGoogleDriveId(fotoKoreksi) || '';
-      const fileIds = [...siswaFileIds, koreksiFileId].filter(Boolean);
-      const linkDrives = [...fotoSiswaList, fotoKoreksi].filter(Boolean);
+      const koreksiFileIds = fotoKoreksiList.map((u) => extractGoogleDriveId(u) || '').filter(Boolean);
+      const koreksiFileId = koreksiFileIds[0] || '';
+      const fileIds = [...siswaFileIds, ...koreksiFileIds].filter(Boolean);
+      const linkDrives = [...fotoSiswaList, ...fotoKoreksiList].filter(Boolean);
 
       await gasPost('deleteGasingHasil', {
         id: item.ID_Gasing,
@@ -291,11 +301,17 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
     fileName: string;
     mimeType: string;
     localPreviewDataUrl?: string;
+    files?: Array<{
+      fileBase64: string;
+      fileName: string;
+      mimeType: string;
+    }>;
   }) => {
     if (!gradingItem) return;
     setSaving(true);
     try {
       const namaSiswa = resolveGasingNamaSiswa(gradingItem) || 'Siswa';
+      const filesList = payload.files && payload.files.length > 0 ? payload.files : [];
       const res = await gasPost<Record<string, unknown>>('gradeGasingGuru', {
         ID_Gasing: gradingItem.ID_Gasing,
         Nilai_Guru: payload.nilaiGuru,
@@ -304,45 +320,91 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
         fileBase64: payload.fileBase64,
         fileName: payload.fileName,
         mimeType: payload.mimeType,
+        ...(filesList.length > 0 ? { files: filesList } : {}),
         targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
       });
 
-      const returnedKoreksiUrl = String(
-        deepPick(
-          res.data || res,
-          [
-            'Link_Foto_Koreksi',
-            'link_foto_koreksi',
-            'Foto_Koreksi_URL',
-            'foto_koreksi',
-            'hasil_koreksi',
-            'url_koreksi',
-            'koreksi_url',
-            'Link_Drive',
-            'File_URL',
-            'url',
-          ],
-          ''
-        )
-      ).trim();
+      const rawKoreksiFromServer = deepPick(
+        res.data || res,
+        [
+          'Link_Foto_Koreksi',
+          'link_foto_koreksi',
+          'Foto_Koreksi_URL',
+          'foto_koreksi',
+          'hasil_koreksi',
+          'url_koreksi',
+          'koreksi_url',
+          'Link_Drive',
+          'File_URL',
+          'url',
+        ],
+        ''
+      );
+      let returnedUrls = parseMultiImageUrls(rawKoreksiFromServer);
 
-      const resolvedKoreksiUrl =
-        returnedKoreksiUrl ||
-        payload.localPreviewDataUrl ||
-        resolveGasingFotoKoreksi(gradingItem);
+      // Sequential fallback if multiple annotated sheets were submitted on older Kode.gs
+      if (filesList.length > 1 && returnedUrls.length < filesList.length) {
+        const extraUrls: string[] = [];
+        for (let i = 1; i < filesList.length; i += 1) {
+          try {
+            const extraRes = await gasPost<Record<string, unknown>>('gradeGasingGuru', {
+              ID_Gasing: gradingItem.ID_Gasing,
+              Nilai_Guru: payload.nilaiGuru,
+              Catatan_Guru: payload.catatanGuru,
+              Status: 'Sudah Dikoreksi',
+              fileBase64: filesList[i].fileBase64,
+              fileName: filesList[i].fileName,
+              mimeType: filesList[i].mimeType,
+              targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
+            });
+            const u = parseMultiImageUrls(
+              deepPick(
+                extraRes.data || extraRes,
+                ['Link_Foto_Koreksi', 'Foto_Koreksi_URL', 'Link_Drive', 'File_URL', 'url'],
+                ''
+              )
+            )[0];
+            if (u) extraUrls.push(u);
+          } catch {
+            // Continue uploading remaining annotated sheets
+          }
+        }
+        if (extraUrls.length > 0) {
+          returnedUrls = Array.from(new Set([...returnedUrls, ...extraUrls]));
+          await gasPost('gradeGasingGuru', {
+            ID_Gasing: gradingItem.ID_Gasing,
+            Nilai_Guru: payload.nilaiGuru,
+            Catatan_Guru: payload.catatanGuru,
+            Status: 'Sudah Dikoreksi',
+            Link_Foto_Koreksi: returnedUrls.join(' | '),
+            targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
+          });
+        }
+      }
+
+      const existingKoreksiList = resolveGasingFotoKoreksiList(gradingItem);
+      const finalKoreksiUrls =
+        returnedUrls.length > 0
+          ? returnedUrls
+          : payload.localPreviewDataUrl
+          ? [payload.localPreviewDataUrl]
+          : existingKoreksiList;
+      const joinedKoreksi = finalKoreksiUrls.join(' | ');
 
       const updatedItem: HasilGasingItem = {
         ...gradingItem,
         Nilai_Guru: payload.nilaiGuru,
         Catatan_Guru: payload.catatanGuru,
         Status: 'Sudah Dikoreksi',
-        ...(resolvedKoreksiUrl
+        ...(joinedKoreksi
           ? {
-              Link_Foto_Koreksi: resolvedKoreksiUrl,
-              Foto_Koreksi_URL: resolvedKoreksiUrl,
+              Link_Foto_Koreksi: joinedKoreksi,
+              Foto_Koreksi_URL: finalKoreksiUrls[0] || '',
             }
           : {}),
       };
+
+      recordPendingSavedGasingHasil(updatedItem);
 
       onHasilGasingChange?.((prev) =>
         prev.map((h) => (h.ID_Gasing === gradingItem.ID_Gasing ? updatedItem : h))
@@ -465,7 +527,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                     const noAbsen = resolveGasingNoAbsen(item);
                     const namaSiswa = resolveGasingNamaSiswa(item);
                     const fotoSiswaList = resolveGasingFotoSiswaList(item);
-                    const fotoKoreksi = resolveGasingFotoKoreksi(item);
+                    const fotoKoreksiList = resolveGasingFotoKoreksiList(item);
                     const sudahDinilai = String(item.Nilai_Guru ?? '').trim() !== '';
                     return (
                       <tr key={item.ID_Gasing} className="hover:bg-slate-50/70">
@@ -483,7 +545,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex flex-wrap items-center gap-2.5">
-                            {fotoSiswaList.slice(0, 3).map((fotoUrl, photoIdx) => (
+                            {fotoSiswaList.map((fotoUrl, photoIdx) => (
                               <button
                                 key={`${item.ID_Gasing}-thumb-${photoIdx}`}
                                 type="button"
@@ -504,26 +566,22 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                                 )}
                               </button>
                             ))}
-                            {fotoSiswaList.length > 3 && (
-                              <span className="text-[11px] font-bold text-slate-600">
-                                +{fotoSiswaList.length - 3}
-                              </span>
-                            )}
-                            {fotoKoreksi && (
+                            {fotoKoreksiList.map((kUrl, kIdx) => (
                               <button
+                                key={`${item.ID_Gasing}-kthumb-${kIdx}`}
                                 type="button"
                                 onClick={() => setGradingItem(item)}
-                                title="Klik untuk melihat foto hasil koreksi guru"
-                                className="w-12 h-12 rounded-lg overflow-hidden border-2 border-emerald-400 bg-emerald-50 shrink-0 hover:border-emerald-600 transition-colors flex items-center justify-center"
+                                title={`Klik untuk melihat foto hasil koreksi guru${fotoKoreksiList.length > 1 ? ` lembar ${kIdx + 1}` : ''}`}
+                                className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-emerald-400 bg-emerald-50 shrink-0 hover:border-emerald-600 transition-colors flex items-center justify-center"
                               >
                                 <DriveImage
-                                  src={fotoKoreksi}
-                                  alt={`Hasil koreksi ${namaSiswa || 'siswa'}`}
+                                  src={kUrl}
+                                  alt={`Hasil koreksi ${namaSiswa || 'siswa'} ${kIdx + 1}`}
                                   className="w-full h-full object-cover"
                                   fallback={<CheckCircle2 className="w-4 h-4 text-emerald-600" />}
                                 />
                               </button>
-                            )}
+                            ))}
                             <div className="flex flex-col gap-1">
                               {fotoSiswaList.length > 0 ? (
                                 fotoSiswaList.map((fotoUrl, photoIdx) => (
@@ -545,17 +603,22 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                               ) : (
                                 <span className="text-xs text-slate-400">-</span>
                               )}
-                              {fotoKoreksi && (
+                              {fotoKoreksiList.map((kUrl, kIdx) => (
                                 <a
-                                  href={toDriveFileOpenUrl(fotoKoreksi)}
+                                  key={`${item.ID_Gasing}-klnk-${kIdx}`}
+                                  href={toDriveFileOpenUrl(kUrl)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
                                 >
-                                  <span>Hasil Coretan</span>
+                                  <span>
+                                    {fotoKoreksiList.length > 1
+                                      ? `Hasil Coretan ${kIdx + 1}`
+                                      : 'Hasil Coretan'}
+                                  </span>
                                   <ExternalLink className="w-3 h-3" />
                                 </a>
-                              )}
+                              ))}
                             </div>
                           </div>
                         </td>

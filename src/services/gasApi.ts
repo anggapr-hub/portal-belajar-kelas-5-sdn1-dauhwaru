@@ -182,21 +182,24 @@ export function isNonPgTipe(tipe?: string): boolean {
 }
 
 export function isSoalStatusAktif(status: unknown): boolean {
-  const st = asStr(status, 'Aktif').trim().toLowerCase();
+  const st = asStr(status, 'Aktif').trim().toLowerCase().replace(/\s+/g, ' ');
   if (!st) return true;
   if (
-    st === 'nonaktif' ||
-    st === 'non-aktif' ||
-    st === 'non aktif' ||
-    st === 'tidak aktif' ||
-    st === 'tidak diujikan' ||
-    st === 'nonaktif (tidak diujikan)' ||
+    st.includes('nonaktif') ||
+    st.includes('non-aktif') ||
+    st.includes('non aktif') ||
+    st.includes('tidak aktif') ||
+    st.includes('tidak diujikan') ||
     st === 'draft' ||
     st === 'arsip' ||
     st === 'false' ||
     st === '0' ||
     st === 'tidak' ||
-    st === 'off'
+    st === 'off' ||
+    st === 'inactive' ||
+    st === 'disabled' ||
+    st === 'ditutup' ||
+    st === 'sembunyi'
   ) {
     return false;
   }
@@ -384,7 +387,24 @@ export function normalizeSoal(raw: Record<string, unknown>, idx: number): SoalIt
       : 'Nonaktif',
     Tipe_Soal: tipe,
     Teks_Bacaan: asStr(
-      deepPick(raw, ['Teks_Bacaan', 'teks_bacaan', 'Wacana', 'wacana', 'Bacaan', 'bacaan', 'Passage'], '')
+      deepPick(
+        raw,
+        [
+          'Teks_Bacaan',
+          'teks_bacaan',
+          'teksBacaan',
+          'TeksBacaan',
+          'Wacana',
+          'wacana',
+          'Bacaan',
+          'bacaan',
+          'Passage',
+          'passage',
+          'Teks_Wacana',
+          'teks_wacana',
+        ],
+        ''
+      )
     ),
     Pertanyaan: asStr(deepPick(raw, ['Pertanyaan', 'pertanyaan', 'Soal', 'Teks_Soal'], '')),
     Gambar_URL: asStr(deepPick(raw, ['Gambar_URL', 'gambar_url', 'Link_Gambar', 'Gambar', 'Image_URL'], '')),
@@ -470,6 +490,7 @@ export function parseGasingQuestions(rawVal: unknown): GasingQuestionItem[] {
         if (typeof item === 'string') {
           const trimmed = item.trim();
           if (!trimmed) return null;
+          if (/\[(?:nonaktif|tidak\s*aktif|inactive|hidden|hapus)\]/i.test(trimmed)) return null;
           const isStar =
             trimmed.startsWith('★') ||
             trimmed.startsWith('*') ||
@@ -488,11 +509,14 @@ export function parseGasingQuestions(rawVal: unknown): GasingQuestionItem[] {
         }
         if (item && typeof item === 'object') {
           const obj = item as Record<string, unknown>;
+          if (obj.aktif === false || obj.active === false) return null;
+          const itemStatus = obj.Status ?? obj.status;
+          if (itemStatus !== undefined && !isSoalStatusAktif(itemStatus)) return null;
           const text = asStr(
             obj.soal || obj.pertanyaan || obj.teks || obj.text || obj.question || obj.label || obj.isi,
             ''
           ).trim();
-          if (!text) return null;
+          if (!text || /\[(?:nonaktif|tidak\s*aktif|inactive|hidden|hapus)\]/i.test(text)) return null;
           return {
             nomor: asNum(obj.nomor, i + 1),
             soal: text,
@@ -520,7 +544,7 @@ export function parseGasingQuestions(rawVal: unknown): GasingQuestionItem[] {
   return text
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean)
+    .filter((line) => Boolean(line) && !/\[(?:nonaktif|tidak\s*aktif|inactive|hidden|hapus)\]/i.test(line))
     .map((line, i): GasingQuestionItem => {
       const isStar = line.startsWith('★') || line.startsWith('*') || line.toLowerCase().includes('[tantangan]');
       const clean = line
@@ -540,21 +564,23 @@ export function parseGasingQuestions(rawVal: unknown): GasingQuestionItem[] {
 
 export function normalizeGasingSoal(raw: Record<string, unknown>, idx: number): GasingSoalItem {
   const resolvedId = asStr(
-    pick(raw, ['ID_Soal', 'id', 'kode', 'ID_Paket', 'Kode_Paket', 'Kode', 'ID'], ''),
+    deepPick(raw, ['ID_Soal', 'ID_Paket', 'Kode_Paket', 'kode', 'Kode', 'id', 'ID'], ''),
     ''
   ).trim();
   const resolvedSoal = extractGasingRawSoal(raw);
-  const rawStatus = pick(raw, ['Status', 'status', 'Status_Paket', 'Status_Aktif'], 'Aktif');
+  const rawStatus = deepPick(raw, ['Status', 'status', 'Status_Paket', 'Status_Aktif', 'aktif'], 'Aktif');
   const normalizedStatus = isSoalStatusAktif(rawStatus) ? 'Aktif' : 'Tidak Aktif';
+  const judul = asStr(
+    deepPick(raw, ['Judul', 'Judul_Latihan', 'Topik', 'Nama_Paket', 'judul'], ''),
+    ''
+  ).trim();
   return {
     ...raw,
     ID_Paket: resolvedId,
     ID_Soal: asStr(raw.ID_Soal ?? resolvedId, ''),
-    Semester: normalizeSemester(pick(raw, ['Semester', 'semester'], 'Semester 1')),
-    Judul: asStr(
-      pick(raw, ['Judul', 'Judul_Latihan', 'Topik', 'Nama_Paket', 'judul'], `Latihan GASING ${idx + 1}`)
-    ),
-    Tahap: asStr(pick(raw, ['Tahap', 'Level', 'Tingkat', 'Materi', 'tahap'], 'Tahap 1')),
+    Semester: normalizeSemester(deepPick(raw, ['Semester', 'semester'], 'Semester 1')),
+    Judul: judul || (resolvedId ? `Paket ${resolvedId}` : `Latihan GASING ${idx + 1}`),
+    Tahap: asStr(deepPick(raw, ['Tahap', 'Level', 'Tingkat', 'Materi', 'tahap'], 'Tahap 1')),
     Status: normalizedStatus,
     Instruksi: extractGasingInstruksi(raw),
     Daftar_Soal: Array.isArray(resolvedSoal)
@@ -665,8 +691,14 @@ export function resolveGasingFotoSiswa(item: unknown): string {
   return list[0] || '';
 }
 
+export function resolveGasingFotoKoreksiList(item: unknown): string[] {
+  const fromPrimary = parseMultiImageUrls(deepPick(item, GASING_FOTO_KOREKSI_KEYS, ''));
+  return fromPrimary;
+}
+
 export function resolveGasingFotoKoreksi(item: unknown): string {
-  return normalizeImageSource(asStr(deepPick(item, GASING_FOTO_KOREKSI_KEYS, ''), ''));
+  const list = resolveGasingFotoKoreksiList(item);
+  return list[0] || '';
 }
 
 export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number): HasilGasingItem {
@@ -675,7 +707,9 @@ export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number):
   const fotoList = parseMultiImageUrls(rawFotoField);
   const fotoSiswa = fotoList[0] || '';
   const storedLinkFoto = fotoList.length > 1 ? fotoList.join(' | ') : fotoSiswa;
-  const fotoKoreksi = resolveGasingFotoKoreksi(raw);
+  const koreksiList = resolveGasingFotoKoreksiList(raw);
+  const fotoKoreksi = koreksiList[0] || '';
+  const storedLinkKoreksi = koreksiList.length > 1 ? koreksiList.join(' | ') : fotoKoreksi;
   const noAbsen = resolveGasingNoAbsen(raw);
   const namaSiswa = resolveGasingNamaSiswa(raw);
   return {
@@ -695,7 +729,7 @@ export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number):
     Catatan_Guru: asStr(
       deepPick(raw, ['Catatan_Guru', 'catatan_guru', 'Catatan', 'Feedback', 'catatan'], '')
     ),
-    Link_Foto_Koreksi: fotoKoreksi,
+    Link_Foto_Koreksi: storedLinkKoreksi,
     Foto_Koreksi_URL: fotoKoreksi,
     Status: asStr(deepPick(raw, ['Status', 'status'], '')),
   };
@@ -886,6 +920,39 @@ export function removePendingSavedSoalByIds(ids: string[]): void {
   writePendingSavedSoal(remaining);
 }
 
+const SOAL_WACANA_STORAGE_KEY = 'portal_k5_soal_wacana_v1';
+
+interface SoalWacanaEntry {
+  text: string;
+  updatedAt: number;
+}
+
+function readSoalWacanaMap(): Record<string, SoalWacanaEntry> {
+  try {
+    const raw = localStorage.getItem(SOAL_WACANA_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, SoalWacanaEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveSoalWacana(idSoal: string, teksBacaan: string): void {
+  const cleanId = String(idSoal || '').trim();
+  if (!cleanId) return;
+  try {
+    const current = readSoalWacanaMap();
+    current[cleanId] = {
+      text: String(teksBacaan || '').trim(),
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(SOAL_WACANA_STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 const PENDING_EVAL_STORAGE_KEY = 'portal_k5_pending_eval_v1';
 const PENDING_EVAL_TTL_MS = 180_000;
 
@@ -925,10 +992,90 @@ function writePendingSavedEvaluasi(entries: PendingEvalEntry[]): void {
   }
 }
 
+export function getEvaluasiCompositeKey(item: LogEvaluasiItem): string {
+  const rawWaktu = asStr(item.Waktu).trim();
+  let waktuKey = rawWaktu;
+  if (rawWaktu) {
+    const d = new Date(rawWaktu);
+    if (!Number.isNaN(d.getTime())) {
+      waktuKey = d.toISOString().slice(0, 19);
+    }
+  }
+  const absen = asStr(item.No_Absen).trim();
+  const nama = asStr(item.Nama_Siswa).trim().toLowerCase().replace(/\s+/g, ' ');
+  const jenis = normalizeJenisTes(item.Jenis_Tes).toUpperCase();
+  const mapel = normalizeMapelCode(item.Mapel);
+  const paket = normalizePaketSoal(item.Paket_Soal);
+  if (!waktuKey && !nama) return '';
+  return `${waktuKey}::${absen}::${nama}::${jenis}::${mapel}::${paket}`;
+}
+
+function scoreEvalCompleteness(ev: LogEvaluasiItem): number {
+  let score = 0;
+  const status = asStr(ev.Status_Koreksi).trim().toLowerCase();
+  if (status.includes('sudah dikoreksi')) score += 4;
+  else if (status.includes('selesai')) score += 2;
+  if (asStr(ev.Catatan_Guru).trim() !== '') score += 2;
+  const details = parseDetailJawaban(ev.Detail_Jawaban);
+  if (details.some((d) => (d.skorItem ?? 0) > 0 || (isNonPgTipe(d.tipe) && d.benar !== null && d.benar !== undefined))) {
+    score += 1;
+  }
+  return score;
+}
+
+export function deduplicateLogEvaluasi(rows: LogEvaluasiItem[]): LogEvaluasiItem[] {
+  const result: LogEvaluasiItem[] = [];
+  const idxById = new Map<string, number>();
+  const idxByComp = new Map<string, number>();
+
+  rows.forEach((row) => {
+    const id = asStr(row.ID_Hasil).trim();
+    const comp = getEvaluasiCompositeKey(row);
+
+    let existingIdx = id && idxById.has(id) ? idxById.get(id)! : -1;
+    if (existingIdx === -1 && comp && idxByComp.has(comp)) {
+      existingIdx = idxByComp.get(comp)!;
+    }
+
+    if (existingIdx === -1) {
+      const nextIdx = result.length;
+      result.push(row);
+      if (id) idxById.set(id, nextIdx);
+      if (comp) idxByComp.set(comp, nextIdx);
+    } else {
+      const prev = result[existingIdx];
+      const prevRank = scoreEvalCompleteness(prev);
+      const nextRank = scoreEvalCompleteness(row);
+      // Pick the richer row; on tie, prefer the later row (latest write)
+      if (nextRank >= prevRank) {
+        const merged: LogEvaluasiItem = {
+          ...prev,
+          ...row,
+          ID_Hasil: asStr(row.ID_Hasil || prev.ID_Hasil).trim(),
+          Catatan_Guru:
+            row.Catatan_Guru !== undefined && String(row.Catatan_Guru).trim() !== ''
+              ? row.Catatan_Guru
+              : prev.Catatan_Guru || '',
+        };
+        result[existingIdx] = merged;
+        const mergedId = asStr(merged.ID_Hasil).trim();
+        const mergedComp = getEvaluasiCompositeKey(merged);
+        if (mergedId) idxById.set(mergedId, existingIdx);
+        if (mergedComp) idxByComp.set(mergedComp, existingIdx);
+      }
+    }
+  });
+
+  return result;
+}
+
 export function recordPendingSavedEvaluasi(item: LogEvaluasiItem): void {
   const id = String(item.ID_Hasil || '').trim();
   if (!id) return;
-  const entries = readPendingSavedEvaluasi().filter((e) => e.item.ID_Hasil !== id);
+  const comp = getEvaluasiCompositeKey(item);
+  const entries = readPendingSavedEvaluasi().filter(
+    (e) => e.item.ID_Hasil !== id && (!comp || getEvaluasiCompositeKey(e.item) !== comp)
+  );
   entries.push({ savedAt: Date.now(), item });
   writePendingSavedEvaluasi(entries);
 }
@@ -939,6 +1086,148 @@ export function removePendingSavedEvaluasiByIds(ids: string[]): void {
   if (idSet.size === 0) return;
   const remaining = readPendingSavedEvaluasi().filter((e) => !idSet.has(e.item.ID_Hasil));
   writePendingSavedEvaluasi(remaining);
+}
+
+const PENDING_GASING_SOAL_STORAGE_KEY = 'portal_k5_pending_gasing_soal_v1';
+const PENDING_GASING_HASIL_STORAGE_KEY = 'portal_k5_pending_gasing_hasil_v1';
+
+interface PendingGasingSoalEntry {
+  savedAt: number;
+  item: GasingSoalItem;
+}
+
+interface PendingGasingHasilEntry {
+  savedAt: number;
+  item: HasilGasingItem;
+}
+
+function readPendingSavedGasingSoal(): PendingGasingSoalEntry[] {
+  try {
+    const raw = localStorage.getItem(PENDING_GASING_SOAL_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter(
+      (entry): entry is PendingGasingSoalEntry =>
+        Boolean(entry) &&
+        typeof entry.savedAt === 'number' &&
+        now - entry.savedAt < PENDING_EVAL_TTL_MS &&
+        Boolean(getGasingPackageId(entry.item || {}))
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingSavedGasingSoal(entries: PendingGasingSoalEntry[]): void {
+  try {
+    if (entries.length === 0) {
+      localStorage.removeItem(PENDING_GASING_SOAL_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(PENDING_GASING_SOAL_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function recordPendingSavedGasingSoal(item: GasingSoalItem): void {
+  const id = getGasingPackageId(item);
+  if (!id) return;
+  const entries = readPendingSavedGasingSoal().filter((e) => getGasingPackageId(e.item) !== id);
+  entries.push({ savedAt: Date.now(), item });
+  writePendingSavedGasingSoal(entries);
+}
+
+export function removePendingSavedGasingSoalByIds(ids: string[]): void {
+  if (ids.length === 0) return;
+  const set = new Set(ids.map((id) => id.trim()).filter(Boolean));
+  writePendingSavedGasingSoal(
+    readPendingSavedGasingSoal().filter((e) => !set.has(getGasingPackageId(e.item)))
+  );
+}
+
+function readPendingSavedGasingHasil(): PendingGasingHasilEntry[] {
+  try {
+    const raw = localStorage.getItem(PENDING_GASING_HASIL_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    return parsed.filter(
+      (entry): entry is PendingGasingHasilEntry =>
+        Boolean(entry) &&
+        typeof entry.savedAt === 'number' &&
+        now - entry.savedAt < PENDING_EVAL_TTL_MS &&
+        Boolean(entry.item?.ID_Gasing)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingSavedGasingHasil(entries: PendingGasingHasilEntry[]): void {
+  try {
+    if (entries.length === 0) {
+      localStorage.removeItem(PENDING_GASING_HASIL_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(PENDING_GASING_HASIL_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function recordPendingSavedGasingHasil(item: HasilGasingItem): void {
+  const id = String(item.ID_Gasing || '').trim();
+  if (!id) return;
+  const entries = readPendingSavedGasingHasil().filter((e) => e.item.ID_Gasing !== id);
+  entries.push({ savedAt: Date.now(), item });
+  writePendingSavedGasingHasil(entries);
+}
+
+export function deduplicateHasilGasing(rows: HasilGasingItem[]): HasilGasingItem[] {
+  const result: HasilGasingItem[] = [];
+  const idxById = new Map<string, number>();
+
+  rows.forEach((row) => {
+    const id = asStr(row.ID_Gasing).trim();
+    if (!id) {
+      result.push(row);
+      return;
+    }
+    const existingIdx = idxById.get(id);
+    if (existingIdx === undefined) {
+      idxById.set(id, result.length);
+      result.push(row);
+    } else {
+      const prev = result[existingIdx];
+      const prevFotos = resolveGasingFotoSiswaList(prev);
+      const nextFotos = resolveGasingFotoSiswaList(row);
+      const mergedFotos = nextFotos.length >= prevFotos.length ? nextFotos : prevFotos;
+      const mergedLinkFoto =
+        mergedFotos.length > 1 ? mergedFotos.join(' | ') : mergedFotos[0] || prev.Link_Foto_Drive || row.Link_Foto_Drive || '';
+      const prevNilai = asStr(prev.Nilai_Guru).trim();
+      const nextNilai = asStr(row.Nilai_Guru).trim();
+      const prevKoreksi = resolveGasingFotoKoreksi(prev);
+      const nextKoreksi = resolveGasingFotoKoreksi(row);
+
+      result[existingIdx] = {
+        ...prev,
+        ...row,
+        Link_Foto_Drive: mergedLinkFoto,
+        Foto_Siswa_URL: mergedFotos[0] || '',
+        File_URL: mergedFotos[0] || '',
+        Nilai_Guru: nextNilai !== '' ? row.Nilai_Guru : prevNilai !== '' ? prev.Nilai_Guru : '',
+        Catatan_Guru: asStr(row.Catatan_Guru).trim() || asStr(prev.Catatan_Guru).trim() || '',
+        Link_Foto_Koreksi: nextKoreksi || prevKoreksi,
+        Foto_Koreksi_URL: nextKoreksi || prevKoreksi,
+      };
+    }
+  });
+
+  return result;
 }
 
 export type DeletedCategoryKey =
@@ -1284,10 +1573,18 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     : [];
   const materiArr = filterAndPruneDeleted('materi', materiRawArr, getMateriSyncKeys, reg);
 
+  const wacanaMap = readSoalWacanaMap();
   const soalRawArr = Array.isArray(raw.soal)
     ? (raw.soal as Array<Record<string, unknown>>)
         .map(normalizeSoal)
         .filter((s) => s.Pertanyaan.trim() !== '')
+        .map((s) => {
+          const cachedWacana = wacanaMap[s.ID_Soal];
+          if (!String(s.Teks_Bacaan || '').trim() && cachedWacana && cachedWacana.text) {
+            return { ...s, Teks_Bacaan: cachedWacana.text };
+          }
+          return s;
+        })
     : [];
   const soalAfterDelete = filterAndPruneDeleted('soal', soalRawArr, getSoalSyncKeys, reg);
 
@@ -1311,19 +1608,27 @@ export async function fetchAllPortalData(): Promise<PortalData> {
       }
       const serverMatch = serverById.get(pendingId);
       if (serverMatch) {
-        if (entry.isNew || now - entry.savedAt > 15_000) {
+        const missingWacanaOnServer =
+          Boolean(String(entry.item.Teks_Bacaan || '').trim()) &&
+          !String(serverMatch.Teks_Bacaan || '').trim();
+        if ((entry.isNew && !missingWacanaOnServer) || now - entry.savedAt > 30_000) {
           // Confirmed in spreadsheet; prune pending cache
           return;
         }
-        // Recent update (e.g. status toggle or edit) — keep latest values briefly if GAS lagged
+        // Recent update (e.g. status toggle, edit, or wacana cache) — keep latest values if GAS lagged
         if (
           serverMatch.Status === entry.item.Status &&
           serverMatch.Pertanyaan === entry.item.Pertanyaan &&
-          serverMatch.Paket_Soal === entry.item.Paket_Soal
+          serverMatch.Paket_Soal === entry.item.Paket_Soal &&
+          !missingWacanaOnServer
         ) {
           return;
         }
-        serverById.set(pendingId, entry.item);
+        serverById.set(pendingId, {
+          ...serverMatch,
+          ...entry.item,
+          Teks_Bacaan: entry.item.Teks_Bacaan || serverMatch.Teks_Bacaan || '',
+        });
         survivingPending.push(entry);
       } else {
         serverById.set(pendingId, entry.item);
@@ -1337,70 +1642,134 @@ export async function fetchAllPortalData(): Promise<PortalData> {
 
   const rawGasingSoal = raw.gasingSoal ?? raw.soalGasing ?? raw.Soal_GASING;
   const gasingSoalRawArr = Array.isArray(rawGasingSoal)
-    ? (rawGasingSoal as Array<Record<string, unknown>>).map(normalizeGasingSoal)
+    ? (rawGasingSoal as Array<Record<string, unknown>>)
+        .map(normalizeGasingSoal)
+        .filter((pkg) => String(pkg.Judul || '').trim() !== '')
     : [];
-  const gasingSoalArr = filterAndPruneDeleted(
+  const gasingSoalAfterDelete = filterAndPruneDeleted(
     'gasingSoal',
     gasingSoalRawArr,
     getGasingSoalSyncKeys,
     reg
   );
 
+  // Deduplicate & merge pending GASING package edits/status toggles
+  const gasingMap = new Map<string, GasingSoalItem>();
+  gasingSoalAfterDelete.forEach((pkg, idx) => {
+    const k = getGasingPackageId(pkg) || `ROW-${idx}`;
+    gasingMap.set(k, pkg);
+  });
+  const pendingGasing = readPendingSavedGasingSoal();
+  if (pendingGasing.length > 0) {
+    const survivingGasing: PendingGasingSoalEntry[] = [];
+    const deletedGasingSet = new Set(reg.gasingSoal);
+    const now = Date.now();
+    pendingGasing.forEach((entry) => {
+      const pid = getGasingPackageId(entry.item);
+      if (!pid) return;
+      if (getGasingSoalSyncKeys(entry.item).some((k) => deletedGasingSet.has(k))) return;
+      const serverPkg = gasingMap.get(pid);
+      if (serverPkg) {
+        const sameStatus = isSoalStatusAktif(serverPkg.Status) === isSoalStatusAktif(entry.item.Status);
+        const sameJudul = String(serverPkg.Judul || '').trim() === String(entry.item.Judul || '').trim();
+        if ((sameStatus && sameJudul) || now - entry.savedAt > 60_000) {
+          return;
+        }
+      }
+      gasingMap.set(pid, entry.item);
+      survivingGasing.push(entry);
+    });
+    writePendingSavedGasingSoal(survivingGasing);
+  }
+  const gasingSoalArr = Array.from(gasingMap.values());
+
   const logEvaluasiRawArr = Array.isArray(raw.logEvaluasi)
     ? (raw.logEvaluasi as Array<Record<string, unknown>>).map(normalizeLogEvaluasi)
     : [];
-  const logEvaluasiAfterDelete = filterAndPruneDeleted(
-    'evaluasi',
-    logEvaluasiRawArr,
-    getEvaluasiSyncKeys,
-    reg
+  const logEvaluasiAfterDelete = deduplicateLogEvaluasi(
+    filterAndPruneDeleted('evaluasi', logEvaluasiRawArr, getEvaluasiSyncKeys, reg)
   );
 
   const pendingEvalEntries = readPendingSavedEvaluasi();
   let logEvaluasiArr = logEvaluasiAfterDelete;
   if (pendingEvalEntries.length > 0) {
-    const evalById = new Map<string, LogEvaluasiItem>();
-    logEvaluasiAfterDelete.forEach((ev) => {
-      if (ev.ID_Hasil) evalById.set(ev.ID_Hasil, ev);
-    });
+    const evalList = [...logEvaluasiAfterDelete];
     const survivingEval: PendingEvalEntry[] = [];
     const deletedEvalSet = new Set(reg.evaluasi);
-
     const now = Date.now();
+
     pendingEvalEntries.forEach((entry) => {
       const keys = getEvaluasiSyncKeys(entry.item);
       if (keys.some((k) => deletedEvalSet.has(k))) return;
-      const serverEv = evalById.get(entry.item.ID_Hasil);
-      if (serverEv) {
+      const entryComp = getEvaluasiCompositeKey(entry.item);
+      const matchIdx = evalList.findIndex(
+        (ev) =>
+          ev.ID_Hasil === entry.item.ID_Hasil ||
+          (entryComp !== '' && getEvaluasiCompositeKey(ev) === entryComp)
+      );
+
+      if (matchIdx !== -1) {
+        const serverEv = evalList[matchIdx];
         const sameGrade =
           Number(serverEv.Skor) === Number(entry.item.Skor) &&
-          String(serverEv.Catatan_Guru || '') === String(entry.item.Catatan_Guru || '') &&
-          String(serverEv.Status_Koreksi || '') === String(entry.item.Status_Koreksi || '');
-        if (sameGrade || now - entry.savedAt > 20_000) {
-          // Confirmed in Log_Evaluasi sheet; prune pending entry
+          String(serverEv.Catatan_Guru || '').trim() === String(entry.item.Catatan_Guru || '').trim() &&
+          String(serverEv.Status_Koreksi || '').trim() === String(entry.item.Status_Koreksi || '').trim();
+        if (sameGrade || now - entry.savedAt > PENDING_EVAL_TTL_MS) {
           return;
         }
-        evalById.set(entry.item.ID_Hasil, entry.item);
+        evalList[matchIdx] = {
+          ...serverEv,
+          ...entry.item,
+        };
         survivingEval.push(entry);
         return;
       }
-      evalById.set(entry.item.ID_Hasil, entry.item);
+
+      evalList.unshift(entry.item);
       survivingEval.push(entry);
     });
 
-    logEvaluasiArr = Array.from(evalById.values());
+    logEvaluasiArr = deduplicateLogEvaluasi(evalList);
     writePendingSavedEvaluasi(survivingEval);
   }
 
   const hasilGasingRawArr = Array.isArray(raw.hasilGasing)
     ? (raw.hasilGasing as Array<Record<string, unknown>>).map(normalizeHasilGasing)
     : [];
-  const hasilGasingArr = filterAndPruneDeleted(
-    'gasingHasil',
-    hasilGasingRawArr,
-    getGasingHasilSyncKeys,
-    reg
+  const hasilGasingAfterDelete = deduplicateHasilGasing(
+    filterAndPruneDeleted('gasingHasil', hasilGasingRawArr, getGasingHasilSyncKeys, reg)
   );
+  const pendingGasingHasil = readPendingSavedGasingHasil();
+  let hasilGasingArr = hasilGasingAfterDelete;
+  if (pendingGasingHasil.length > 0) {
+    const hgMap = new Map<string, HasilGasingItem>();
+    hasilGasingAfterDelete.forEach((h) => hgMap.set(h.ID_Gasing, h));
+    const survivingHg: PendingGasingHasilEntry[] = [];
+    const deletedHgSet = new Set(reg.gasingHasil);
+    const now = Date.now();
+    pendingGasingHasil.forEach((entry) => {
+      if (getGasingHasilSyncKeys(entry.item).some((k) => deletedHgSet.has(k))) return;
+      const serverHg = hgMap.get(entry.item.ID_Gasing);
+      if (serverHg) {
+        const samePhotos =
+          resolveGasingFotoSiswaList(serverHg).length >=
+          resolveGasingFotoSiswaList(entry.item).length;
+        const sameGrade =
+          String(serverHg.Nilai_Guru ?? '').trim() === String(entry.item.Nilai_Guru ?? '').trim() &&
+          String(serverHg.Catatan_Guru ?? '').trim() === String(entry.item.Catatan_Guru ?? '').trim();
+        if ((samePhotos && sameGrade) || now - entry.savedAt > PENDING_EVAL_TTL_MS) {
+          return;
+        }
+        hgMap.set(entry.item.ID_Gasing, { ...serverHg, ...entry.item });
+        survivingHg.push(entry);
+      } else {
+        hgMap.set(entry.item.ID_Gasing, entry.item);
+        survivingHg.push(entry);
+      }
+    });
+    hasilGasingArr = deduplicateHasilGasing(Array.from(hgMap.values()));
+    writePendingSavedGasingHasil(survivingHg);
+  }
 
   const administrasiRawArr = Array.isArray(raw.administrasi)
     ? (raw.administrasi as Array<Record<string, unknown>>).map(normalizeAdminDoc)
@@ -1470,6 +1839,66 @@ export function fileToBase64(file: File): Promise<{ base64: string; fileName: st
     };
     reader.onerror = () => reject(new Error('Gagal membaca berkas dari perangkat.'));
     reader.readAsDataURL(file);
+  });
+}
+
+export async function compressImageToBase64(
+  file: File,
+  maxDimension = 1600,
+  quality = 0.82
+): Promise<{ base64: string; fileName: string; mimeType: string }> {
+  if (!file.type.startsWith('image/') || file.size <= 550 * 1024) {
+    return fileToBase64(file);
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          if (width >= height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          void fileToBase64(file).then(resolve);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const outMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const dataUrl = canvas.toDataURL(outMime, quality);
+        const commaIdx = dataUrl.indexOf(',');
+        const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+        URL.revokeObjectURL(objectUrl);
+        resolve({
+          base64,
+          fileName:
+            outMime === 'image/jpeg' && !/\.jpe?g$/i.test(file.name)
+              ? `${file.name.replace(/\.[^/.]+$/, '')}.jpg`
+              : file.name,
+          mimeType: outMime,
+        });
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        void fileToBase64(file).then(resolve);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      void fileToBase64(file).then(resolve);
+    };
+    img.src = objectUrl;
   });
 }
 

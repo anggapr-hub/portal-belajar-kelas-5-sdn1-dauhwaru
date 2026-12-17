@@ -26,6 +26,7 @@ import {
   normalizeSemester,
   recordPendingSavedSoal,
   removePendingSavedSoalByIds,
+  saveSoalWacana,
 } from '../../services/gasApi';
 import { MateriItem, SoalItem } from '../../types';
 import { DriveImage } from '../DriveImage';
@@ -469,6 +470,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Tipe_Soal: soalForm.Tipe_Soal,
         Teks_Bacaan: soalForm.Teks_Bacaan.trim(),
         teks_bacaan: soalForm.Teks_Bacaan.trim(),
+        teksBacaan: soalForm.Teks_Bacaan.trim(),
+        Wacana: soalForm.Teks_Bacaan.trim(),
+        Bacaan: soalForm.Teks_Bacaan.trim(),
         Pertanyaan: soalForm.Pertanyaan.trim(),
         Opsi_A: nonPg ? '' : soalForm.Opsi_A,
         Opsi_B: nonPg ? '' : soalForm.Opsi_B,
@@ -510,6 +514,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Bobot: Number(soalForm.Bobot || 1),
       };
 
+      saveSoalWacana(finalId, soalForm.Teks_Bacaan.trim());
       recordPendingSavedSoal(savedSoal, !isEditing);
 
       onSoalChange?.((prev) => {
@@ -568,6 +573,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       Tipe_Soal: item.Tipe_Soal || 'PG',
       Teks_Bacaan: item.Teks_Bacaan || '',
       teks_bacaan: item.Teks_Bacaan || '',
+      teksBacaan: item.Teks_Bacaan || '',
+      Wacana: item.Teks_Bacaan || '',
+      Bacaan: item.Teks_Bacaan || '',
       Pertanyaan: item.Pertanyaan,
       Opsi_A: nonPg ? '' : item.Opsi_A || '',
       Opsi_B: nonPg ? '' : item.Opsi_B || '',

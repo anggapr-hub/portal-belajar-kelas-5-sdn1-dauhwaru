@@ -745,6 +745,70 @@ function handleDeleteSoal_(env, payload) {
   return { deleted: deleted, id: targetId };
 }
 
+function buildEvalCompositeSig_(waktuRaw, absenRaw, namaRaw, jenisRaw, mapelRaw, paketRaw) {
+  var w = String(waktuRaw || '').trim();
+  if (w) {
+    var d = new Date(w);
+    if (!isNaN(d.getTime())) {
+      w = d.toISOString().slice(0, 19);
+    }
+  }
+  var a = String(absenRaw || '').trim();
+  var n = String(namaRaw || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+  var j = String(jenisRaw || '').trim().toUpperCase();
+  var m = normalizeMapel_(mapelRaw || '');
+  var p = String(paketRaw || '').trim();
+  if (!w && !n) return '';
+  return [w, a, n, j, m, p].join('::');
+}
+
+function findEvalMatchRows_(sheet, id, payload) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  var lowerHeaders = headers.map(function (h) { return h.toLowerCase(); });
+  var colIdx = function (name) { return lowerHeaders.indexOf(name.toLowerCase()); };
+
+  var cId = colIdx('ID_Hasil');
+  var cWaktu = colIdx('Waktu');
+  var cAbsen = colIdx('No_Absen');
+  var cNama = colIdx('Nama_Siswa');
+  var cJenis = colIdx('Jenis_Tes');
+  var cMapel = colIdx('Mapel');
+  var cPaket = colIdx('Paket_Soal');
+
+  var cleanId = String(id || '').trim();
+  var targetSig = buildEvalCompositeSig_(
+    payload.Waktu,
+    payload.No_Absen,
+    payload.Nama_Siswa,
+    payload.Jenis_Tes,
+    payload.Mapel,
+    payload.Paket_Soal
+  );
+
+  var data = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  var matchedRows = [];
+  for (var i = 0; i < data.length; i++) {
+    var rowId = cId !== -1 ? String(data[i][cId] || '').trim() : '';
+    var rowSig = buildEvalCompositeSig_(
+      cWaktu !== -1 ? data[i][cWaktu] : '',
+      cAbsen !== -1 ? data[i][cAbsen] : '',
+      cNama !== -1 ? data[i][cNama] : '',
+      cJenis !== -1 ? data[i][cJenis] : '',
+      cMapel !== -1 ? data[i][cMapel] : '',
+      cPaket !== -1 ? data[i][cPaket] : ''
+    );
+    if ((cleanId && rowId === cleanId) || (targetSig && rowSig === targetSig)) {
+      matchedRows.push(i + 2);
+    }
+  }
+  return matchedRows;
+}
+
 function handleSubmitEvaluasi_(ssMaster, payload) {
   var sheet = ensureSheetWithHeaders_(ssMaster, 'Log_Evaluasi', HEADERS.LOG_EVALUASI);
   var id = String(payload.ID_Hasil || ('EV-' + Date.now())).trim();
@@ -763,10 +827,25 @@ function handleSubmitEvaluasi_(ssMaster, payload) {
     Pelanggaran_Tab: Number(payload.Pelanggaran_Tab || 0),
     Detail_Jawaban: String(payload.Detail_Jawaban || '[]'),
     Status_Koreksi: String(payload.Status_Koreksi || 'Selesai'),
-    Catatan_Guru: String(payload.Catatan_Guru || ''),
+    Catatan_Guru: String(payload.Catatan_Guru || payload.catatan_guru || ''),
   };
 
-  upsertRowByKey_(sheet, ['ID_Hasil', 'id', 'kode'], id, rowObj);
+  var matchedRows = findEvalMatchRows_(sheet, id, rowObj);
+  if (matchedRows.length > 0) {
+    var keepRow = matchedRows[0];
+    var headers = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) {
+      return String(h || '').trim();
+    });
+    var rowValues = headers.map(function (h) {
+      return rowObj[h] !== undefined ? rowObj[h] : '';
+    });
+    sheet.getRange(keepRow, 1, 1, headers.length).setValues([rowValues]);
+    for (var d = matchedRows.length - 1; d >= 1; d--) {
+      sheet.deleteRow(matchedRows[d]);
+    }
+  } else {
+    upsertRowByKey_(sheet, ['ID_Hasil', 'id', 'kode'], id, rowObj);
+  }
   handleRekapRaport_(ssMaster);
   return rowObj;
 }
@@ -782,8 +861,27 @@ function handleGradeEvaluasi_(ssMaster, payload) {
     Status_Koreksi: String(payload.Status_Koreksi || 'Sudah Dikoreksi'),
     Catatan_Guru: String(payload.Catatan_Guru || payload.catatan_guru || ''),
   };
-  var updated = patchRowByKey_(sheet, ['ID_Hasil', 'id'], id, patch);
-  if (!updated) throw new Error('Data evaluasi tidak ditemukan: ' + id);
+
+  var matchedRows = findEvalMatchRows_(sheet, id, payload);
+  if (matchedRows.length === 0) {
+    var updated = patchRowByKey_(sheet, ['ID_Hasil', 'id'], id, patch);
+    if (!updated) throw new Error('Data evaluasi tidak ditemukan: ' + id);
+  } else {
+    var keepRow = matchedRows[0];
+    var lastCol = Math.max(sheet.getLastColumn(), 1);
+    var lowerHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+      return String(h || '').trim().toLowerCase();
+    });
+    Object.keys(patch).forEach(function (field) {
+      var colIdx = lowerHeaders.indexOf(String(field).toLowerCase());
+      if (colIdx !== -1) {
+        sheet.getRange(keepRow, colIdx + 1).setValue(patch[field]);
+      }
+    });
+    for (var d = matchedRows.length - 1; d >= 1; d--) {
+      sheet.deleteRow(matchedRows[d]);
+    }
+  }
   handleRekapRaport_(ssMaster);
   return { id: id, updated: true };
 }
@@ -835,11 +933,14 @@ function handleDeleteRaport_(ssMaster, payload) {
 
 function handleUpsertGasingSoal_(ssBankSoal, payload) {
   var sheet = ensureSheetWithHeaders_(ssBankSoal, 'Soal_GASING', HEADERS.SOAL_GASING);
+  var lookupKey = String(
+    payload.Original_ID_Paket || payload.ID_Soal || payload.ID_Paket || payload.id || payload.kode || ''
+  ).trim();
   var id = String(payload.ID_Soal || payload.ID_Paket || payload.id || payload.kode || ('GSG-' + Date.now())).trim();
 
   var rowObj = {
     ID_Soal: id,
-    Semester: String(payload.Semester || 'Semester 1'),
+    Semester: String(payload.Semester || 'Umum'),
     Judul: String(payload.Judul || ''),
     Tahap: String(payload.Tahap || ''),
     Status: String(payload.Status || 'Aktif'),
@@ -847,7 +948,7 @@ function handleUpsertGasingSoal_(ssBankSoal, payload) {
     Daftar_Soal_10_Plus_1: String(payload.Daftar_Soal_10_Plus_1 || payload.Daftar_Soal || ''),
   };
 
-  upsertRowByKey_(sheet, ['ID_Soal', 'ID_Paket', 'id', 'kode'], id, rowObj);
+  upsertRowByKey_(sheet, ['ID_Soal', 'ID_Paket', 'id', 'kode'], lookupKey || id, rowObj);
   return rowObj;
 }
 
@@ -861,17 +962,18 @@ function handleDeleteGasingSoal_(ssBankSoal, payload) {
 
 function handleSubmitGasingSiswa_(env, payload) {
   var sheet = ensureSheetWithHeaders_(env.ssBankSoal, 'Hasil_GASING', HEADERS.HASIL_GASING);
-  var id = String(payload.ID_Gasing || ('HG-' + Date.now())).trim();
+  var id = String(payload.ID_Gasing || payload.id || ('HG-' + Date.now())).trim();
 
   var targetFolder = resolveTargetFolder_(env, payload.targetFolder, env.folders.gasingSiswa);
   var fotoUrls = [];
 
   if (Array.isArray(payload.files) && payload.files.length > 0) {
     payload.files.forEach(function (f, idx) {
-      if (f && f.fileBase64) {
+      var b64 = f && (f.fileBase64 || f.base64);
+      if (b64) {
         var uploadedUrl = saveBase64ToDrive_(
           targetFolder,
-          f.fileBase64,
+          b64,
           f.fileName || ('GASING_Siswa_' + id + '_Lembar_' + (idx + 1) + '.jpg'),
           f.mimeType
         );
@@ -895,7 +997,7 @@ function handleSubmitGasingSiswa_(env, payload) {
   var rowObj = {
     ID_Gasing: id,
     Waktu: new Date().toISOString(),
-    Semester: String(payload.Semester || 'Semester 1'),
+    Semester: String(payload.Semester || 'Umum'),
     ID_Paket: String(payload.ID_Paket || ''),
     No_Absen: String(payload.No_Absen || ''),
     Nama_Siswa: String(payload.Nama_Siswa || ''),
@@ -915,15 +1017,34 @@ function handleGradeGasingGuru_(env, payload) {
   var id = String(payload.ID_Gasing || payload.id || '').trim();
   if (!id) throw new Error('ID_Gasing wajib diisi.');
 
-  var koreksiUrl = String(payload.Link_Foto_Koreksi || '').trim();
-  if (payload.fileBase64) {
-    koreksiUrl = saveBase64ToDrive_(
-      resolveTargetFolder_(env, payload.targetFolder, env.folders.gasingGuru),
+  var koreksiFolder = resolveTargetFolder_(env, payload.targetFolder, env.folders.gasingGuru);
+  var koreksiUrls = [];
+  if (Array.isArray(payload.files) && payload.files.length > 0) {
+    payload.files.forEach(function (f, idx) {
+      var b64 = f && (f.fileBase64 || f.base64);
+      if (b64) {
+        var u = saveBase64ToDrive_(
+          koreksiFolder,
+          b64,
+          f.fileName || ('GASING_Koreksi_' + id + '_L' + (idx + 1) + '.png'),
+          f.mimeType
+        );
+        if (u) koreksiUrls.push(u);
+      }
+    });
+  } else if (payload.fileBase64) {
+    var singleKoreksi = saveBase64ToDrive_(
+      koreksiFolder,
       payload.fileBase64,
       payload.fileName || ('GASING_Koreksi_' + id + '.png'),
       payload.mimeType
     );
+    if (singleKoreksi) koreksiUrls.push(singleKoreksi);
   }
+
+  var koreksiUrl = koreksiUrls.length > 0
+    ? koreksiUrls.join(' | ')
+    : String(payload.Link_Foto_Koreksi || '').trim();
 
   var patch = {
     Nilai_Guru: String(payload.Nilai_Guru || ''),
