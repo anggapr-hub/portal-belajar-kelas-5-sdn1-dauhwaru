@@ -1221,11 +1221,12 @@ export function getEvaluasiCompositeKey(item: LogEvaluasiItem): string {
       waktuKey = d.toISOString().slice(0, 19);
     }
   }
-  const absen = asStr(item.No_Absen).trim();
+  const rawAbsen = asStr(item.No_Absen).trim();
+  const absen = /^\d+$/.test(rawAbsen) ? String(Number(rawAbsen)) : rawAbsen.toLowerCase();
   const nama = asStr(item.Nama_Siswa).trim().toLowerCase().replace(/\s+/g, ' ');
   const jenis = normalizeJenisTes(item.Jenis_Tes).toUpperCase();
   const mapel = normalizeMapelCode(item.Mapel);
-  const paket = normalizePaketSoal(item.Paket_Soal);
+  const paket = normalizePaketSoal(item.Paket_Soal).toLowerCase();
   if (!waktuKey && !nama) return '';
   return `${waktuKey}::${absen}::${nama}::${jenis}::${mapel}::${paket}`;
 }
@@ -1306,7 +1307,18 @@ export function removePendingSavedEvaluasiByIds(ids: string[]): void {
   if (ids.length === 0) return;
   const idSet = new Set(ids.map((id) => id.trim()).filter(Boolean));
   if (idSet.size === 0) return;
-  const remaining = readPendingSavedEvaluasi().filter((e) => !idSet.has(e.item.ID_Hasil));
+  const remaining = readPendingSavedEvaluasi().filter((e) => !idSet.has(asStr(e.item.ID_Hasil).trim()));
+  writePendingSavedEvaluasi(remaining);
+}
+
+export function removePendingSavedEvaluasiByKeys(keys: string[]): void {
+  if (keys.length === 0) return;
+  const keySet = new Set(keys.map((k) => k.trim()).filter(Boolean));
+  if (keySet.size === 0) return;
+  const remaining = readPendingSavedEvaluasi().filter((e) => {
+    const itemKeys = getEvaluasiSyncKeys(e.item);
+    return !itemKeys.some((k) => keySet.has(k));
+  });
   writePendingSavedEvaluasi(remaining);
 }
 
@@ -1621,20 +1633,33 @@ export function getSoalSyncKeys(item: SoalItem): string[] {
 export function getEvaluasiSyncKeys(item: LogEvaluasiItem): string[] {
   const id = asStr(item.ID_Hasil).trim();
   const keys: string[] = [];
-  if (id && !/^EV-\d+$/.test(id)) {
-    keys.push(`id:${id}`);
-  } else if (id) {
+  if (id && !/^EV-\d{1,5}$/.test(id)) {
     keys.push(`id:${id}`);
   }
-  const waktu = asStr(item.Waktu).trim();
-  const absen = asStr(item.No_Absen).trim();
-  const nama = asStr(item.Nama_Siswa).trim().toLowerCase();
+  const comp = getEvaluasiCompositeKey(item);
+  if (comp) {
+    keys.push(`comp:${comp}`);
+  }
+  const rawWaktu = asStr(item.Waktu).trim();
+  let waktuIso = rawWaktu;
+  if (rawWaktu) {
+    const d = new Date(rawWaktu);
+    if (!Number.isNaN(d.getTime())) {
+      waktuIso = d.toISOString().slice(0, 19);
+    }
+  }
+  const rawAbsen = asStr(item.No_Absen).trim();
+  const absenNorm = /^\d+$/.test(rawAbsen) ? String(Number(rawAbsen)) : rawAbsen.toLowerCase();
+  const namaNorm = asStr(item.Nama_Siswa).trim().toLowerCase().replace(/\s+/g, ' ');
   const mapel = normalizeMapelCode(item.Mapel);
-  const jenis = asStr(item.Jenis_Tes).trim().toUpperCase();
-  if (waktu || nama) {
-    keys.push(`sig:${waktu}::${absen}::${nama}::${mapel}::${jenis}`);
+  const jenisNorm = normalizeJenisTes(item.Jenis_Tes).toUpperCase();
+  if (waktuIso || namaNorm) {
+    keys.push(`sig:${waktuIso}::${absenNorm}::${namaNorm}::${mapel}::${jenisNorm}`);
+    keys.push(
+      `sig:${rawWaktu}::${rawAbsen}::${asStr(item.Nama_Siswa).trim().toLowerCase()}::${mapel}::${asStr(item.Jenis_Tes).trim().toUpperCase()}`
+    );
   }
-  return keys;
+  return Array.from(new Set(keys));
 }
 
 export function getGasingSoalSyncKeys(item: GasingSoalItem): string[] {
@@ -1885,13 +1910,7 @@ export function markItemsDeleted(category: DeletedCategoryKey, keys: string[]): 
       removePendingSavedSoalByIds(deletedIds);
     }
   } else if (category === 'evaluasi') {
-    const deletedIds = keys
-      .filter((k) => k.startsWith('id:'))
-      .map((k) => k.slice(3).trim())
-      .filter(Boolean);
-    if (deletedIds.length > 0) {
-      removePendingSavedEvaluasiByIds(deletedIds);
-    }
+    removePendingSavedEvaluasiByKeys(keys);
   }
 }
 

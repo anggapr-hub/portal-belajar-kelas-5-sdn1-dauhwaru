@@ -14,9 +14,12 @@ import {
 } from 'lucide-react';
 import { DEFAULT_MAPEL_LIST, JENIS_TES_OPTIONS, getMapelLabel } from '../../constants';
 import {
+  clearDeletedCategory,
+  deduplicateLogEvaluasi,
   extractGoogleDriveId,
   gasPost,
   getAdminDocSyncKeys,
+  getEvaluasiCompositeKey,
   getEvaluasiSyncKeys,
   getGasingHasilSyncKeys,
   getGasingPackageId,
@@ -434,26 +437,47 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
           matchedEvaluasi,
           4,
           async (row) => {
-            await gasPost('deleteEvaluasi', {
+            const resp = await gasPost<{ deleted?: number }>('deleteEvaluasi', {
               id: row.ID_Hasil,
               ID_Hasil: row.ID_Hasil,
               kode: row.ID_Hasil,
               Nama_Siswa: row.Nama_Siswa,
               No_Absen: row.No_Absen,
-              Mapel: row.Mapel,
+              NISN: row.NISN || '',
+              Mapel: normalizeMapelCode(row.Mapel || ''),
               Jenis_Tes: row.Jenis_Tes,
               Semester: row.Semester,
+              Paket_Soal: row.Paket_Soal || '',
               Waktu: row.Waktu,
+              Skor: row.Skor,
             });
+            if (resp.data && typeof resp.data.deleted === 'number' && resp.data.deleted <= 0) {
+              throw new Error(
+                `Baris "${row.Nama_Siswa} (${row.Jenis_Tes})" tidak ditemukan di Google Sheets (Log_Evaluasi).`
+              );
+            }
           },
           (done, total) => setProgressText(`Menghapus Hasil Evaluasi (${done}/${total})...`)
         );
 
         if (res.succeeded.length > 0) {
           const deletedIds = new Set(res.succeeded.map((e) => e.ID_Hasil));
+          const deletedComps = new Set(
+            res.succeeded.map((e) => getEvaluasiCompositeKey(e)).filter(Boolean)
+          );
           const syncKeys = res.succeeded.flatMap(getEvaluasiSyncKeys);
           markItemsDeleted('evaluasi', syncKeys);
-          onLogEvaluasiChange?.((prev) => prev.filter((e) => !deletedIds.has(e.ID_Hasil)));
+          clearDeletedCategory('raportSem1');
+          clearDeletedCategory('raportSem2');
+          onLogEvaluasiChange?.((prev) =>
+            deduplicateLogEvaluasi(
+              prev.filter(
+                (e) =>
+                  !deletedIds.has(e.ID_Hasil) &&
+                  !deletedComps.has(getEvaluasiCompositeKey(e))
+              )
+            )
+          );
           try {
             await gasPost('rekapRaport', {});
           } catch {

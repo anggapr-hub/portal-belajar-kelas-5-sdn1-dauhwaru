@@ -232,6 +232,7 @@ function doPost(e) {
         result = handleGradeEvaluasi_(env.ssMaster, payload);
         break;
       case 'deleteEvaluasi':
+      case 'hapusEvaluasi':
         result = handleDeleteEvaluasi_(env.ssMaster, payload);
         break;
       case 'rekapRaport':
@@ -848,19 +849,50 @@ function handleDeleteSoal_(env, payload) {
   return { deleted: deleted, id: targetId };
 }
 
-function buildEvalCompositeSig_(waktuRaw, absenRaw, namaRaw, jenisRaw, mapelRaw, paketRaw) {
-  var w = String(waktuRaw || '').trim();
-  if (w) {
-    var d = new Date(w);
-    if (!isNaN(d.getTime())) {
-      w = d.toISOString().slice(0, 19);
-    }
+function normalizeEvalAbsen_(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^\\d+$/.test(s)) return String(Number(s));
+  return s.toLowerCase();
+}
+
+function normalizeEvalJenis_(raw) {
+  var j = String(raw || '').trim().toUpperCase();
+  if (!j) return '';
+  if (j === 'ULANGAN' || j.indexOf('UH') !== -1 || j.indexOf('HARIAN') !== -1) return 'UH';
+  if (j.indexOf('STS') !== -1 || j.indexOf('PTS') !== -1 || j.indexOf('TENGAH') !== -1) return 'STS';
+  if (j.indexOf('SAS') !== -1 || j.indexOf('PAS') !== -1 || j.indexOf('AKHIR SEMESTER') !== -1) return 'SAS';
+  if (j.indexOf('SAT') !== -1 || j.indexOf('PAT') !== -1 || j.indexOf('AKHIR TAHUN') !== -1) return 'SAT';
+  return j;
+}
+
+function normalizeEvalPaket_(raw) {
+  var p = String(raw || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+  if (!p) return '';
+  if (/^\\d+$/.test(p)) return 'paket ' + p;
+  return p;
+}
+
+function parseEvalIsoSec_(waktuRaw) {
+  if (waktuRaw instanceof Date && !isNaN(waktuRaw.getTime())) {
+    return waktuRaw.toISOString().slice(0, 19);
   }
-  var a = String(absenRaw || '').trim();
+  var w = String(waktuRaw || '').trim();
+  if (!w) return '';
+  var d = new Date(w);
+  if (!isNaN(d.getTime())) {
+    return d.toISOString().slice(0, 19);
+  }
+  return w;
+}
+
+function buildEvalCompositeSig_(waktuRaw, absenRaw, namaRaw, jenisRaw, mapelRaw, paketRaw, includePaket) {
+  var w = parseEvalIsoSec_(waktuRaw);
+  var a = normalizeEvalAbsen_(absenRaw);
   var n = String(namaRaw || '').trim().toLowerCase().replace(/\\s+/g, ' ');
-  var j = String(jenisRaw || '').trim().toUpperCase();
+  var j = normalizeEvalJenis_(jenisRaw);
   var m = normalizeMapel_(mapelRaw || '');
-  var p = String(paketRaw || '').trim();
+  var p = includePaket === false ? '' : normalizeEvalPaket_(paketRaw);
   if (!w && !n) return '';
   return [w, a, n, j, m, p].join('::');
 }
@@ -873,39 +905,132 @@ function findEvalMatchRows_(sheet, id, payload) {
     return String(h || '').trim();
   });
   var lowerHeaders = headers.map(function (h) { return h.toLowerCase(); });
-  var colIdx = function (name) { return lowerHeaders.indexOf(name.toLowerCase()); };
+  var colIdxAny = function (names) {
+    for (var ni = 0; ni < names.length; ni++) {
+      var found = lowerHeaders.indexOf(String(names[ni]).toLowerCase());
+      if (found !== -1) return found;
+    }
+    return -1;
+  };
 
-  var cId = colIdx('ID_Hasil');
-  var cWaktu = colIdx('Waktu');
-  var cAbsen = colIdx('No_Absen');
-  var cNama = colIdx('Nama_Siswa');
-  var cJenis = colIdx('Jenis_Tes');
-  var cMapel = colIdx('Mapel');
-  var cPaket = colIdx('Paket_Soal');
+  var idColIndices = [];
+  ['ID_Hasil', 'id_hasil', 'Kode_Hasil', 'kode_hasil', 'kode', 'ID', 'id'].forEach(function (name) {
+    var idx = lowerHeaders.indexOf(name.toLowerCase());
+    if (idx !== -1 && idColIndices.indexOf(idx) === -1) idColIndices.push(idx);
+  });
+  var cWaktu = colIdxAny(['Waktu', 'Tanggal', 'Timestamp']);
+  var cAbsen = colIdxAny(['No_Absen', 'no_absen', 'Absen']);
+  var cNama = colIdxAny(['Nama_Siswa', 'nama_siswa', 'Nama', 'Siswa']);
+  var cJenis = colIdxAny(['Jenis_Tes', 'jenis_tes', 'Jenis', 'Kategori']);
+  var cMapel = colIdxAny(['Mapel', 'Mata_Pelajaran', 'mata_pelajaran', 'mapel']);
+  var cPaket = colIdxAny(['Paket_Soal', 'paket_soal', 'Paket']);
+  var cSkor = colIdxAny(['Skor', 'Nilai', 'Score']);
 
+  var targetIdSet = {};
   var cleanId = String(id || '').trim();
+  if (cleanId) targetIdSet[cleanId.toLowerCase()] = true;
+  if (payload && Array.isArray(payload.IDs)) {
+    payload.IDs.forEach(function (extraId) {
+      var cleanExtra = String(extraId || '').trim().toLowerCase();
+      if (cleanExtra) targetIdSet[cleanExtra] = true;
+    });
+  }
+
+  var safePayload = payload || {};
   var targetSig = buildEvalCompositeSig_(
-    payload.Waktu,
-    payload.No_Absen,
-    payload.Nama_Siswa,
-    payload.Jenis_Tes,
-    payload.Mapel,
-    payload.Paket_Soal
+    safePayload.Waktu,
+    safePayload.No_Absen,
+    safePayload.Nama_Siswa,
+    safePayload.Jenis_Tes,
+    safePayload.Mapel,
+    safePayload.Paket_Soal,
+    true
   );
+  var targetSigNoPaket = buildEvalCompositeSig_(
+    safePayload.Waktu,
+    safePayload.No_Absen,
+    safePayload.Nama_Siswa,
+    safePayload.Jenis_Tes,
+    safePayload.Mapel,
+    '',
+    false
+  );
+  var hasPayloadPaket = normalizeEvalPaket_(safePayload.Paket_Soal) !== '';
+  var targetAbsen = normalizeEvalAbsen_(safePayload.No_Absen);
+  var targetNama = String(safePayload.Nama_Siswa || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+  var targetJenis = normalizeEvalJenis_(safePayload.Jenis_Tes);
+  var targetMapel = normalizeMapel_(safePayload.Mapel || '');
+  var targetPaket = normalizeEvalPaket_(safePayload.Paket_Soal);
+  var targetMs = safePayload.Waktu ? new Date(safePayload.Waktu).getTime() : NaN;
+  var hasTargetSkor = safePayload.Skor !== undefined && safePayload.Skor !== '' && !isNaN(Number(safePayload.Skor));
+  var targetSkor = hasTargetSkor ? Number(safePayload.Skor) : NaN;
 
   var data = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
   var matchedRows = [];
   for (var i = 0; i < data.length; i++) {
-    var rowId = cId !== -1 ? String(data[i][cId] || '').trim() : '';
+    var row = data[i];
+    var matchedById = false;
+    var rowHasAnyId = false;
+    for (var k = 0; k < idColIndices.length; k++) {
+      var cellId = String(row[idColIndices[k]] || '').trim();
+      if (cellId) {
+        rowHasAnyId = true;
+        if (targetIdSet[cellId.toLowerCase()]) {
+          matchedById = true;
+          break;
+        }
+      }
+    }
+
+    var rowWaktuRaw = cWaktu !== -1 ? row[cWaktu] : '';
+    var rowAbsenRaw = cAbsen !== -1 ? row[cAbsen] : '';
+    var rowNamaRaw = cNama !== -1 ? row[cNama] : '';
+    var rowJenisRaw = cJenis !== -1 ? row[cJenis] : '';
+    var rowMapelRaw = cMapel !== -1 ? row[cMapel] : '';
+    var rowPaketRaw = cPaket !== -1 ? row[cPaket] : '';
+
     var rowSig = buildEvalCompositeSig_(
-      cWaktu !== -1 ? data[i][cWaktu] : '',
-      cAbsen !== -1 ? data[i][cAbsen] : '',
-      cNama !== -1 ? data[i][cNama] : '',
-      cJenis !== -1 ? data[i][cJenis] : '',
-      cMapel !== -1 ? data[i][cMapel] : '',
-      cPaket !== -1 ? data[i][cPaket] : ''
+      rowWaktuRaw,
+      rowAbsenRaw,
+      rowNamaRaw,
+      rowJenisRaw,
+      rowMapelRaw,
+      rowPaketRaw,
+      true
     );
-    if ((cleanId && rowId === cleanId) || (targetSig && rowSig === targetSig)) {
+    var rowSigNoPaket = buildEvalCompositeSig_(
+      rowWaktuRaw,
+      rowAbsenRaw,
+      rowNamaRaw,
+      rowJenisRaw,
+      rowMapelRaw,
+      '',
+      false
+    );
+
+    var matchedBySig =
+      (targetSig && rowSig === targetSig) ||
+      (!hasPayloadPaket && targetSigNoPaket && rowSigNoPaket === targetSigNoPaket);
+
+    var matchedByTolerance = false;
+    if (!matchedById && !matchedBySig && targetNama && targetMapel && targetJenis) {
+      var rAbsen = normalizeEvalAbsen_(rowAbsenRaw);
+      var rNama = String(rowNamaRaw || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+      var rJenis = normalizeEvalJenis_(rowJenisRaw);
+      var rMapel = normalizeMapel_(rowMapelRaw || '');
+      var rPaket = normalizeEvalPaket_(rowPaketRaw);
+      var paketOk = !hasPayloadPaket || !rPaket || rPaket === targetPaket;
+      if (rNama === targetNama && (!targetAbsen || !rAbsen || rAbsen === targetAbsen) && rJenis === targetJenis && rMapel === targetMapel && paketOk) {
+        var rMs = rowWaktuRaw instanceof Date ? rowWaktuRaw.getTime() : (rowWaktuRaw ? new Date(String(rowWaktuRaw)).getTime() : NaN);
+        if (!isNaN(targetMs) && !isNaN(rMs) && Math.abs(rMs - targetMs) <= 5000) {
+          matchedByTolerance = true;
+        } else if (!rowHasAnyId && hasTargetSkor && cSkor !== -1 && Number(row[cSkor]) === targetSkor) {
+          matchedByTolerance = true;
+        }
+      }
+    }
+
+    if (matchedById || matchedBySig || matchedByTolerance) {
       matchedRows.push(i + 2);
     }
   }
@@ -991,20 +1116,41 @@ function handleGradeEvaluasi_(ssMaster, payload) {
 
 function handleDeleteEvaluasi_(ssMaster, payload) {
   var sheet = ensureSheetWithHeaders_(ssMaster, 'Log_Evaluasi', HEADERS.LOG_EVALUASI);
-  var id = String(payload.ID_Hasil || payload.id || payload.kode || '').trim();
-  if (!id) throw new Error('ID_Hasil tidak ditemukan.');
-  var matchedRows = findEvalMatchRows_(sheet, id, payload);
+  var safePayload = payload || {};
+  var id = String(safePayload.ID_Hasil || safePayload.id || safePayload.kode || '').trim();
+  var hasIdentity = Boolean(id || (safePayload.Nama_Siswa && (safePayload.Waktu || safePayload.Mapel)));
+  if (!hasIdentity) throw new Error('ID_Hasil atau identitas hasil evaluasi tidak ditemukan.');
+
+  var matchedRows = findEvalMatchRows_(sheet, id, safePayload);
   var deleted = 0;
   if (matchedRows.length > 0) {
     for (var d = matchedRows.length - 1; d >= 0; d--) {
       sheet.deleteRow(matchedRows[d]);
       deleted += 1;
     }
-  } else {
-    deleted = deleteRowByKeys_(sheet, ['ID_Hasil', 'id', 'kode'], id);
+  } else if (id) {
+    deleted = deleteRowByKeys_(
+      sheet,
+      ['ID_Hasil', 'id_hasil', 'Kode_Hasil', 'kode_hasil', 'kode', 'ID', 'id'],
+      id
+    );
   }
-  handleRekapRaport_(ssMaster);
-  return { deleted: deleted, id: id };
+
+  if (deleted <= 0) {
+    throw new Error(
+      'Data evaluasi "' +
+        (id || safePayload.Nama_Siswa || '') +
+        '" tidak ditemukan di sheet Log_Evaluasi sehingga tidak dapat dihapus.'
+    );
+  }
+
+  var rekap = handleRekapRaport_(ssMaster);
+  return {
+    deleted: deleted,
+    id: id,
+    remainingEvaluasiCount: Math.max(sheet.getLastRow() - 1, 0),
+    rekap: rekap,
+  };
 }
 
 function handleRekapRaport_(ssMaster) {

@@ -559,30 +559,61 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const handleDeleteEvaluasi = async (row: LogEvaluasiItem) => {
     setSavingAction(true);
     try {
-      await gasPost('deleteEvaluasi', {
+      const res = await gasPost<{ deleted?: number }>('deleteEvaluasi', {
         id: row.ID_Hasil,
         ID_Hasil: row.ID_Hasil,
         kode: row.ID_Hasil,
         Nama_Siswa: row.Nama_Siswa,
         No_Absen: row.No_Absen,
-        Mapel: row.Mapel,
+        NISN: row.NISN || '',
+        Mapel: normalizeMapelCode(row.Mapel || ''),
         Jenis_Tes: row.Jenis_Tes,
         Semester: row.Semester,
+        Paket_Soal: row.Paket_Soal || '',
         Waktu: row.Waktu,
+        Skor: row.Skor,
       });
+
+      if (res.data && typeof res.data.deleted === 'number' && res.data.deleted <= 0) {
+        throw new Error(
+          'Baris evaluasi tidak ditemukan atau gagal dihapus di Google Sheets (Log_Evaluasi). Pastikan Kode.gs terbaru sudah di-deploy.'
+        );
+      }
+
+      const targetComp = getEvaluasiCompositeKey(row);
       markItemsDeleted('evaluasi', getEvaluasiSyncKeys(row));
       clearDeletedCategory('raportSem1');
       clearDeletedCategory('raportSem2');
-      onLogEvaluasiChange?.((prev) => prev.filter((e) => e.ID_Hasil !== row.ID_Hasil));
+      onLogEvaluasiChange?.((prev) =>
+        deduplicateLogEvaluasi(
+          prev.filter(
+            (e) =>
+              e.ID_Hasil !== row.ID_Hasil &&
+              (targetComp === '' || getEvaluasiCompositeKey(e) !== targetComp)
+          )
+        )
+      );
       try {
         await gasPost('rekapRaport', {});
       } catch {
         // Ignore if rekapRaport fails silently
       }
-      onNotify('success', 'Hasil evaluasi dihapus', `${row.Nama_Siswa} (${row.Jenis_Tes}) telah dihapus.`);
+      onNotify(
+        'success',
+        'Hasil evaluasi dihapus',
+        `${row.Nama_Siswa} (${row.Jenis_Tes}) telah dihapus dari Google Sheets.`
+      );
       await onRefreshData();
     } catch (err) {
-      onNotify('error', 'Gagal menghapus hasil evaluasi', err instanceof Error ? err.message : undefined);
+      const detail =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Koneksi ke Google Apps Script gagal atau server menolak penghapusan.';
+      onNotify(
+        'error',
+        'Gagal menghapus hasil evaluasi',
+        `${detail} Data tidak dihapus agar tetap sinkron dengan Google Sheets.`
+      );
     } finally {
       setSavingAction(false);
     }

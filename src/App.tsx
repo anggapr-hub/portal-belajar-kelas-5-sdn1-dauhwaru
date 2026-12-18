@@ -11,6 +11,7 @@ import { DEFAULT_MAPEL_LIST } from './constants';
 import { resolveViewFromLocation, syncBrowserUrl } from './services/deepLink';
 import {
   buildRaportRowsFromEvaluasi,
+  deduplicateLogEvaluasi,
   fetchAllPortalData,
   filterRaportRowsByDeleted,
 } from './services/gasApi';
@@ -227,7 +228,8 @@ export default function App() {
   const handleLogEvaluasiChange = useCallback(
     (updater: LogEvaluasiItem[] | ((prev: LogEvaluasiItem[]) => LogEvaluasiItem[])) => {
       setData((prev) => {
-        const nextLogs = typeof updater === 'function' ? updater(prev.logEvaluasi) : updater;
+        const rawNextLogs = typeof updater === 'function' ? updater(prev.logEvaluasi) : updater;
+        const nextLogs = deduplicateLogEvaluasi(rawNextLogs);
         return {
           ...prev,
           logEvaluasi: nextLogs,
