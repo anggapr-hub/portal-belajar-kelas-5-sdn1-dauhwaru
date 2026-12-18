@@ -4,8 +4,6 @@ import {
   Clock,
   Edit3,
   ExternalLink,
-  Eye,
-  EyeOff,
   Image as ImageIcon,
   PauseCircle,
   PenTool,
@@ -48,9 +46,6 @@ import { GasingAnnotationModal } from './GasingAnnotationModal';
 interface GuruGasingTabProps {
   gasingSoal: GasingSoalItem[];
   hasilGasing: HasilGasingItem[];
-  hideHasilGasingSiswa?: boolean;
-  savingHideHasilGasing?: boolean;
-  onToggleHideHasilGasing?: () => void;
   onGasingSoalChange?: (
     updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])
   ) => void;
@@ -64,9 +59,6 @@ interface GuruGasingTabProps {
 export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   gasingSoal,
   hasilGasing,
-  hideHasilGasingSiswa = true,
-  savingHideHasilGasing = false,
-  onToggleHideHasilGasing,
   onGasingSoalChange,
   onHasilGasingChange,
   onRefreshData,
@@ -224,7 +216,9 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
       onNotify(
         'success',
         nextStatus === 'Aktif' ? 'Paket GASING Diaktifkan' : 'Paket GASING Dinonaktifkan',
-        `${pkg.Judul} kini berstatus ${nextStatus}.`
+        nextStatus === 'Aktif'
+          ? `${pkg.Judul} kini berstatus Aktif — hasil koreksi disembunyikan dari halaman siswa.`
+          : `${pkg.Judul} kini berstatus Tidak Aktif — hasil koreksi otomatis dibuka ke halaman siswa.`
       );
       await onRefreshData();
     } catch (err) {
@@ -541,36 +535,6 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             <CheckCircle2 className={`w-3.5 h-3.5 ${statusFilter === 'sudah' ? 'text-white' : 'text-[#059669]'}`} />
             <span>Sudah Dikoreksi: {sudahDikoreksiCount}</span>
           </button>
-          {onToggleHideHasilGasing && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={!hideHasilGasingSiswa}
-              disabled={savingHideHasilGasing}
-              onClick={onToggleHideHasilGasing}
-              title={
-                hideHasilGasingSiswa
-                  ? 'Klik untuk menampilkan hasil koreksi GASING ke halaman siswa'
-                  : 'Klik untuk menyembunyikan hasil koreksi GASING dari halaman siswa'
-              }
-              className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 transition-colors disabled:opacity-60 ${
-                hideHasilGasingSiswa
-                  ? 'bg-amber-50 text-amber-900 border-amber-300 shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-amber-100/80'
-                  : 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(5,150,105,0.28)] hover:bg-[#047857]'
-              }`}
-            >
-              {hideHasilGasingSiswa ? (
-                <EyeOff className="w-3.5 h-3.5 text-amber-700" />
-              ) : (
-                <Eye className="w-3.5 h-3.5 text-white" />
-              )}
-              <span>
-                {hideHasilGasingSiswa
-                  ? 'Hasil Siswa: Disembunyikan'
-                  : 'Tampilkan Hasil Koreksi GASING: AKTIF'}
-              </span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -878,9 +842,14 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
           </form>
 
           <div className="lg:col-span-7 surface-card rounded-2xl p-6">
-            <h2 className="text-base font-bold text-slate-900 mb-4">
-              Daftar Paket Soal GASING ({gasingSoal.length})
-            </h2>
+            <div className="mb-4">
+              <h2 className="text-base font-bold text-slate-900">
+                Daftar Paket Soal GASING ({gasingSoal.length})
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Menonaktifkan paket otomatis membuka hasil koreksinya ke halaman siswa; mengaktifkannya kembali menyembunyikan hasilnya.
+              </p>
+            </div>
             {gasingSoal.length === 0 ? (
               <p className="text-sm text-slate-500 py-8 text-center">Belum ada paket soal GASING.</p>
             ) : (
@@ -922,6 +891,11 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                             </span>
                           )}
                         </p>
+                        <p className={`text-[11px] mt-1 font-medium ${isAktif ? 'text-amber-700' : 'text-emerald-700'}`}>
+                          {isAktif
+                            ? 'Hasil koreksi disembunyikan di halaman siswa — nonaktifkan paket untuk merilis.'
+                            : 'Hasil koreksi terbuka otomatis di halaman siswa — aktifkan untuk menyembunyikan.'}
+                        </p>
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -929,6 +903,11 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           type="button"
                           disabled={isToggling || saving}
                           onClick={() => handleToggleGasingStatus(pkg)}
+                          title={
+                            isAktif
+                              ? 'Nonaktifkan paket ini untuk otomatis membuka hasil koreksinya ke siswa'
+                              : 'Aktifkan paket ini untuk kembali menyembunyikan hasil koreksinya dari siswa'
+                          }
                           className={`btn-depth px-2.5 py-1.5 rounded-xl text-xs font-bold border disabled:opacity-50 ${
                             isAktif
                               ? 'bg-white text-slate-700 border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'

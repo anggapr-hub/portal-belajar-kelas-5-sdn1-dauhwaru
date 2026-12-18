@@ -77,25 +77,39 @@ export const GasingView: React.FC<GasingViewProps> = ({
   const [lightboxData, setLightboxData] = useState<{
     title: string;
     subtitle?: string;
+    paketKey?: string;
     urls: string[];
     activeIdx: number;
     zoom: number;
   } | null>(null);
   const questionsSectionRef = useRef<HTMLDivElement>(null);
 
-  const hideCorrectionDetails = useMemo(() => {
-    const raw = pengaturan?.SEMBUNYIKAN_HASIL_GASING;
-    if (raw === undefined || raw === null || raw === '') return true;
-    if (typeof raw === 'boolean') return raw;
-    const s = String(raw).trim().toLowerCase();
-    return !(s === 'false' || s === '0' || s === 'nonaktif' || s === 'tidak');
-  }, [pengaturan?.SEMBUNYIKAN_HASIL_GASING]);
+  const paketActiveMap = useMemo(() => {
+    const map = new Map<string, boolean>();
+    gasingSoal.forEach((pkg) => {
+      const isAktif = isSoalStatusAktif(pkg.Status);
+      const candidates = [
+        getGasingPackageId(pkg),
+        pkg.ID_Paket,
+        pkg.ID_Soal,
+        pkg.id,
+        pkg.kode,
+      ];
+      candidates.forEach((c) => {
+        const clean = String(c || '').trim().toUpperCase();
+        if (clean) {
+          map.set(clean, isAktif);
+        }
+      });
+    });
+    return map;
+  }, [gasingSoal]);
 
   useEffect(() => {
-    if (hideCorrectionDetails) {
+    if (lightboxData?.paketKey && paketActiveMap.get(lightboxData.paketKey) === true) {
       setLightboxData(null);
     }
-  }, [hideCorrectionDetails]);
+  }, [lightboxData?.paketKey, paketActiveMap]);
 
   useEffect(() => {
     void onRefreshData().catch(() => {});
@@ -775,6 +789,12 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 const fotoSiswaList = resolveGasingFotoSiswaList(item);
                 const fotoKoreksiList = resolveGasingFotoKoreksiList(item);
                 const fotoKoreksi = fotoKoreksiList[0] || '';
+                const rawPaketKey = String(
+                  item.ID_Paket || (item as Record<string, unknown>).Paket_Soal || ''
+                )
+                  .trim()
+                  .toUpperCase();
+                const isPaketAktif = rawPaketKey ? paketActiveMap.get(rawPaketKey) === true : false;
                 return (
                   <article
                     key={item.ID_Gasing}
@@ -794,10 +814,10 @@ export const GasingView: React.FC<GasingViewProps> = ({
 
                         <div className="text-right shrink-0">
                           {sudahDinilai ? (
-                            hideCorrectionDetails ? (
+                            isPaketAktif ? (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
                                 <EyeOff className="w-3.5 h-3.5" />
-                                <span>Sudah Dikoreksi · Disembunyikan Guru</span>
+                                <span>Sudah Dikoreksi · Menunggu Paket Ditutup</span>
                               </span>
                             ) : (
                               <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
@@ -816,14 +836,14 @@ export const GasingView: React.FC<GasingViewProps> = ({
                         </div>
                       </div>
 
-                      {!hideCorrectionDetails && item.Catatan_Guru && (
+                      {!isPaketAktif && item.Catatan_Guru && (
                         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700 mb-3">
                           <p className="text-xs font-bold text-slate-600 mb-1">Catatan Guru</p>
                           <p className="leading-relaxed whitespace-pre-line">{item.Catatan_Guru}</p>
                         </div>
                       )}
 
-                      {!hideCorrectionDetails && fotoKoreksi && (
+                      {!isPaketAktif && fotoKoreksi && (
                         <div className="mb-3 rounded-xl overflow-hidden border border-emerald-200 bg-emerald-50/40 p-2 space-y-2">
                           <p className="text-[11px] font-bold text-emerald-800">
                             Pratinjau Hasil Koreksi Guru{fotoKoreksiList.length > 1 ? ` (${fotoKoreksiList.length} Lembar)` : ''}:
@@ -837,6 +857,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                   setLightboxData({
                                     title: `Hasil Koreksi Guru · ${namaSiswaItem}`,
                                     subtitle: `Paket ${item.ID_Paket || '-'}${sudahDinilai ? ` · Nilai ${nilaiStr}` : ''}`,
+                                    paketKey: rawPaketKey,
                                     urls: fotoKoreksiList,
                                     activeIdx: kIdx,
                                     zoom: 1,
@@ -858,11 +879,11 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
-                      {hideCorrectionDetails ? (
+                      {isPaketAktif ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
                           <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           <span>
-                            Detail nilai, catatan &amp; foto hasil koreksi disembunyikan sementara oleh guru.
+                            Detail nilai, catatan &amp; foto hasil koreksi disembunyikan selama paket berstatus Aktif.
                           </span>
                         </span>
                       ) : (
@@ -890,6 +911,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                   setLightboxData({
                                     title: `Foto Pekerjaan · ${namaSiswaItem}`,
                                     subtitle: `Paket ${item.ID_Paket || '-'}`,
+                                    paketKey: rawPaketKey,
                                     urls: fotoSiswaList,
                                     activeIdx: photoIdx,
                                     zoom: 1,
@@ -911,6 +933,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                 setLightboxData({
                                   title: `Hasil Koreksi Guru · ${namaSiswaItem}`,
                                   subtitle: `Paket ${item.ID_Paket || '-'}${sudahDinilai ? ` · Nilai ${nilaiStr}` : ''}`,
+                                  paketKey: rawPaketKey,
                                   urls: fotoKoreksiList,
                                   activeIdx: 0,
                                   zoom: 1,

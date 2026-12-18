@@ -6,7 +6,6 @@ import {
   BookOpen,
   ClipboardCheck,
   Download,
-  EyeOff,
   FileCode2,
   FileQuestion,
   FolderOpen,
@@ -93,15 +92,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
   const [savingEvalFlags, setSavingEvalFlags] = useState(false);
-  const [savingHideGasing, setSavingHideGasing] = useState(false);
   const sectionContentRef = useRef<HTMLDivElement>(null);
-
-  const parseHideGasingFlag = (val: unknown): boolean => {
-    if (val === undefined || val === null || val === '') return true;
-    if (typeof val === 'boolean') return val;
-    const s = String(val).trim().toLowerCase();
-    return !(s === 'false' || s === '0' || s === 'nonaktif' || s === 'tidak');
-  };
 
   // Settings form state
   const [kktp, setKktp] = useState<number>(Number(data.pengaturan.KKTP || 75));
@@ -110,9 +101,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   );
   const [tampilkanKunci, setTampilkanKunci] = useState<boolean>(
     Boolean(data.pengaturan.TAMPILKAN_KUNCI ?? false)
-  );
-  const [sembunyikanHasilGasing, setSembunyikanHasilGasing] = useState<boolean>(() =>
-    parseHideGasingFlag(data.pengaturan.SEMBUNYIKAN_HASIL_GASING)
   );
   const [namaKepsek, setNamaKepsek] = useState<string>(String(data.pengaturan.NAMA_KEPSEK || ''));
   const [nipKepsek, setNipKepsek] = useState<string>(String(data.pengaturan.NIP_KEPSEK || ''));
@@ -124,7 +112,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
     setKktp(Number(data.pengaturan.KKTP || 75));
     setKeamananKetat(Boolean(data.pengaturan.KEAMANAN_KETAT ?? true));
     setTampilkanKunci(Boolean(data.pengaturan.TAMPILKAN_KUNCI ?? false));
-    setSembunyikanHasilGasing(parseHideGasingFlag(data.pengaturan.SEMBUNYIKAN_HASIL_GASING));
     setNamaKepsek(String(data.pengaturan.NAMA_KEPSEK || ''));
     setNipKepsek(String(data.pengaturan.NIP_KEPSEK || ''));
     setNamaGuru(String(data.pengaturan.NAMA_GURU || ''));
@@ -142,7 +129,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       setKktp(Number(data.pengaturan.KKTP || 75));
       setKeamananKetat(Boolean(data.pengaturan.KEAMANAN_KETAT ?? true));
       setTampilkanKunci(Boolean(data.pengaturan.TAMPILKAN_KUNCI ?? false));
-      setSembunyikanHasilGasing(parseHideGasingFlag(data.pengaturan.SEMBUNYIKAN_HASIL_GASING));
       setNamaKepsek(String(data.pengaturan.NAMA_KEPSEK || ''));
       setNipKepsek(String(data.pengaturan.NIP_KEPSEK || ''));
       setNamaGuru(String(data.pengaturan.NAMA_GURU || ''));
@@ -243,46 +229,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       onNotify('error', 'Gagal menyimpan KKTP', err instanceof Error ? err.message : undefined);
     } finally {
       setSavingEvalFlags(false);
-    }
-  };
-
-  const handleToggleHideGasing = async () => {
-    const nextVal = !sembunyikanHasilGasing;
-    setSembunyikanHasilGasing(nextVal);
-    setSavingHideGasing(true);
-    try {
-      writeLocalEvalFlags({ sembunyikanHasilGasing: nextVal });
-      writeLocalPengaturan({ SEMBUNYIKAN_HASIL_GASING: nextVal });
-      await gasPost('savePengaturan', {
-        pengaturan: {
-          SEMBUNYIKAN_HASIL_GASING: nextVal,
-          SEMBUNYIKAN_KOREKSI_GASING: nextVal,
-        },
-        SEMBUNYIKAN_HASIL_GASING: nextVal,
-        SEMBUNYIKAN_KOREKSI_GASING: nextVal,
-      });
-      onPengaturanChange?.({ SEMBUNYIKAN_HASIL_GASING: nextVal });
-      await onRefreshData();
-      onNotify(
-        'success',
-        nextVal
-          ? 'Hasil koreksi GASING disembunyikan dari siswa'
-          : 'Hasil koreksi GASING kini ditampilkan ke siswa',
-        nextVal
-          ? 'Nilai, catatan, dan foto koreksi disembunyikan di halaman Cek Hasil GASING siswa.'
-          : 'Siswa kini dapat melihat nilai, catatan, dan foto koreksi di halaman Cek Hasil GASING.'
-      );
-    } catch (err) {
-      setSembunyikanHasilGasing(!nextVal);
-      writeLocalEvalFlags({ sembunyikanHasilGasing: !nextVal });
-      writeLocalPengaturan({ SEMBUNYIKAN_HASIL_GASING: !nextVal });
-      onNotify(
-        'error',
-        'Gagal memperbarui visibilitas hasil GASING',
-        err instanceof Error ? err.message : undefined
-      );
-    } finally {
-      setSavingHideGasing(false);
     }
   };
 
@@ -909,9 +855,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                     <GuruGasingTab
                       gasingSoal={data.gasingSoal}
                       hasilGasing={data.hasilGasing}
-                      hideHasilGasingSiswa={sembunyikanHasilGasing}
-                      savingHideHasilGasing={savingHideGasing}
-                      onToggleHideHasilGasing={handleToggleHideGasing}
                       onGasingSoalChange={onGasingSoalChange}
                       onHasilGasingChange={onHasilGasingChange}
                       onRefreshData={onRefreshData}
@@ -1053,51 +996,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 <span>{savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan Pengesahan'}</span>
               </button>
             </form>
-
-            {/* Privasi Detail Koreksi Matematika GASING di Halaman Siswa */}
-            <div className="lg:col-span-12 surface-card rounded-2xl p-6 space-y-4">
-              <div className="flex items-center gap-2.5">
-                <EyeOff className="w-5 h-5 text-teal-700" />
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Privasi Hasil Matematika GASING (Halaman Siswa)
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Cegah siswa melihat atau menyontek hasil koreksi teman selama jam pelajaran atau proses koreksi berlangsung.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <div>
-                  <p className="text-sm font-bold text-slate-900">
-                    Sembunyikan Detail Koreksi GASING di Halaman Siswa
-                  </p>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    {sembunyikanHasilGasing
-                      ? 'Aktif: Nilai guru, catatan, pratinjau/foto koreksi, dan foto pekerjaan disembunyikan dari Cek Hasil GASING siswa (status: Sudah Dikoreksi · Disembunyikan Guru).'
-                      : 'Nonaktif (Dirilis): Nilai guru, catatan, dan foto hasil koreksi ditampilkan di halaman Cek Hasil GASING siswa.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={sembunyikanHasilGasing}
-                  aria-label="Sembunyikan Detail Koreksi GASING di Halaman Siswa"
-                  disabled={savingHideGasing}
-                  onClick={handleToggleHideGasing}
-                  className={`w-12 h-7 rounded-full ui-smooth p-1 shrink-0 shadow-inner disabled:opacity-60 ${
-                    sembunyikanHasilGasing ? 'bg-teal-600' : 'bg-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white shadow-xs ui-smooth ${
-                      sembunyikanHasilGasing ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            </div>
           </motion.div>
         )}
       </AnimatePresence>
