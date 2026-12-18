@@ -232,7 +232,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
     }
   };
 
-  const handleSavePinOnly = async () => {
+  const handleSavePinOnly = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     const pinBaru = newPin.trim();
     if (pinBaru.length < 4) {
       onNotify('warning', 'PIN terlalu pendek', 'PIN baru wajib minimal 4 digit/karakter.');
@@ -258,54 +259,36 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
     }
   };
 
-  const handleSavePengaturan = async (e: React.FormEvent) => {
+  const handleSavePengesahan = async (e: React.FormEvent) => {
     e.preventDefault();
-    const pinBaru = newPin.trim();
-    if (pinBaru && pinBaru.length < 4) {
-      onNotify('warning', 'PIN terlalu pendek', 'Gunakan minimal 4 karakter untuk PIN baru.');
-      return;
-    }
-
     setSavingSettings(true);
     try {
-      const pengObj: Record<string, unknown> = {
+      const identityPatch = {
         NAMA_KEPSEK: namaKepsek.trim(),
         NIP_KEPSEK: nipKepsek.trim(),
         NAMA_GURU: namaGuru.trim(),
         NIP_GURU: nipGuru.trim(),
-        KKTP: Number(kktp || 75),
-        TOKEN_GLOBAL: String(data.pengaturan.TOKEN_GLOBAL || ''),
-        TOKEN_UH: String(data.pengaturan.TOKEN_UH || ''),
-        TOKEN_STS: String(data.pengaturan.TOKEN_STS || ''),
-        TOKEN_SAS: String(data.pengaturan.TOKEN_SAS || ''),
-        TOKEN_SAT: String(data.pengaturan.TOKEN_SAT || ''),
-        KEAMANAN_KETAT: keamananKetat,
-        TAMPILKAN_KUNCI: tampilkanKunci,
-        ...(pinBaru ? { PIN_GURU: pinBaru } : {}),
       };
 
       await gasPost('savePengaturan', {
-        pengaturan: pengObj,
-        ...pengObj,
-        PIN_GURU: pinBaru || expectedPin,
-        STRICT_MODE: keamananKetat,
-        KUNCI_JAWABAN_AKTIF: tampilkanKunci,
+        pengaturan: identityPatch,
+        ...identityPatch,
       });
 
-      const localPatch: Partial<PengaturanData> = {
-        NAMA_KEPSEK: namaKepsek.trim(),
-        NIP_KEPSEK: nipKepsek.trim(),
-        NAMA_GURU: namaGuru.trim(),
-        NIP_GURU: nipGuru.trim(),
-        ...(pinBaru ? { PIN_GURU: pinBaru } : {}),
-      };
-      writeLocalPengaturan(localPatch);
-      onPengaturanChange?.(localPatch);
-      setNewPin('');
-      onNotify('success', 'Pengaturan kelas disimpan', 'Perubahan PIN dan pengesahan laporan berhasil diperbarui.');
+      writeLocalPengaturan(identityPatch);
+      onPengaturanChange?.(identityPatch);
+      onNotify(
+        'success',
+        'Pengaturan pengesahan disimpan',
+        'Identitas Kepala Sekolah dan Wali Kelas 5 berhasil diperbarui.'
+      );
       await onRefreshData();
     } catch (err) {
-      onNotify('error', 'Gagal menyimpan pengaturan', err instanceof Error ? err.message : undefined);
+      onNotify(
+        'error',
+        'Gagal menyimpan pengaturan pengesahan',
+        err instanceof Error ? err.message : undefined
+      );
     } finally {
       setSavingSettings(false);
     }
@@ -886,13 +869,12 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
 
         {/* Area 3: Pengaturan & PIN */}
         {guruArea === 'pengaturan' && (
-          <motion.form
+          <motion.div
             key="guru-pengaturan"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            onSubmit={handleSavePengaturan}
             className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
           >
             <div className="lg:col-span-6 surface-card rounded-2xl p-6 space-y-5">
@@ -903,7 +885,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 </h2>
               </div>
 
-              <div className="space-y-3">
+              <form onSubmit={handleSavePinOnly} className="space-y-3">
                 <label className="block text-xs font-semibold text-slate-700">
                   Ubah PIN Guru (Kosongkan jika tidak diubah)
                 </label>
@@ -915,15 +897,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                   className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-200 rounded-xl"
                 />
                 <button
-                  type="button"
-                  disabled={savingPin || savingSettings}
-                  onClick={handleSavePinOnly}
+                  type="submit"
+                  disabled={savingPin}
                   className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-indigo-700 hover:bg-indigo-800 border border-indigo-600 rounded-xl disabled:opacity-50"
                 >
                   <KeyRound className="w-4 h-4" />
                   <span>{savingPin ? 'Menyimpan PIN...' : 'Simpan PIN Baru'}</span>
                 </button>
-              </div>
+              </form>
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
                 <div>
@@ -941,7 +922,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               </div>
             </div>
 
-            <div className="lg:col-span-6 surface-card rounded-2xl p-6 space-y-5">
+            <form
+              onSubmit={handleSavePengesahan}
+              className="lg:col-span-6 surface-card rounded-2xl p-6 space-y-5"
+            >
               <div>
                 <h2 className="text-base font-bold text-slate-900">Identitas Pengesahan Laporan</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1009,10 +993,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
-                <span>{savingSettings ? 'Menyimpan...' : 'Simpan Semua Pengaturan'}</span>
+                <span>{savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan Pengesahan'}</span>
               </button>
-            </div>
-          </motion.form>
+            </form>
+          </motion.div>
         )}
       </AnimatePresence>
 
