@@ -1,424 +1,75 @@
 import React, { useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Award,
   BarChart3,
   CheckCircle2,
   FileSpreadsheet,
+  Layers,
   TrendingUp,
   Users,
 } from 'lucide-react';
 import { getMapelLabel } from '../../constants';
 import {
   deduplicateLogEvaluasi,
-  formatWaktuIndo,
-  isNonPgTipe,
-  normalizeJenisTes,
   normalizeMapelCode,
+  normalizePaketSoal,
   normalizeSemester,
-  parseDetailJawaban,
 } from '../../services/gasApi';
-import { LogEvaluasiItem, RaportRow } from '../../types';
+import { LogEvaluasiItem, SoalItem } from '../../types';
+import {
+  AnalisisJenisFilter,
+  AnalisisSemesterFilter,
+  buildAnalisisPackageMatrix,
+  computePredikat,
+  exportDynamicAnalisisExcel,
+  exportRaportToExcel,
+  isEvaluasiNumericReady,
+  isOfficialEvaluasiRecord,
+  normalizeOfficialJenis,
+} from '../../utils/analisisEvaluasiExcel';
 
-export type AnalisisJenisFilter = 'SEMUA' | 'UH' | 'STS' | 'SAS' | 'SAT';
-export type AnalisisSemesterFilter = 'Semua' | 'Semester 1' | 'Semester 2';
+export type { AnalisisJenisFilter, AnalisisSemesterFilter };
+export { exportDynamicAnalisisExcel, exportRaportToExcel };
 
 const OFFICIAL_JENIS_LIST = ['UH', 'STS', 'SAS', 'SAT'] as const;
 
-export function isOfficialEvaluasiRecord(row: LogEvaluasiItem): boolean {
-  const j = normalizeJenisTes(row.Jenis_Tes || '').toUpperCase();
-  const m = normalizeMapelCode(row.Mapel || '');
-  if (j.includes('GASING') || m.includes('GASING')) return false;
-  return j === 'UH' || j === 'STS' || j === 'SAS' || j === 'SAT';
-}
-
-export function isEvaluasiNumericReady(row: LogEvaluasiItem): boolean {
-  const statusStr = String(row.Status_Koreksi || '').trim().toLowerCase();
-  if (statusStr.includes('sudah dikoreksi')) return true;
-  const details = parseDetailJawaban(row.Detail_Jawaban);
-  const hasNonPg = details.some((d) => isNonPgTipe(d.tipe));
-  if (hasNonPg) {
-    const stillPending =
-      statusStr.includes('menunggu') ||
-      details.some((d) => isNonPgTipe(d.tipe) && (d.benar === null || d.benar === undefined));
-    if (stillPending) {
-      return false;
-    }
-  } else if (statusStr.includes('menunggu')) {
-    return false;
-  }
-  const n = Number(row.Skor);
-  return !Number.isNaN(n) && Number.isFinite(n);
-}
-
-function normalizeOfficialJenis(raw: string): 'UH' | 'STS' | 'SAS' | 'SAT' | null {
-  const upper = normalizeJenisTes(raw).toUpperCase();
-  if (upper.includes('STS') || upper.includes('PTS')) return 'STS';
-  if (upper.includes('SAS') || upper.includes('PAS')) return 'SAS';
-  if (upper.includes('SAT') || upper.includes('PAT')) return 'SAT';
-  if (upper.includes('UH') || upper.includes('ULANGAN')) return 'UH';
-  return null;
-}
-
-export interface ExcelExportFilterOptions {
-  logEvaluasi: LogEvaluasiItem[];
-  mapelList: string[];
-  kktp: number;
-  filterSemester: AnalisisSemesterFilter;
-  filterMapel: string;
-  filterJenis: AnalisisJenisFilter;
-}
-
-export function exportEvaluasiToExcel(opts: ExcelExportFilterOptions): number {
-  const { logEvaluasi, mapelList, kktp, filterSemester, filterMapel, filterJenis } = opts;
-
-  const filtered = deduplicateLogEvaluasi(logEvaluasi)
-    .filter((row) => {
-      if (!isOfficialEvaluasiRecord(row)) return false;
-      if (filterSemester !== 'Semua' && normalizeSemester(row.Semester) !== filterSemester) {
-        return false;
-      }
-      if (
-        filterMapel !== 'Semua' &&
-        normalizeMapelCode(row.Mapel) !== normalizeMapelCode(filterMapel)
-      ) {
-        return false;
-      }
-      if (filterJenis !== 'SEMUA') {
-        const j = normalizeOfficialJenis(row.Jenis_Tes || '');
-        if (j !== filterJenis) return false;
-      }
-      return true;
-    })
-    .sort((a, b) => {
-      const absDiff = (Number(a.No_Absen) || 0) - (Number(b.No_Absen) || 0);
-      if (absDiff !== 0) return absDiff;
-      return String(a.Nama_Siswa).localeCompare(String(b.Nama_Siswa), 'id');
-    });
-
-  // Sheet 1: Rekap Utama (Student x Mapel x Semester with UH/STS/SAS/SAT & Average)
-  type RekapGroup = {
-    absen: string;
-    nama: string;
-    semester: string;
-    mapel: string;
-    UH: number[];
-    STS: number[];
-    SAS: number[];
-    SAT: number[];
-  };
-  const rekapMap = new Map<string, RekapGroup>();
-  filtered.forEach((r) => {
-    if (!isEvaluasiNumericReady(r)) return;
-    const j = normalizeOfficialJenis(r.Jenis_Tes || '');
-    if (!j) return;
-    const sem = normalizeSemester(r.Semester);
-    const mapelCode = normalizeMapelCode(r.Mapel);
-    const key = `${r.No_Absen}::${r.Nama_Siswa}::${sem}::${mapelCode}`;
-    if (!rekapMap.has(key)) {
-      rekapMap.set(key, {
-        absen: String(r.No_Absen || '-'),
-        nama: String(r.Nama_Siswa || '-'),
-        semester: sem,
-        mapel: mapelCode,
-        UH: [],
-        STS: [],
-        SAS: [],
-        SAT: [],
-      });
-    }
-    rekapMap.get(key)![j].push(Number(r.Skor || 0));
-  });
-
-  const avgOf = (arr: number[]): number | '' =>
-    arr.length > 0 ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : '';
-
-  const rekapRows = Array.from(rekapMap.values()).map((g) => {
-    const uhAvg = avgOf(g.UH);
-    const stsAvg = avgOf(g.STS);
-    const sasAvg = avgOf(g.SAS);
-    const satAvg = avgOf(g.SAT);
-    const allScores = [...g.UH, ...g.STS, ...g.SAS, ...g.SAT];
-    const overallAvg =
-      allScores.length > 0
-        ? Math.round((allScores.reduce((a, b) => a + b, 0) / allScores.length) * 10) / 10
-        : '';
-    const status =
-      overallAvg === ''
-        ? 'Menunggu'
-        : Number(overallAvg) >= kktp
-        ? 'Tuntas'
-        : 'Perlu Bimbingan';
-    return [
-      Number(g.absen) || g.absen,
-      g.nama,
-      g.semester,
-      getMapelLabel(g.mapel),
-      uhAvg,
-      stsAvg,
-      sasAvg,
-      satAvg,
-      overallAvg,
-      status,
-    ];
-  });
-
-  const sheet1Aoa: Array<Array<string | number>> = [
-    ['REKAPITULASI NILAI EVALUASI SISWA - SD NEGERI 1 DAUH WARU'],
-    [
-      `Filter: Semester=${filterSemester} | Mapel=${filterMapel === 'Semua' ? 'Semua Mapel' : getMapelLabel(filterMapel)} | Jenis=${filterJenis} | KKTP=${kktp}`,
-    ],
-    [],
-    [
-      'No. Absen',
-      'Nama Siswa',
-      'Semester',
-      'Mata Pelajaran',
-      'Rata-Rata UH',
-      'STS',
-      'SAS',
-      'SAT',
-      'Rata-Rata Akhir',
-      'Ketuntasan KKTP',
-    ],
-    ...rekapRows,
-  ];
-
-  // Sheet 2: Rincian UH_STS_SAS_SAT (per attempt)
-  const rincianRows = filtered.map((r) => {
-    const ready = isEvaluasiNumericReady(r);
-    const skorVal = ready ? Number(r.Skor || 0) : '';
-    return [
-      formatWaktuIndo(r.Waktu),
-      Number(r.No_Absen) || r.No_Absen,
-      r.Nama_Siswa,
-      normalizeSemester(r.Semester),
-      normalizeOfficialJenis(r.Jenis_Tes || '') || r.Jenis_Tes,
-      getMapelLabel(r.Mapel),
-      r.Paket_Soal || '-',
-      skorVal,
-      ready ? (Number(r.Skor) >= kktp ? 'Tuntas' : 'Perlu Bimbingan') : 'Menunggu Koreksi Guru',
-      r.Status_Koreksi || 'Selesai',
-      Number(r.Pelanggaran_Tab || 0),
-      r.Catatan_Guru || '',
-    ];
-  });
-
-  const sheet2Aoa: Array<Array<string | number>> = [
-    ['RINCIAN LOG PENGERJAAN EVALUASI RESMI (UH, STS, SAS, SAT)'],
-    [],
-    [
-      'Waktu Pengerjaan',
-      'No. Absen',
-      'Nama Siswa',
-      'Semester',
-      'Jenis Tes',
-      'Mata Pelajaran',
-      'Paket Soal',
-      'Skor',
-      'Status KKTP',
-      'Status Koreksi',
-      'Pelanggaran Tab',
-      'Catatan Guru',
-    ],
-    ...rincianRows,
-  ];
-
-  // Sheet 3: Ringkasan Analisis
-  const numericRows = filtered.filter(isEvaluasiNumericReady);
-  const allScores = numericRows.map((r) => Number(r.Skor || 0));
-  const avgAll =
-    allScores.length > 0
-      ? Math.round((allScores.reduce((a, b) => a + b, 0) / allScores.length) * 10) / 10
-      : 0;
-  const maxAll = allScores.length > 0 ? Math.max(...allScores) : 0;
-  const minAll = allScores.length > 0 ? Math.min(...allScores) : 0;
-  const tuntasCount = allScores.filter((s) => s >= kktp).length;
-  const passRate = allScores.length > 0 ? Math.round((tuntasCount / allScores.length) * 1000) / 10 : 0;
-
-  const targetMapels =
-    filterMapel === 'Semua' ? mapelList : [normalizeMapelCode(filterMapel)];
-
-  const mapelSummaryRows = targetMapels.map((m) => {
-    const mRows = numericRows.filter((r) => normalizeMapelCode(r.Mapel) === normalizeMapelCode(m));
-    const byJenis = (j: typeof OFFICIAL_JENIS_LIST[number]) => {
-      const vals = mRows
-        .filter((r) => normalizeOfficialJenis(r.Jenis_Tes || '') === j)
-        .map((r) => Number(r.Skor || 0));
-      return avgOf(vals);
-    };
-    const vals = mRows.map((r) => Number(r.Skor || 0));
-    const mAvg = avgOf(vals);
-    const mMax = vals.length > 0 ? Math.max(...vals) : '';
-    const mMin = vals.length > 0 ? Math.min(...vals) : '';
-    const mTuntas =
-      vals.length > 0
-        ? Math.round((vals.filter((v) => v >= kktp).length / vals.length) * 1000) / 10
-        : '';
-    return [
-      getMapelLabel(m),
-      vals.length,
-      byJenis('UH'),
-      byJenis('STS'),
-      byJenis('SAS'),
-      byJenis('SAT'),
-      mAvg,
-      mMax,
-      mMin,
-      mTuntas !== '' ? `${mTuntas}%` : '',
-    ];
-  });
-
-  const sheet3Aoa: Array<Array<string | number>> = [
-    ['RINGKASAN ANALISIS NILAI EVALUASI'],
-    ['Metrik Umum', 'Nilai'],
-    ['Total Pengerjaan Resmi (Selesai Dikoreksi)', numericRows.length],
-    ['Menunggu Koreksi Guru', filtered.length - numericRows.length],
-    ['Rata-Rata Keseluruhan', numericRows.length > 0 ? avgAll : '-'],
-    ['Nilai Tertinggi', numericRows.length > 0 ? maxAll : '-'],
-    ['Nilai Terendah', numericRows.length > 0 ? minAll : '-'],
-    ['KKTP Kelas 5', kktp],
-    ['Ketuntasan KKTP (%)', numericRows.length > 0 ? `${passRate}%` : '-'],
-    [],
-    ['ANALISIS PER MATA PELAJARAN & JENIS TES'],
-    [
-      'Mata Pelajaran',
-      'Jumlah Data',
-      'Rata UH',
-      'Rata STS',
-      'Rata SAS',
-      'Rata SAT',
-      'Rata Total',
-      'Tertinggi',
-      'Terendah',
-      'Ketuntasan (%)',
-    ],
-    ...mapelSummaryRows,
-  ];
-
-  const wb = XLSX.utils.book_new();
-  const ws1 = XLSX.utils.aoa_to_sheet(sheet1Aoa);
-  ws1['!cols'] = [
-    { wch: 11 },
-    { wch: 26 },
-    { wch: 14 },
-    { wch: 22 },
-    { wch: 14 },
-    { wch: 10 },
-    { wch: 10 },
-    { wch: 10 },
-    { wch: 16 },
-    { wch: 18 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws1, 'Rekap Utama');
-
-  const ws2 = XLSX.utils.aoa_to_sheet(sheet2Aoa);
-  ws2['!cols'] = [
-    { wch: 20 },
-    { wch: 11 },
-    { wch: 26 },
-    { wch: 14 },
-    { wch: 11 },
-    { wch: 22 },
-    { wch: 14 },
-    { wch: 10 },
-    { wch: 18 },
-    { wch: 22 },
-    { wch: 16 },
-    { wch: 30 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws2, 'Rincian UH_STS_SAS_SAT');
-
-  const ws3 = XLSX.utils.aoa_to_sheet(sheet3Aoa);
-  ws3['!cols'] = [
-    { wch: 34 },
-    { wch: 14 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 13 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 16 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws3, 'Ringkasan Analisis');
-
-  const dateTag = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(wb, `analisis-nilai-evaluasi-kelas5-${dateTag}.xlsx`);
-  return filtered.length;
-}
-
-export function exportRaportToExcel(
-  raportRows: RaportRow[],
-  mapelList: string[],
-  semesterLabel: string,
-  kktp: number
-): number {
-  const headers = ['No. Absen', 'Nama Siswa', ...mapelList.map(getMapelLabel), 'Rata-Rata', 'Status KKTP'];
-  const rows = raportRows.map((row) => {
-    const nums = mapelList.map((m) => {
-      const val = row[m];
-      return val !== '' && val !== null && val !== undefined ? Number(val) : '';
-    });
-    const valid = nums.filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
-    const avg =
-      valid.length > 0
-        ? Math.round((valid.reduce((a, b) => a + b, 0) / valid.length) * 10) / 10
-        : '';
-    const status =
-      avg === '' ? '-' : Number(avg) >= kktp ? 'Tuntas' : 'Perlu Bimbingan';
-    return [Number(row.No_Absen) || row.No_Absen, row.Nama_Siswa, ...nums, avg, status];
-  });
-
-  const aoa: Array<Array<string | number>> = [
-    [`REKAP RAPORT ${semesterLabel.toUpperCase()} - SD NEGERI 1 DAUH WARU`],
-    [`KKTP: ${kktp} | Sumber: Evaluasi Resmi (UH, STS, SAS, SAT)`],
-    [],
-    headers,
-    ...rows,
-  ];
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [
-    { wch: 11 },
-    { wch: 26 },
-    ...mapelList.map(() => ({ wch: 15 })),
-    { wch: 13 },
-    { wch: 18 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws, `Raport ${semesterLabel}`);
-  const dateTag = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(wb, `rekap-raport-${semesterLabel.toLowerCase().replace(/\s+/g, '')}-${dateTag}.xlsx`);
-  return raportRows.length;
-}
-
 interface GuruAnalisisEvaluasiPanelProps {
   logEvaluasi: LogEvaluasiItem[];
+  soal: SoalItem[];
+  siswa?: Array<Record<string, unknown>>;
   mapelList: string[];
   kktp: number;
   filterSemester: AnalisisSemesterFilter;
   filterMapel: string;
   filterJenis: AnalisisJenisFilter;
+  filterPaket: string;
+  paketOptions: string[];
   onFilterSemesterChange: (val: AnalisisSemesterFilter) => void;
   onFilterMapelChange: (val: string) => void;
   onFilterJenisChange: (val: AnalisisJenisFilter) => void;
+  onFilterPaketChange: (val: string) => void;
   onExportExcel: () => void;
 }
 
 export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps> = ({
   logEvaluasi,
+  soal,
+  siswa = [],
   mapelList,
   kktp,
   filterSemester,
   filterMapel,
   filterJenis,
+  filterPaket,
+  paketOptions,
   onFilterSemesterChange,
   onFilterMapelChange,
   onFilterJenisChange,
+  onFilterPaketChange,
   onExportExcel,
 }) => {
   const [hoveredJenis, setHoveredJenis] = useState<string | null>(null);
+  const [itemGroupFilter, setItemGroupFilter] = useState<'ALL' | 'PG' | 'IS' | 'UR'>('ALL');
 
   const officialRows = useMemo(() => {
     return deduplicateLogEvaluasi(logEvaluasi).filter((row) => {
@@ -436,12 +87,33 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
         const j = normalizeOfficialJenis(row.Jenis_Tes || '');
         if (j !== filterJenis) return false;
       }
+      if (filterPaket !== 'Semua') {
+        if (normalizePaketSoal(row.Paket_Soal) !== normalizePaketSoal(filterPaket)) {
+          return false;
+        }
+      }
       return true;
     });
-  }, [logEvaluasi, filterSemester, filterMapel, filterJenis]);
+  }, [logEvaluasi, filterSemester, filterMapel, filterJenis, filterPaket]);
 
   const numericRows = useMemo(() => officialRows.filter(isEvaluasiNumericReady), [officialRows]);
   const pendingCount = officialRows.length - numericRows.length;
+
+  const packageMatrix = useMemo(
+    () =>
+      buildAnalisisPackageMatrix({
+        soal,
+        logEvaluasi,
+        siswa,
+        kktp,
+        filterSemester,
+        filterMapel,
+        filterJenis,
+        filterPaket,
+        includeRosterEmptyStudents: false,
+      }),
+    [soal, logEvaluasi, siswa, kktp, filterSemester, filterMapel, filterJenis, filterPaket]
+  );
 
   const kpis = useMemo(() => {
     if (numericRows.length === 0) {
@@ -463,7 +135,9 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
     const bimbinganCount = scores.length - tuntasCount;
     const passRate = Math.round((tuntasCount / scores.length) * 1000) / 10;
     const uniqueStudents = new Set(
-      numericRows.map((r) => `${String(r.No_Absen).trim()}::${String(r.Nama_Siswa).trim().toLowerCase()}`)
+      numericRows.map(
+        (r) => `${String(r.No_Absen).trim()}::${String(r.Nama_Siswa).trim().toLowerCase()}`
+      )
     ).size;
     return { avg, max, min, tuntasCount, bimbinganCount, passRate, uniqueStudents };
   }, [numericRows, kktp]);
@@ -473,7 +147,9 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
       const rows = numericRows.filter((r) => normalizeOfficialJenis(r.Jenis_Tes || '') === jenis);
       const scores = rows.map((r) => Number(r.Skor || 0));
       const avg =
-        scores.length > 0 ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : 0;
+        scores.length > 0
+          ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
+          : 0;
       const tuntas = scores.filter((s) => s >= kktp).length;
       const passPct = scores.length > 0 ? Math.round((tuntas / scores.length) * 100) : 0;
       return {
@@ -495,8 +171,10 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
       );
       const scores = rows.map((r) => Number(r.Skor || 0));
       const avg =
-        scores.length > 0 ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10 : 0;
-      const byJenis = (j: typeof OFFICIAL_JENIS_LIST[number]) => {
+        scores.length > 0
+          ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
+          : 0;
+      const byJenis = (j: (typeof OFFICIAL_JENIS_LIST)[number]) => {
         const sub = rows
           .filter((r) => normalizeOfficialJenis(r.Jenis_Tes || '') === j)
           .map((r) => Number(r.Skor || 0));
@@ -521,22 +199,42 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
     });
   }, [numericRows, mapelList, filterMapel, kktp]);
 
-  const scoreDistribution = useMemo(() => {
-    const bands = [
-      { label: 'Sangat Baik (90–100)', min: 90, max: 100, color: '#059669' },
-      { label: `Tuntas (${kktp}–89)`, min: kktp, max: 89.99, color: '#2563EB' },
-      { label: `Cukup (60–${Math.max(60, kktp - 1)})`, min: 60, max: kktp - 0.01, color: '#D97706' },
-      { label: 'Perlu Bimbingan (< 60)', min: 0, max: 59.99, color: '#E11D48' },
+  const predikatDistribution = useMemo(() => {
+    const bands: Array<{
+      code: 'A' | 'B' | 'C' | 'D';
+      label: string;
+      color: string;
+    }> = [
+      { code: 'A', label: 'Predikat A · Sangat Baik (90–100)', color: '#059669' },
+      { code: 'B', label: `Predikat B · Baik (${kktp}–89)`, color: '#2563EB' },
+      { code: 'C', label: `Predikat C · Cukup (60–${Math.max(60, kktp - 1)})`, color: '#D97706' },
+      { code: 'D', label: 'Predikat D · Perlu Bimbingan (< 60)', color: '#E11D48' },
     ];
     return bands.map((b) => {
-      const count = numericRows.filter((r) => {
-        const s = Number(r.Skor || 0);
-        return s >= b.min && s <= b.max;
-      }).length;
+      const count = numericRows.filter(
+        (r) => computePredikat(Number(r.Skor || 0), kktp) === b.code
+      ).length;
       const pct = numericRows.length > 0 ? Math.round((count / numericRows.length) * 100) : 0;
       return { ...b, count, pct };
     });
   }, [numericRows, kktp]);
+
+  const filteredItemStats = useMemo(() => {
+    if (itemGroupFilter === 'ALL') return packageMatrix.itemStats;
+    return packageMatrix.itemStats.filter((st) => st.group === itemGroupFilter);
+  }, [packageMatrix.itemStats, itemGroupFilter]);
+
+  const difficultySummary = useMemo(() => {
+    let mudah = 0;
+    let sedang = 0;
+    let sukar = 0;
+    packageMatrix.itemStats.forEach((st) => {
+      if (st.tingkatKesukaran === 'Mudah') mudah += 1;
+      else if (st.tingkatKesukaran === 'Sedang') sedang += 1;
+      else if (st.tingkatKesukaran === 'Sukar') sukar += 1;
+    });
+    return { mudah, sedang, sukar };
+  }, [packageMatrix.itemStats]);
 
   const jenisColors: Record<string, string> = {
     UH: '#2563EB',
@@ -587,12 +285,26 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             <option value="SAS">SAS</option>
             <option value="SAT">SAT</option>
           </select>
+
+          <select
+            aria-label="Filter paket soal analisis"
+            value={filterPaket}
+            onChange={(e) => onFilterPaketChange(e.target.value)}
+            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#4F46E5]"
+          >
+            <option value="Semua">Semua Paket Soal</option>
+            {paketOptions.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {pendingCount > 0 && (
             <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 tabular-nums">
-              {pendingCount} pengerjaan menunggu koreksi uraian (belum dihitung)
+              {pendingCount} pengerjaan menunggu koreksi uraian
             </span>
           )}
           <button
@@ -634,7 +346,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             {numericRows.length > 0 ? `${kpis.passRate}%` : '-'}
           </p>
           <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            {kpis.tuntasCount} tuntas · {kpis.bimbinganCount} perlu bimbingan
+            {kpis.tuntasCount} tuntas · {kpis.bimbinganCount} belum tuntas
           </p>
         </div>
 
@@ -657,14 +369,15 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
 
         <div className="surface-card rounded-2xl p-4 sm:p-5 border-slate-200">
           <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-600 mb-2">
-            <span>TOTAL EVALUASI RESMI</span>
+            <span>KOMPOSISI BUTIR PAKET</span>
             <Users className="w-4 h-4" />
           </div>
           <p className="text-3xl font-extrabold font-mono tabular-nums text-slate-900">
-            {numericRows.length}
+            {packageMatrix.allQuestions.length}
           </p>
           <p className="text-xs text-slate-500 mt-1 tabular-nums">
-            {kpis.uniqueStudents} siswa · Non-GASING (UH/STS/SAS/SAT)
+            {packageMatrix.questionsPg.length} PG · {packageMatrix.questionsIs.length} Isian ·{' '}
+            {packageMatrix.questionsUr.length} Uraian ({numericRows.length} pengerjaan)
           </p>
         </div>
       </div>
@@ -677,321 +390,456 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             Belum ada data nilai evaluasi resmi pada kombinasi filter yang dipilih.
           </p>
           <p className="text-xs text-slate-500">
-            Coba pilih "Semua Semester" atau "Semua Mata Pelajaran" untuk melihat grafik analisis.
+            Coba ubah filter Semester, Mata Pelajaran, Jenis Tes, atau Paket Soal untuk melihat grafik analisis.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Chart 1: Comparison by Jenis Tes (UH, STS, SAS, SAT) */}
-          <div className="lg:col-span-5 surface-card rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Perbandingan Rata-Rata per Jenis Tes
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Garis putus-putus menandakan batas KKTP ({kktp})
-                </p>
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Chart 1: Comparison by Jenis Tes (UH, STS, SAS, SAT) */}
+            <div className="lg:col-span-5 surface-card rounded-2xl p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Perbandingan Rata-Rata per Jenis Tes
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Garis putus-putus menandakan batas KKTP ({kktp})
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="relative pt-2">
-              <svg viewBox="0 0 360 210" className="w-full h-52 overflow-visible" role="img" aria-label="Grafik perbandingan rata-rata per jenis tes">
-                {/* Horizontal grid lines (0, 25, 50, 75, 100) */}
-                {[0, 25, 50, 75, 100].map((tick) => {
-                  const y = 170 - (tick / 100) * 140;
-                  return (
-                    <g key={tick}>
-                      <line x1={32} y1={y} x2={344} y2={y} stroke="#E2E8F0" strokeWidth={1} />
-                      <text x={24} y={y + 4} textAnchor="end" fontSize="10" fill="#64748B">
-                        {tick}
-                      </text>
-                    </g>
-                  );
-                })}
+              <div className="relative pt-2">
+                <svg
+                  viewBox="0 0 360 210"
+                  className="w-full h-52 overflow-visible"
+                  role="img"
+                  aria-label="Grafik perbandingan rata-rata per jenis tes"
+                >
+                  {[0, 25, 50, 75, 100].map((tick) => {
+                    const y = 170 - (tick / 100) * 140;
+                    return (
+                      <g key={tick}>
+                        <line x1={32} y1={y} x2={344} y2={y} stroke="#E2E8F0" strokeWidth={1} />
+                        <text x={24} y={y + 4} textAnchor="end" fontSize="10" fill="#64748B">
+                          {tick}
+                        </text>
+                      </g>
+                    );
+                  })}
 
-                {/* KKTP Reference Line */}
-                {(() => {
-                  const kktpY = 170 - (Math.min(100, Math.max(0, kktp)) / 100) * 140;
-                  return (
-                    <g>
-                      <line
-                        x1={32}
-                        y1={kktpY}
-                        x2={344}
-                        y2={kktpY}
-                        stroke="#E11D48"
-                        strokeWidth={1.5}
-                        strokeDasharray="4 4"
-                      />
-                      <text
-                        x={344}
-                        y={kktpY - 4}
-                        textAnchor="end"
-                        fontSize="10"
-                        fontWeight="700"
-                        fill="#E11D48"
-                      >
-                        KKTP {kktp}
-                      </text>
-                    </g>
-                  );
-                })()}
-
-                {/* Bars */}
-                {perJenisStats.map((st, idx) => {
-                  const barWidth = 44;
-                  const x = 56 + idx * 72;
-                  const barHeight = st.count > 0 ? Math.max(4, (st.avg / 100) * 140) : 0;
-                  const y = 170 - barHeight;
-                  const isHovered = hoveredJenis === st.jenis;
-                  return (
-                    <g
-                      key={st.jenis}
-                      onMouseEnter={() => setHoveredJenis(st.jenis)}
-                      onMouseLeave={() => setHoveredJenis(null)}
-                      className="cursor-pointer"
-                    >
-                      <rect
-                        x={x}
-                        y={30}
-                        width={barWidth}
-                        height={140}
-                        rx={8}
-                        fill="#F8FAFC"
-                      />
-                      {st.count > 0 && (
-                        <rect
-                          x={x}
-                          y={y}
-                          width={barWidth}
-                          height={barHeight}
-                          rx={8}
-                          fill={jenisColors[st.jenis]}
-                          opacity={hoveredJenis && !isHovered ? 0.55 : 0.92}
+                  {(() => {
+                    const kktpY = 170 - (Math.min(100, Math.max(0, kktp)) / 100) * 140;
+                    return (
+                      <g>
+                        <line
+                          x1={32}
+                          y1={kktpY}
+                          x2={344}
+                          y2={kktpY}
+                          stroke="#E11D48"
+                          strokeWidth={1.5}
+                          strokeDasharray="4 4"
                         />
-                      )}
-                      <text
-                        x={x + barWidth / 2}
-                        y={st.count > 0 ? Math.max(18, y - 6) : 162}
-                        textAnchor="middle"
-                        fontSize="11"
-                        fontWeight="700"
-                        fill={st.count > 0 ? '#0F172A' : '#94A3B8'}
+                        <text
+                          x={344}
+                          y={kktpY - 4}
+                          textAnchor="end"
+                          fontSize="10"
+                          fontWeight="700"
+                          fill="#E11D48"
+                        >
+                          KKTP {kktp}
+                        </text>
+                      </g>
+                    );
+                  })()}
+
+                  {perJenisStats.map((st, idx) => {
+                    const barWidth = 44;
+                    const x = 56 + idx * 72;
+                    const barHeight = st.count > 0 ? Math.max(4, (st.avg / 100) * 140) : 0;
+                    const y = 170 - barHeight;
+                    const isHovered = hoveredJenis === st.jenis;
+                    return (
+                      <g
+                        key={st.jenis}
+                        onMouseEnter={() => setHoveredJenis(st.jenis)}
+                        onMouseLeave={() => setHoveredJenis(null)}
+                        className="cursor-pointer"
                       >
-                        {st.count > 0 ? st.avg : '-'}
-                      </text>
-                      <text
-                        x={x + barWidth / 2}
-                        y={188}
-                        textAnchor="middle"
-                        fontSize="11"
-                        fontWeight="700"
-                        fill="#334155"
-                      >
-                        {st.jenis}
-                      </text>
-                      <text
-                        x={x + barWidth / 2}
-                        y={202}
-                        textAnchor="middle"
-                        fontSize="9.5"
-                        fill="#64748B"
-                      >
-                        {st.count} data
-                      </text>
-                    </g>
+                        <rect x={x} y={30} width={barWidth} height={140} rx={8} fill="#F8FAFC" />
+                        {st.count > 0 && (
+                          <rect
+                            x={x}
+                            y={y}
+                            width={barWidth}
+                            height={barHeight}
+                            rx={8}
+                            fill={jenisColors[st.jenis]}
+                            opacity={hoveredJenis && !isHovered ? 0.55 : 0.92}
+                          />
+                        )}
+                        <text
+                          x={x + barWidth / 2}
+                          y={st.count > 0 ? Math.max(18, y - 6) : 162}
+                          textAnchor="middle"
+                          fontSize="11"
+                          fontWeight="700"
+                          fill={st.count > 0 ? '#0F172A' : '#94A3B8'}
+                        >
+                          {st.count > 0 ? st.avg : '-'}
+                        </text>
+                        <text
+                          x={x + barWidth / 2}
+                          y={188}
+                          textAnchor="middle"
+                          fontSize="11"
+                          fontWeight="700"
+                          fill="#334155"
+                        >
+                          {st.jenis}
+                        </text>
+                        <text
+                          x={x + barWidth / 2}
+                          y={202}
+                          textAnchor="middle"
+                          fontSize="9.5"
+                          fill="#64748B"
+                        >
+                          {st.count} data
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+            </div>
+
+            {/* Chart 2: Mapel Average Comparison */}
+            <div className="lg:col-span-7 surface-card rounded-2xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Perbandingan Rata-Rata Antar-Mata Pelajaran
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Menampilkan rata-rata nilai dan posisi terhadap batas KKTP
+                  </p>
+                </div>
+                <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">
+                  KKTP: {kktp}
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {perMapelStats.map((m) => {
+                  const isTuntas = m.count > 0 && m.avg >= kktp;
+                  return (
+                    <div key={m.code} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-slate-800 truncate">{m.label}</span>
+                        <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
+                          <span className="text-[11px] text-slate-500">({m.count} tes)</span>
+                          <span
+                            className={`font-bold ${
+                              m.count === 0
+                                ? 'text-slate-400'
+                                : isTuntas
+                                ? 'text-emerald-700'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            {m.count > 0 ? m.avg : '-'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="relative h-3 rounded-full bg-slate-100 overflow-hidden">
+                        {m.count > 0 && (
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              isTuntas ? 'bg-emerald-600' : 'bg-amber-500'
+                            }`}
+                            style={{ width: `${Math.min(100, Math.max(2, m.avg))}%` }}
+                          />
+                        )}
+                        <div
+                          className="absolute top-0 bottom-0 w-0.5 bg-rose-600/80"
+                          style={{ left: `${Math.min(100, Math.max(0, kktp))}%` }}
+                          title={`Batas KKTP: ${kktp}`}
+                        />
+                      </div>
+                    </div>
                   );
                 })}
-              </svg>
+              </div>
             </div>
-          </div>
 
-          {/* Chart 2: Mapel Average Comparison */}
-          <div className="lg:col-span-7 surface-card rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Chart 3: Distribusi Predikat (A, B, C, D) & Ketuntasan KKTP */}
+            <div className="lg:col-span-5 surface-card rounded-2xl p-5 space-y-4">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  Perbandingan Rata-Rata Antar-Mata Pelajaran
+                  Distribusi Predikat (A–D) &amp; Ketuntasan KKTP
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Menampilkan rata-rata nilai dan persentase ketuntasan per mapel
+                  Sebaran predikat nilai dan persentase tuntas ({kktp})
                 </p>
               </div>
-              <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">
-                KKTP: {kktp}
-              </span>
+
+              <div className="flex items-center gap-5">
+                <div className="relative w-28 h-28 shrink-0">
+                  <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="38"
+                      fill="none"
+                      stroke="#F1F5F9"
+                      strokeWidth="14"
+                    />
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r="38"
+                      fill="none"
+                      stroke="#059669"
+                      strokeWidth="14"
+                      strokeDasharray={`${(kpis.passRate / 100) * 238.76} 238.76`}
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-lg font-extrabold font-mono tabular-nums text-slate-900">
+                      {Math.round(kpis.passRate)}%
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700">Tuntas</span>
+                  </div>
+                </div>
+
+                <div className="flex-1 space-y-2">
+                  {predikatDistribution.map((band) => (
+                    <div key={band.code} className="space-y-0.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-slate-700">{band.label}</span>
+                        <span className="font-mono font-bold tabular-nums text-slate-900">
+                          {band.count} ({band.pct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${band.pct}%`,
+                            backgroundColor: band.color,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
-            <div className="space-y-3">
-              {perMapelStats.map((m) => {
-                const isTuntas = m.count > 0 && m.avg >= kktp;
-                return (
-                  <div key={m.code} className="space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-slate-800 truncate">{m.label}</span>
-                      <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
-                        <span className="text-[11px] text-slate-500">({m.count} tes)</span>
-                        <span
-                          className={`font-bold ${
+            {/* Summary Table: Mapel x Jenis Tes */}
+            <div className="lg:col-span-7 surface-card rounded-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Ringkasan Nilai per Mata Pelajaran &amp; Jenis Tes
+                </h3>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  Sumber: UH, STS, SAS, SAT
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <th className="py-2.5 px-3.5">Mata Pelajaran</th>
+                      <th className="py-2.5 px-2.5 text-right">UH</th>
+                      <th className="py-2.5 px-2.5 text-right">STS</th>
+                      <th className="py-2.5 px-2.5 text-right">SAS</th>
+                      <th className="py-2.5 px-2.5 text-right">SAT</th>
+                      <th className="py-2.5 px-2.5 text-right">Rata</th>
+                      <th className="py-2.5 px-3.5 text-right">Tuntas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {perMapelStats.map((m) => (
+                      <tr key={m.code} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-3.5 font-semibold text-slate-900 whitespace-nowrap">
+                          {m.label}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
+                          {m.uh ?? '-'}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
+                          {m.sts ?? '-'}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
+                          {m.sas ?? '-'}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
+                          {m.sat ?? '-'}
+                        </td>
+                        <td
+                          className={`py-2.5 px-2.5 text-right font-mono font-bold tabular-nums ${
                             m.count === 0
                               ? 'text-slate-400'
-                              : isTuntas
+                              : m.avg >= kktp
                               ? 'text-emerald-700'
                               : 'text-amber-700'
                           }`}
                         >
                           {m.count > 0 ? m.avg : '-'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="relative h-3 rounded-full bg-slate-100 overflow-hidden">
-                      {m.count > 0 && (
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            isTuntas ? 'bg-emerald-600' : 'bg-amber-500'
-                          }`}
-                          style={{ width: `${Math.min(100, Math.max(2, m.avg))}%` }}
-                        />
-                      )}
-                      <div
-                        className="absolute top-0 bottom-0 w-0.5 bg-rose-600/80"
-                        style={{ left: `${Math.min(100, Math.max(0, kktp))}%` }}
-                        title={`Batas KKTP: ${kktp}`}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Chart 3: Sebaran Ketuntasan & Rentang Nilai */}
-          <div className="lg:col-span-5 surface-card rounded-2xl p-5 space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Sebaran Ketuntasan &amp; Rentang Nilai Siswa
-              </h3>
-              <p className="text-xs text-slate-500">
-                Distribusi skor terhadap kriteria ketuntasan ({kktp})
-              </p>
-            </div>
-
-            <div className="flex items-center gap-5">
-              {/* Donut Ring */}
-              <div className="relative w-28 h-28 shrink-0">
-                <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="38"
-                    fill="none"
-                    stroke="#F1F5F9"
-                    strokeWidth="14"
-                  />
-                  <circle
-                    cx="50"
-                    cy="50"
-                    r="38"
-                    fill="none"
-                    stroke="#059669"
-                    strokeWidth="14"
-                    strokeDasharray={`${(kpis.passRate / 100) * 238.76} 238.76`}
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-lg font-extrabold font-mono tabular-nums text-slate-900">
-                    {Math.round(kpis.passRate)}%
-                  </span>
-                  <span className="text-[10px] font-bold text-emerald-700">Tuntas</span>
-                </div>
-              </div>
-
-              <div className="flex-1 space-y-2">
-                {scoreDistribution.map((band) => (
-                  <div key={band.label} className="space-y-0.5">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-700">{band.label}</span>
-                      <span className="font-mono font-bold tabular-nums text-slate-900">
-                        {band.count} ({band.pct}%)
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${band.pct}%`,
-                          backgroundColor: band.color,
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                        </td>
+                        <td className="py-2.5 px-3.5 text-right font-mono font-bold tabular-nums text-slate-800">
+                          {m.passPct !== null ? `${m.passPct}%` : '-'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
 
-          {/* Summary Table: Mapel x Jenis Tes */}
-          <div className="lg:col-span-7 surface-card rounded-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-900">
-                Ringkasan Nilai per Mata Pelajaran &amp; Jenis Tes
-              </h3>
-              <span className="text-[11px] font-semibold text-slate-500">
-                Sumber: UH, STS, SAS, SAT
-              </span>
+          {/* Item Analysis: Daya Serap & Tingkat Kesukaran per Butir Soal */}
+          <div className="surface-card rounded-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-indigo-700" />
+                  <span>Analisis Daya Serap &amp; Tingkat Kesukaran per Butir Soal</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Dinamis mengikuti jumlah butir PG, Isian Singkat, dan Uraian pada paket terpilih (Mudah ≥ 70%, Sedang 30–69%, Sukar &lt; 30%).
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 font-bold text-emerald-800 tabular-nums">
+                  Mudah: {difficultySummary.mudah}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 font-bold text-amber-800 tabular-nums">
+                  Sedang: {difficultySummary.sedang}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 font-bold text-rose-800 tabular-nums">
+                  Sukar: {difficultySummary.sukar}
+                </span>
+                <select
+                  aria-label="Filter komponen butir soal"
+                  value={itemGroupFilter}
+                  onChange={(e) =>
+                    setItemGroupFilter(e.target.value as 'ALL' | 'PG' | 'IS' | 'UR')
+                  }
+                  className="px-3 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-xl text-slate-700"
+                >
+                  <option value="ALL">Semua Butir ({packageMatrix.allQuestions.length})</option>
+                  <option value="PG">PG ({packageMatrix.questionsPg.length})</option>
+                  <option value="IS">Isian Singkat ({packageMatrix.questionsIs.length})</option>
+                  <option value="UR">Uraian ({packageMatrix.questionsUr.length})</option>
+                </select>
+              </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                    <th className="py-2.5 px-3.5">Mata Pelajaran</th>
-                    <th className="py-2.5 px-2.5 text-right">UH</th>
-                    <th className="py-2.5 px-2.5 text-right">STS</th>
-                    <th className="py-2.5 px-2.5 text-right">SAS</th>
-                    <th className="py-2.5 px-2.5 text-right">SAT</th>
-                    <th className="py-2.5 px-2.5 text-right">Rata</th>
-                    <th className="py-2.5 px-3.5 text-right">Tuntas</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {perMapelStats.map((m) => (
-                    <tr key={m.code} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-3.5 font-semibold text-slate-900 whitespace-nowrap">
-                        {m.label}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
-                        {m.uh ?? '-'}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
-                        {m.sts ?? '-'}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
-                        {m.sas ?? '-'}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-700">
-                        {m.sat ?? '-'}
-                      </td>
-                      <td
-                        className={`py-2.5 px-2.5 text-right font-mono font-bold tabular-nums ${
-                          m.count === 0
-                            ? 'text-slate-400'
-                            : m.avg >= kktp
-                            ? 'text-emerald-700'
-                            : 'text-amber-700'
-                        }`}
-                      >
-                        {m.count > 0 ? m.avg : '-'}
-                      </td>
-                      <td className="py-2.5 px-3.5 text-right font-mono font-bold tabular-nums text-slate-800">
-                        {m.passPct !== null ? `${m.passPct}%` : '-'}
-                      </td>
+
+            {filteredItemStats.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Belum ada rincian butir soal untuk filter yang dipilih.
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10">
+                    <tr>
+                      <th className="py-2.5 px-4">Butir</th>
+                      <th className="py-2.5 px-3">Komponen</th>
+                      <th className="py-2.5 px-3">Indikator / Ringkasan Pertanyaan</th>
+                      <th className="py-2.5 px-3 text-right">Bobot</th>
+                      <th className="py-2.5 px-3 text-right">Rata Skor</th>
+                      <th className="py-2.5 px-4 min-w-[160px]">Daya Serap (%)</th>
+                      <th className="py-2.5 px-4 text-right">Kesukaran</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredItemStats.map((st) => {
+                      const barColor =
+                        st.tingkatKesukaran === 'Mudah'
+                          ? 'bg-emerald-600'
+                          : st.tingkatKesukaran === 'Sedang'
+                          ? 'bg-amber-500'
+                          : st.tingkatKesukaran === 'Sukar'
+                          ? 'bg-rose-600'
+                          : 'bg-slate-300';
+                      const badgeCls =
+                        st.tingkatKesukaran === 'Mudah'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                          : st.tingkatKesukaran === 'Sedang'
+                          ? 'bg-amber-100 text-amber-800 border-amber-200'
+                          : st.tingkatKesukaran === 'Sukar'
+                          ? 'bg-rose-100 text-rose-800 border-rose-200'
+                          : 'bg-slate-100 text-slate-600 border-slate-200';
+                      return (
+                        <tr key={st.key} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-4 whitespace-nowrap">
+                            <span className="font-bold text-slate-900">{st.shortLabel}</span>
+                            <span className="block font-mono text-[10px] text-slate-500">
+                              {st.idSoal}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-semibold text-slate-700">
+                              {st.group === 'PG'
+                                ? 'PG'
+                                : st.group === 'IS'
+                                ? 'Isian Singkat'
+                                : 'Uraian'}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 max-w-md">
+                            {st.indikator && (
+                              <p className="text-[11px] font-semibold text-indigo-800 line-clamp-1">
+                                {st.indikator}
+                              </p>
+                            )}
+                            <p className="text-slate-700 line-clamp-1">
+                              {st.pertanyaan || '-'}
+                            </p>
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                            {st.bobot}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums text-slate-900">
+                            {st.attemptedCount > 0 ? st.avgScore.toFixed(2) : '-'}
+                          </td>
+                          <td className="py-2.5 px-4">
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${barColor}`}
+                                  style={{
+                                    width: `${Math.min(100, Math.max(0, st.dayaSerapPct))}%`,
+                                  }}
+                                />
+                              </div>
+                              <span className="w-12 text-right font-mono font-bold tabular-nums text-slate-800">
+                                {st.attemptedCount > 0 ? `${st.dayaSerapPct.toFixed(1)}%` : '-'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                            <span
+                              className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeCls}`}
+                            >
+                              {st.tingkatKesukaran}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

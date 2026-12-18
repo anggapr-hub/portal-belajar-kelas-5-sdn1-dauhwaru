@@ -28,7 +28,10 @@ import {
   getEvaluasiSyncKeys,
   isNonPgTipe,
   markItemsDeleted,
+  normalizeJenisTes,
   normalizeMapelCode,
+  normalizePaketSoal,
+  normalizeSemester,
   parseDetailJawaban,
   recordPendingSavedEvaluasi,
   toDriveFileOpenUrl,
@@ -40,6 +43,7 @@ import {
   LogEvaluasiItem,
   PengaturanData,
   RaportRow,
+  SoalItem,
 } from '../../types';
 import {
   buildDocHtmlDocument,
@@ -51,7 +55,7 @@ import {
 import {
   AnalisisSemesterFilter,
   GuruAnalisisEvaluasiPanel,
-  exportEvaluasiToExcel,
+  exportDynamicAnalisisExcel,
   exportRaportToExcel,
 } from './GuruAnalisisEvaluasiPanel';
 
@@ -73,6 +77,8 @@ function getDetailItemKey(d: DetailJawabanItem, idx: number): string {
 
 interface GuruRekapRaportTabProps {
   logEvaluasi: LogEvaluasiItem[];
+  soal?: SoalItem[];
+  siswa?: Array<Record<string, unknown>>;
   raportSem1: RaportRow[];
   raportSem2: RaportRow[];
   administrasi?: AdministrasiDocItem[];
@@ -91,6 +97,8 @@ interface GuruRekapRaportTabProps {
 
 export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   logEvaluasi,
+  soal = [],
+  siswa = [],
   raportSem1,
   raportSem2,
   administrasi = [],
@@ -127,6 +135,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const [filterSemesterAnalisis, setFilterSemesterAnalisis] = useState<AnalisisSemesterFilter>('Semua');
   const [filterJenis, setFilterJenis] = useState<'SEMUA' | 'UH' | 'STS' | 'SAS' | 'SAT'>('SEMUA');
   const [filterMapel, setFilterMapel] = useState<string>('Semua');
+  const [filterPaketAnalisis, setFilterPaketAnalisis] = useState<string>('Semua');
   const [filterPendingEssay, setFilterPendingEssay] = useState(false);
   const [viewMode, setViewMode] = useState<'seluruh' | 'per_siswa' | 'matrik'>('seluruh');
   const [selectedStudentKey, setSelectedStudentKey] = useState<string>('');
@@ -163,6 +172,43 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         /nilai|raport|evaluasi|ulangan/i.test(`${doc.Judul_Dokumen || doc.Judul} ${doc.Kategori}`)
     );
   }, [administrasi]);
+
+  const availableAnalisisPakets = useMemo(() => {
+    const set = new Set<string>();
+    const matchesFilters = (rawMapel: unknown, rawSem: unknown, rawJenis: unknown) => {
+      if (filterMapel !== 'Semua' && normalizeMapelCode(String(rawMapel || '')) !== normalizeMapelCode(filterMapel)) {
+        return false;
+      }
+      if (filterSemesterAnalisis !== 'Semua' && normalizeSemester(String(rawSem || '')) !== filterSemesterAnalisis) {
+        return false;
+      }
+      if (filterJenis !== 'SEMUA') {
+        const j = normalizeJenisTes(String(rawJenis || '')).toUpperCase();
+        if (!j.includes(filterJenis)) return false;
+      }
+      return true;
+    };
+
+    soal.forEach((s) => {
+      if (!matchesFilters(s.Mapel, s.Semester, s.Jenis_Tes)) return;
+      const p = normalizePaketSoal(s.Paket_Soal);
+      if (p) set.add(p);
+    });
+
+    deduplicateLogEvaluasi(logEvaluasi).forEach((r) => {
+      if (!matchesFilters(r.Mapel, r.Semester, r.Jenis_Tes)) return;
+      const p = normalizePaketSoal(r.Paket_Soal);
+      if (p) set.add(p);
+    });
+
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+  }, [soal, logEvaluasi, filterMapel, filterSemesterAnalisis, filterJenis]);
+
+  useEffect(() => {
+    if (filterPaketAnalisis !== 'Semua' && !availableAnalisisPakets.includes(filterPaketAnalisis)) {
+      setFilterPaketAnalisis('Semua');
+    }
+  }, [availableAnalisisPakets, filterPaketAnalisis]);
 
   const baseFilteredEvaluasi = useMemo(() => {
     return deduplicateLogEvaluasi(logEvaluasi)
@@ -632,11 +678,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     exportToCsv(headers, rows, `rekap-${section}-${Date.now()}.csv`);
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
       if (section === 'raport1' || section === 'raport2') {
         const semLabel = section === 'raport1' ? 'Semester 1' : 'Semester 2';
-        const count = exportRaportToExcel(filteredRaportRows, mapelList, semLabel, kktp);
+        const count = await exportRaportToExcel(filteredRaportRows, mapelList, semLabel, kktp);
         onNotify(
           'success',
           `File Excel Raport ${semLabel} diunduh`,
@@ -644,18 +690,20 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         );
         return;
       }
-      const count = exportEvaluasiToExcel({
+      const res = await exportDynamicAnalisisExcel({
+        soal,
         logEvaluasi,
-        mapelList,
-        kktp,
+        siswa,
+        pengaturan,
         filterSemester: section === 'analisis' ? filterSemesterAnalisis : 'Semua',
         filterMapel,
         filterJenis,
+        filterPaket: section === 'analisis' ? filterPaketAnalisis : 'Semua',
       });
       onNotify(
         'success',
         'File Excel Analisis & Nilai (.xlsx) diunduh',
-        `${count} data evaluasi resmi (UH/STS/SAS/SAT) telah diekspor dalam 3 sheet.`
+        `${res.studentCount} siswa & ${res.questionCount} butir soal diekspor ke 2 sheet ("${res.sheet1Name}" & "Rekap & Grafik") lengkap dengan warna, freeze panes, dan grafik.`
       );
     } catch (err) {
       onNotify(
@@ -1133,14 +1181,19 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         <GuruAnalisisEvaluasiPanel
           key="sec-analisis"
           logEvaluasi={logEvaluasi}
+          soal={soal}
+          siswa={siswa}
           mapelList={mapelList}
           kktp={kktp}
           filterSemester={filterSemesterAnalisis}
           filterMapel={filterMapel}
           filterJenis={filterJenis}
+          filterPaket={filterPaketAnalisis}
+          paketOptions={availableAnalisisPakets}
           onFilterSemesterChange={setFilterSemesterAnalisis}
           onFilterMapelChange={setFilterMapel}
           onFilterJenisChange={setFilterJenis}
+          onFilterPaketChange={setFilterPaketAnalisis}
           onExportExcel={handleExportExcel}
         />
       ) : (

@@ -136,6 +136,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     Kunci_Jawaban: 'A',
     Kisi_Kisi: '',
     Bobot: 1,
+    Durasi_Paket: '',
   });
   const [soalImageFile, setSoalImageFile] = useState<File | null>(null);
   const [editingSoalId, setEditingSoalId] = useState<string | null>(null);
@@ -252,6 +253,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       Kunci_Jawaban: preserveContext && isNonPgTipe(prev.Tipe_Soal) ? '' : 'A',
       Kisi_Kisi: '',
       Bobot: 1,
+      Durasi_Paket: preserveContext ? prev.Durasi_Paket : '',
     }));
     setSoalImageFile(null);
   };
@@ -550,6 +552,32 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
       saveSoalWacana(finalId, cleanWacana);
       recordPendingSavedSoal(savedSoal, !isEditing);
+
+      const durasiRaw = soalForm.Durasi_Paket.trim();
+      if (durasiRaw !== '') {
+        const parsedMenit = Math.max(0, Math.min(240, Math.round(Number(durasiRaw) || 0)));
+        const durasiKey = makePaketDurationKey(
+          activeMapel,
+          activeSemester,
+          soalForm.Jenis_Tes,
+          paketBersih
+        );
+        const existingMenit = getDurasiPaketMenit(
+          pengaturan,
+          activeMapel,
+          activeSemester,
+          soalForm.Jenis_Tes,
+          paketBersih
+        );
+        if (parsedMenit !== existingMenit) {
+          try {
+            const updatedJson = await saveDurasiPaketToServer(pengaturan, durasiKey, parsedMenit);
+            onPengaturanChange?.({ DURASI_PAKET_JSON: updatedJson });
+          } catch {
+            // Durasi tetap dapat diubah lewat panel kontrol paket
+          }
+        }
+      }
 
       onSoalChange?.((prev) => {
         if (isEditing) {
@@ -1223,7 +1251,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Paket Soal</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1">Paket Soal</label>
                 <input
                   type="text"
                   value={soalForm.Paket_Soal}
@@ -1233,7 +1261,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Status</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1">Status</label>
                 <select
                   value={soalForm.Status}
                   onChange={(e) => setSoalForm({ ...soalForm, Status: e.target.value })}
@@ -1242,6 +1270,33 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   <option value="Aktif">Aktif</option>
                   <option value="Nonaktif">Nonaktif</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-sky-50/70 border border-sky-200/80">
+              <div className="min-w-0">
+                <label
+                  htmlFor="soal-form-durasi-paket"
+                  className="block text-xs font-bold text-slate-800"
+                >
+                  Durasi Pengerjaan Paket (Menit)
+                </label>
+                <p className="text-[11px] text-slate-500">
+                  Berlaku untuk {soalForm.Jenis_Tes} · {normalizePaketSoal(soalForm.Paket_Soal)} (0/kosong = tanpa batas waktu)
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  id="soal-form-durasi-paket"
+                  type="number"
+                  min={0}
+                  max={240}
+                  value={soalForm.Durasi_Paket}
+                  onChange={(e) => setSoalForm({ ...soalForm, Durasi_Paket: e.target.value })}
+                  placeholder="60"
+                  className="w-20 px-2.5 py-1.5 text-xs sm:text-sm font-mono font-bold text-right bg-white border border-sky-200 rounded-lg"
+                />
+                <span className="text-[11px] font-semibold text-slate-600">mnt</span>
               </div>
             </div>
 
@@ -1756,6 +1811,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                   ? 'Uraian'
                                   : 'Jawaban Singkat'
                                 : 'PG';
+                              const existingDurasi = getDurasiPaketMenit(
+                                pengaturan,
+                                item.Mapel || selectedMapel,
+                                item.Semester,
+                                normalizeJenisTes(item.Jenis_Tes),
+                                normalizePaketSoal(item.Paket_Soal)
+                              );
                               setSoalForm({
                                 ID_Soal: item.ID_Soal,
                                 Semester: item.Semester,
@@ -1774,6 +1836,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                 Kunci_Jawaban: item.Kunci_Jawaban || (isNonPgTipe(item.Tipe_Soal) ? '' : 'A'),
                                 Kisi_Kisi: item.Kisi_Kisi || '',
                                 Bobot: Number(item.Bobot || 1),
+                                Durasi_Paket: existingDurasi > 0 ? String(existingDurasi) : '',
                               });
                               window.setTimeout(() => {
                                 soalFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });

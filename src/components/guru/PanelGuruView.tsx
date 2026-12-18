@@ -853,6 +853,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                   {(akademikTab === 'rekap' || akademikTab === 'raport') && (
                     <GuruRekapRaportTab
                       logEvaluasi={data.logEvaluasi}
+                      soal={data.soal}
+                      siswa={data.siswa}
                       raportSem1={data.raportSem1}
                       raportSem2={data.raportSem2}
                       administrasi={data.administrasi}
