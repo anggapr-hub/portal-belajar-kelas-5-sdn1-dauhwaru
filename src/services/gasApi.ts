@@ -1971,6 +1971,143 @@ export function writeLocalPengaturan(patch: Partial<PengaturanData>): void {
   }
 }
 
+const DURASI_PAKET_STORAGE_KEY = 'sdn1_durasi_paket_v1';
+
+interface PendingDurasiEntry {
+  minutes: number;
+  savedAt: number;
+}
+
+export function makePaketDurationKey(
+  mapel: string,
+  semester: string,
+  jenisTes: string,
+  paketSoal: string
+): string {
+  const m = normalizeMapelCode(mapel);
+  const s = normalizeSemester(semester);
+  const j = normalizeJenisTes(jenisTes || 'UH').toUpperCase();
+  const p = normalizePaketSoal(paketSoal || 'Paket 1');
+  return `${m}::${s}::${j}::${p}`;
+}
+
+function readPendingDurasiMap(): Record<string, PendingDurasiEntry> {
+  try {
+    const raw = localStorage.getItem(DURASI_PAKET_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, PendingDurasiEntry>;
+    const now = Date.now();
+    const out: Record<string, PendingDurasiEntry> = {};
+    Object.entries(parsed || {}).forEach(([k, v]) => {
+      if (v && typeof v.minutes === 'number' && now - Number(v.savedAt || 0) <= 60_000) {
+        out[k] = v;
+      }
+    });
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writePendingDurasiEntry(key: string, minutes: number): void {
+  try {
+    const current = readPendingDurasiMap();
+    current[key] = { minutes, savedAt: Date.now() };
+    localStorage.setItem(DURASI_PAKET_STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function parseDurasiPaketMap(
+  pengaturan?: PengaturanData | Record<string, unknown>
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  const raw = pengaturan ? (pengaturan as Record<string, unknown>).DURASI_PAKET_JSON : undefined;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      Object.entries(parsed || {}).forEach(([k, v]) => {
+        const n = Number(v);
+        if (!Number.isNaN(n) && n >= 0) {
+          out[k] = Math.round(n);
+        }
+      });
+    } catch {
+      // Ignore invalid JSON
+    }
+  } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    Object.entries(raw as Record<string, unknown>).forEach(([k, v]) => {
+      const n = Number(v);
+      if (!Number.isNaN(n) && n >= 0) {
+        out[k] = Math.round(n);
+      }
+    });
+  }
+
+  const pending = readPendingDurasiMap();
+  Object.entries(pending).forEach(([k, entry]) => {
+    out[k] = Math.max(0, Math.round(entry.minutes));
+  });
+  return out;
+}
+
+export function getDurasiPaketMenit(
+  pengaturan: PengaturanData | undefined,
+  mapel: string,
+  semester: string,
+  jenisTes: string,
+  paketSoal: string,
+  paketItems?: SoalItem[]
+): number {
+  const key = makePaketDurationKey(mapel, semester, jenisTes, paketSoal);
+  const map = parseDurasiPaketMap(pengaturan);
+  if (map[key] !== undefined) {
+    return Math.max(0, Number(map[key]) || 0);
+  }
+  if (paketItems && paketItems.length > 0) {
+    for (const s of paketItems) {
+      const rawDur = Number(
+        (s as Record<string, unknown>).Durasi_Menit ??
+          (s as Record<string, unknown>).durasi_menit ??
+          (s as Record<string, unknown>).durasi ??
+          0
+      );
+      if (!Number.isNaN(rawDur) && rawDur > 0) {
+        return Math.round(rawDur);
+      }
+    }
+  }
+  return 0;
+}
+
+export async function saveDurasiPaketToServer(
+  pengaturan: PengaturanData | undefined,
+  key: string,
+  minutes: number
+): Promise<string> {
+  const cleanMinutes = Math.max(0, Math.round(Number(minutes) || 0));
+  const currentMap = parseDurasiPaketMap(pengaturan);
+  if (cleanMinutes > 0) {
+    currentMap[key] = cleanMinutes;
+  } else {
+    delete currentMap[key];
+  }
+  const jsonStr = JSON.stringify(currentMap);
+  writePendingDurasiEntry(key, cleanMinutes);
+  writeLocalPengaturan({ DURASI_PAKET_JSON: jsonStr });
+
+  await gasPost('savePengaturan', {
+    pengaturan: {
+      ...(pengaturan || {}),
+      DURASI_PAKET_JSON: jsonStr,
+    },
+    DURASI_PAKET_JSON: jsonStr,
+  });
+
+  return jsonStr;
+}
+
 function parsePengaturanObject(rawVal: unknown): Record<string, unknown> {
   if (!rawVal) return {};
   if (Array.isArray(rawVal)) {

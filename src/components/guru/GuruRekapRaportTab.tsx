@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
   Download,
   ExternalLink,
   Eye,
@@ -47,6 +48,12 @@ import {
   exportToJson,
   fetchKopImageDataUri,
 } from './GuruExportHelpers';
+import {
+  AnalisisSemesterFilter,
+  GuruAnalisisEvaluasiPanel,
+  exportEvaluasiToExcel,
+  exportRaportToExcel,
+} from './GuruAnalisisEvaluasiPanel';
 
 function isRowPendingEssay(row: LogEvaluasiItem): boolean {
   const statusStr = String(row.Status_Koreksi || '').trim().toLowerCase();
@@ -79,7 +86,7 @@ interface GuruRekapRaportTabProps {
   ) => void;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
-  initialSection?: 'evaluasi' | 'raport1' | 'raport2';
+  initialSection?: 'evaluasi' | 'analisis' | 'raport1' | 'raport2';
 }
 
 export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
@@ -98,8 +105,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const mapelList = daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST;
   const kktp = Number(pengaturan.KKTP || 75);
 
-  // Main section toggle: Rekap Ulangan vs Raport Sem 1 vs Raport Sem 2
-  const [section, setSection] = useState<'evaluasi' | 'raport1' | 'raport2'>(initialSection);
+  // Main section toggle: Rekap Ulangan vs Analisis & Grafik vs Raport Sem 1 vs Raport Sem 2
+  const [section, setSection] = useState<'evaluasi' | 'analisis' | 'raport1' | 'raport2'>(initialSection);
   const prevSectionRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -117,6 +124,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   }, [section, onRefreshData]);
 
   // Rekap Evaluasi Filters & View Modes
+  const [filterSemesterAnalisis, setFilterSemesterAnalisis] = useState<AnalisisSemesterFilter>('Semua');
   const [filterJenis, setFilterJenis] = useState<'SEMUA' | 'UH' | 'STS' | 'SAS' | 'SAT'>('SEMUA');
   const [filterMapel, setFilterMapel] = useState<string>('Semua');
   const [filterPendingEssay, setFilterPendingEssay] = useState(false);
@@ -581,7 +589,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   }, [currentRaportRows, filterRaportStatus, kktp, mapelList]);
 
   const getExportTableData = (): { title: string; subtitle: string; headers: string[]; rows: Array<Array<string | number>> } => {
-    if (section === 'evaluasi') {
+    if (section === 'evaluasi' || section === 'analisis') {
       return {
         title: `Rekapitulasi Nilai Evaluasi (${filterJenis})`,
         subtitle: `Mata Pelajaran: ${filterMapel === 'Semua' ? 'Semua Mata Pelajaran' : getMapelLabel(filterMapel)} · KKTP ${kktp}`,
@@ -624,8 +632,43 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     exportToCsv(headers, rows, `rekap-${section}-${Date.now()}.csv`);
   };
 
+  const handleExportExcel = () => {
+    try {
+      if (section === 'raport1' || section === 'raport2') {
+        const semLabel = section === 'raport1' ? 'Semester 1' : 'Semester 2';
+        const count = exportRaportToExcel(filteredRaportRows, mapelList, semLabel, kktp);
+        onNotify(
+          'success',
+          `File Excel Raport ${semLabel} diunduh`,
+          `${count} baris siswa telah diekspor ke format .xlsx.`
+        );
+        return;
+      }
+      const count = exportEvaluasiToExcel({
+        logEvaluasi,
+        mapelList,
+        kktp,
+        filterSemester: section === 'analisis' ? filterSemesterAnalisis : 'Semua',
+        filterMapel,
+        filterJenis,
+      });
+      onNotify(
+        'success',
+        'File Excel Analisis & Nilai (.xlsx) diunduh',
+        `${count} data evaluasi resmi (UH/STS/SAS/SAT) telah diekspor dalam 3 sheet.`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal mengekspor file Excel',
+        err instanceof Error ? err.message : undefined
+      );
+    }
+  };
+
   const handleExportJson = () => {
-    const payload = section === 'evaluasi' ? filteredEvaluasi : filteredRaportRows;
+    const payload =
+      section === 'evaluasi' || section === 'analisis' ? filteredEvaluasi : filteredRaportRows;
     exportToJson(payload, `rekap-${section}-${Date.now()}.json`);
   };
 
@@ -675,8 +718,20 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setSection('analisis')}
+            className={`tab-capsule inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold ${
+              section === 'analisis'
+                ? 'bg-[#4F46E5] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Analisis &amp; Grafik Nilai</span>
+          </button>
+          <button
+            type="button"
             onClick={() => {
-              if (section === 'evaluasi') setSection('raport1');
+              if (section === 'evaluasi' || section === 'analisis') setSection('raport1');
             }}
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'raport1' || section === 'raport2'
@@ -709,6 +764,14 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               <span>Hitung Ulang Raport</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-xl"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Excel (.xlsx)</span>
+          </button>
           <button
             type="button"
             onClick={handleExportCsv}
@@ -1066,6 +1129,20 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             </div>
           )}
         </div>
+      ) : section === 'analisis' ? (
+        <GuruAnalisisEvaluasiPanel
+          key="sec-analisis"
+          logEvaluasi={logEvaluasi}
+          mapelList={mapelList}
+          kktp={kktp}
+          filterSemester={filterSemesterAnalisis}
+          filterMapel={filterMapel}
+          filterJenis={filterJenis}
+          onFilterSemesterChange={setFilterSemesterAnalisis}
+          onFilterMapelChange={setFilterMapel}
+          onFilterJenisChange={setFilterJenis}
+          onExportExcel={handleExportExcel}
+        />
       ) : (
         /* Rekap Raport Semester 1 & Semester 2 */
         <div key={section} className="surface-card rounded-2xl overflow-hidden animate-view-enter">

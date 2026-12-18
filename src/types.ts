@@ -14,6 +14,7 @@ export interface PengaturanData {
   NIP_GURU: string;
   KEAMANAN_KETAT?: boolean | string;
   TAMPILKAN_KUNCI?: boolean | string;
+  DURASI_PAKET_JSON?: string;
   [key: string]: unknown;
 }
 
@@ -54,6 +55,7 @@ export interface SoalItem {
   Kunci_Jawaban?: string;
   Kisi_Kisi?: string;
   Bobot?: number;
+  Durasi_Menit?: number;
   [key: string]: unknown;
 }
 

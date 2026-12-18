@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  Clock,
   Download,
   FileSpreadsheet,
+  FileText,
   Image as ImageIcon,
   Trash2,
   Upload,
@@ -14,20 +16,23 @@ import { getMapelLabel } from '../../constants';
 import {
   gasPost,
   isNonPgTipe,
+  makePaketDurationKey,
   normalizeMapelCode,
   normalizePaketSoal,
   normalizeSemester,
   recordPendingSavedSoal,
   resolveSoalTeksBacaan,
+  saveDurasiPaketToServer,
   saveSoalWacana,
   syncSoalWacanaToServer,
 } from '../../services/gasApi';
-import { SoalItem } from '../../types';
+import { PengaturanData, SoalItem } from '../../types';
 import {
   buildSampleBulkCsv,
   buildSampleBulkJson,
   parseAndValidateBulkSoal,
 } from '../../utils/bulkSoalImport';
+import { DocxParseMeta, parseDocxToSoalRecords } from '../../utils/docxSoalParser';
 import { isWacanaEmpty } from '../../utils/wacanaFormat';
 
 interface GuruBulkImportSoalModalProps {
@@ -37,6 +42,8 @@ interface GuruBulkImportSoalModalProps {
   daftarMapel: string[];
   activeMapel: string;
   activeSemester: 'Semester 1' | 'Semester 2';
+  pengaturan?: PengaturanData;
+  onPengaturanChange?: (patch: Partial<PengaturanData>) => void;
   onSoalChange?: (updater: SoalItem[] | ((prev: SoalItem[]) => SoalItem[])) => void;
   onImportComplete: (importedItems: SoalItem[]) => Promise<void> | void;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
@@ -101,12 +108,22 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
   daftarMapel,
   activeMapel,
   activeSemester,
+  pengaturan,
+  onPengaturanChange,
   onSoalChange,
   onImportComplete,
   onNotify,
 }) => {
   const [rawInput, setRawInput] = useState('');
-  const [useDefaultsForMissing, setUseDefaultsForMissing] = useState(false);
+  const [useDefaultsForMissing, setUseDefaultsForMissing] = useState(true);
+  const [autoActivateImported, setAutoActivateImported] = useState(true);
+  const [parsingFile, setParsingFile] = useState(false);
+  const [docxInfo, setDocxInfo] = useState<{
+    fileName: string;
+    meta: DocxParseMeta;
+    wacanaCount: number;
+    warnings: string[];
+  } | null>(null);
   const [importing, setImporting] = useState(false);
   const [progressText, setProgressText] = useState('');
 
@@ -124,13 +141,69 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
 
   if (!isOpen) return null;
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      onNotify('warning', 'Berkas terlalu besar', 'Maksimal ukuran berkas impor adalah 5 MB.');
+
+    if (file.size > 10 * 1024 * 1024) {
+      onNotify('warning', 'Berkas terlalu besar', 'Maksimal ukuran berkas impor adalah 10 MB.');
       return;
     }
+
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.doc')) {
+      onNotify(
+        'warning',
+        'Format .doc lama tidak didukung langsung',
+        'Silakan simpan ulang dokumen di Word sebagai .docx terlebih dahulu.'
+      );
+      return;
+    }
+
+    if (lowerName.endsWith('.docx')) {
+      setParsingFile(true);
+      try {
+        const res = await parseDocxToSoalRecords(file);
+        if (res.records.length === 0) {
+          setDocxInfo({
+            fileName: file.name,
+            meta: res.meta,
+            wacanaCount: res.wacanaCount,
+            warnings: res.warnings,
+          });
+          onNotify(
+            'warning',
+            'Tidak ada butir soal terdeteksi di file Word',
+            res.warnings[0] || 'Pastikan format penomoran soal atau tabel sesuai template Word.'
+          );
+          return;
+        }
+        setDocxInfo({
+          fileName: file.name,
+          meta: res.meta,
+          wacanaCount: res.wacanaCount,
+          warnings: res.warnings,
+        });
+        setRawInput(JSON.stringify(res.records, null, 2));
+        onNotify(
+          'success',
+          `File Word berhasil dibaca (${res.records.length} soal)`,
+          'Periksa tabel pratinjau validasi di bawah lalu klik Simpan.'
+        );
+      } catch (err) {
+        onNotify(
+          'error',
+          'Gagal membaca file Word (.docx)',
+          err instanceof Error ? err.message : 'Pastikan berkas .docx valid dan tidak terproteksi kata sandi.'
+        );
+      } finally {
+        setParsingFile(false);
+      }
+      return;
+    }
+
+    setDocxInfo(null);
     const reader = new FileReader();
     reader.onload = () => {
       setRawInput(String(reader.result || ''));
@@ -139,7 +212,6 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
       onNotify('error', 'Gagal membaca berkas impor');
     };
     reader.readAsText(file, 'utf-8');
-    e.target.value = '';
   };
 
   const handleDownloadCsvTemplate = () => {
@@ -196,7 +268,11 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
 
   const handleSaveBulk = async () => {
     if (parsed.parseError || parsed.rows.length === 0) {
-      onNotify('warning', 'Data impor belum siap', parsed.parseError || 'Tempel data JSON atau CSV terlebih dahulu.');
+      onNotify(
+        'warning',
+        'Data impor belum siap',
+        parsed.parseError || 'Unggah file Word (.docx) atau tempel data JSON/CSV terlebih dahulu.'
+      );
       return;
     }
     if (parsed.errorCount > 0) {
@@ -208,7 +284,10 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
       return;
     }
 
-    const itemsToSave = parsed.rows.map((r) => r.item);
+    const itemsToSave = parsed.rows.map((r) => ({
+      ...r.item,
+      Status: autoActivateImported ? 'Aktif' : r.item.Status || 'Aktif',
+    }));
     setImporting(true);
     setProgressText(`Menyimpan ${itemsToSave.length} butir soal...`);
 
@@ -254,6 +333,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         return {
           ...item,
           ID_Soal: finalId,
+          Status: autoActivateImported ? 'Aktif' : item.Status,
         };
       });
 
@@ -283,6 +363,27 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         }
       }
 
+      // If the .docx document specified a package duration, persist it for imported package(s)
+      const detectedDurasi = Number(docxInfo?.meta?.durasiMenit || 0);
+      if (detectedDurasi > 0 && finalSavedList.length > 0) {
+        const seenDurKeys = new Set<string>();
+        let latestPengaturan = pengaturan;
+        for (const it of finalSavedList) {
+          const durKey = makePaketDurationKey(it.Mapel, it.Semester, it.Jenis_Tes, it.Paket_Soal);
+          if (seenDurKeys.has(durKey)) continue;
+          seenDurKeys.add(durKey);
+          try {
+            const updatedJson = await saveDurasiPaketToServer(latestPengaturan, durKey, detectedDurasi);
+            latestPengaturan = latestPengaturan
+              ? { ...latestPengaturan, DURASI_PAKET_JSON: updatedJson }
+              : ({ DURASI_PAKET_JSON: updatedJson } as PengaturanData);
+            onPengaturanChange?.({ DURASI_PAKET_JSON: updatedJson });
+          } catch {
+            // Duration local fallback already written by saveDurasiPaketToServer
+          }
+        }
+      }
+
       onSoalChange?.((prev) => {
         const byId = new Map<string, SoalItem>();
         prev.forEach((s) => byId.set(s.ID_Soal, s));
@@ -293,9 +394,12 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
       onNotify(
         'success',
         `${finalSavedList.length} butir soal berhasil diimpor`,
-        'Seluruh soal valid sudah tersimpan di Bank Soal & siap diujikan.'
+        autoActivateImported
+          ? 'Seluruh soal valid sudah tersimpan berstatus Aktif & langsung tampil di Evaluasi siswa.'
+          : 'Seluruh soal valid sudah tersimpan di Bank Soal.'
       );
       setRawInput('');
+      setDocxInfo(null);
       await onImportComplete(finalSavedList);
       onClose();
     } catch (err) {
@@ -329,7 +433,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               Bank Soal &amp; Kisi-Kisi · Lintas Mapel &amp; Semester
             </p>
             <h2 id="bulk-import-soal-title" className="text-base sm:text-lg font-bold text-slate-900">
-              Impor Data Soal Sekaligus (JSON / CSV)
+              Impor Data Soal Sekaligus (Word .docx / JSON / CSV)
             </h2>
           </div>
           <button
@@ -348,19 +452,23 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           {/* Action / Template Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 cursor-pointer">
+              <label className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-violet-700 border border-violet-600 hover:bg-violet-800 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
-                <span>Unggah .JSON / .CSV</span>
+                <span>{parsingFile ? 'Membaca .DOCX...' : 'Unggah .DOCX / .JSON / .CSV'}</span>
                 <input
                   type="file"
-                  accept=".json,.csv,.tsv,.txt"
+                  accept=".docx,.json,.csv,.tsv,.txt"
+                  disabled={parsingFile || importing}
                   onChange={handleFileUpload}
                   className="sr-only"
                 />
               </label>
               <button
                 type="button"
-                onClick={() => setRawInput(buildSampleBulkJson(activeMapel, activeSemester))}
+                onClick={() => {
+                  setDocxInfo(null);
+                  setRawInput(buildSampleBulkJson(activeMapel, activeSemester));
+                }}
                 className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-violet-700" />
@@ -368,7 +476,10 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               </button>
               <button
                 type="button"
-                onClick={() => setRawInput(buildSampleBulkCsv(activeMapel, activeSemester))}
+                onClick={() => {
+                  setDocxInfo(null);
+                  setRawInput(buildSampleBulkCsv(activeMapel, activeSemester));
+                }}
                 className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
@@ -384,37 +495,103 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               </button>
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={useDefaultsForMissing}
-                onChange={(e) => setUseDefaultsForMissing(e.target.checked)}
-                className="rounded border-slate-300 text-violet-700 focus:ring-violet-600"
-              />
-              <span>
-                Isi kolom kosong dengan <strong>{getMapelLabel(activeMapel)} · {activeSemester}</strong>
-              </span>
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={useDefaultsForMissing}
+                  onChange={(e) => setUseDefaultsForMissing(e.target.checked)}
+                  className="rounded border-slate-300 text-violet-700 focus:ring-violet-600"
+                />
+                <span>
+                  Lengkapi kolom kosong dengan <strong>{getMapelLabel(activeMapel)} · {activeSemester}</strong>
+                </span>
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoActivateImported}
+                  onChange={(e) => setAutoActivateImported(e.target.checked)}
+                  className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span>Aktifkan paket otomatis</span>
+              </label>
+            </div>
           </div>
+
+          {/* DOCX Parse Info Banner */}
+          {docxInfo && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950">
+                  <FileText className="w-4 h-4 text-indigo-700" />
+                  <span>Hasil Baca Word: {docxInfo.fileName}</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {docxInfo.meta.mapel && (
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                      {docxInfo.meta.mapel}
+                    </span>
+                  )}
+                  {docxInfo.meta.semester && (
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                      {docxInfo.meta.semester}
+                    </span>
+                  )}
+                  {docxInfo.meta.jenisTes && (
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                      {docxInfo.meta.jenisTes}
+                    </span>
+                  )}
+                  {docxInfo.meta.paket && (
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                      {docxInfo.meta.paket}
+                    </span>
+                  )}
+                  {docxInfo.wacanaCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-indigo-100 border border-indigo-200 font-bold text-indigo-900">
+                      {docxInfo.wacanaCount} Wacana Terdeteksi
+                    </span>
+                  )}
+                  {docxInfo.meta.durasiMenit && docxInfo.meta.durasiMenit > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 border border-emerald-200 font-bold text-emerald-900">
+                      <Clock className="w-3 h-3" />
+                      Durasi {docxInfo.meta.durasiMenit} menit
+                    </span>
+                  )}
+                </div>
+              </div>
+              {docxInfo.warnings.length > 0 && (
+                <ul className="text-[11px] text-amber-800 space-y-0.5">
+                  {docxInfo.warnings.map((w, idx) => (
+                    <li key={idx}>• {w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {/* Supported Schema Info */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11px] text-slate-600 leading-relaxed">
-            <span className="font-bold text-slate-800">Kolom/Properti yang didukung:</span>{' '}
+            <span className="font-bold text-slate-800">Format yang didukung:</span> File Word{' '}
+            <code className="text-violet-800">.docx</code> (Identitas Paket, Wacana{' '}
+            <code className="text-violet-800">W-01</code> dst. dengan bold/italic/perataan, blok{' '}
+            <code className="text-violet-800">SOAL ... | TIPE: ... | BOBOT: ... | BAB: ...</code>, opsi a–d,{' '}
+            <code className="text-violet-800">KUNCI JAWABAN</code>, atau tabel soal), serta JSON/CSV dengan properti:{' '}
             <code className="text-violet-800">idSoal</code>,{' '}
             <code className="text-violet-800">mapel</code>*,{' '}
             <code className="text-violet-800">semester</code>*,{' '}
-            <code className="text-violet-800">jenisTes</code>* (UH/STS/SAS/SAT),{' '}
+            <code className="text-violet-800">jenisTes</code>*,{' '}
             <code className="text-violet-800">paket</code>,{' '}
             <code className="text-violet-800">babTopik</code>,{' '}
-            <code className="text-violet-800">tipeSoal</code> (PG/Isian Singkat/Uraian),{' '}
+            <code className="text-violet-800">tipeSoal</code>,{' '}
             <code className="text-violet-800">bobot</code>,{' '}
             <code className="text-violet-800">indikator</code>,{' '}
-            <code className="text-violet-800">teksBacaan</code> (mendukung HTML bold/italic/perataan),{' '}
+            <code className="text-violet-800">teksBacaan</code>,{' '}
             <code className="text-violet-800">gambarUrl</code>,{' '}
             <code className="text-violet-800">pertanyaan</code>*,{' '}
-            <code className="text-violet-800">opsi</code> (objek/array a–d atau kolom opsiA–opsiD),{' '}
-            <code className="text-violet-800">kunciJawaban</code>*,{' '}
-            <code className="text-violet-800">status</code>.
+            <code className="text-violet-800">opsi</code>,{' '}
+            <code className="text-violet-800">kunciJawaban</code>*.
           </div>
 
           {/* Input Textarea */}
@@ -423,14 +600,17 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               htmlFor="bulk-import-textarea"
               className="block text-xs font-bold text-slate-800 mb-1.5"
             >
-              Tempel Data JSON atau CSV / Tabel (dari Excel / Google Sheets)
+              Hasil Pembacaan Word (.docx) atau Tempel Data JSON / CSV / Tabel
             </label>
             <textarea
               id="bulk-import-textarea"
               rows={7}
               value={rawInput}
-              onChange={(e) => setRawInput(e.target.value)}
-              placeholder="Tempel array JSON [...] atau tabel CSV ber-header di sini..."
+              onChange={(e) => {
+                setRawInput(e.target.value);
+                if (docxInfo) setDocxInfo(null);
+              }}
+              placeholder="Klik 'Unggah .DOCX / .JSON / .CSV' di atas atau tempel array JSON [...] / tabel CSV ber-header di sini..."
               className="w-full px-3.5 py-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
             />
           </div>
@@ -448,7 +628,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                       <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 border border-slate-200 tabular-nums">
-                        Format: {parsed.format.toUpperCase()} · {parsed.rows.length} baris
+                        Format: {docxInfo ? 'WORD (.DOCX)' : parsed.format.toUpperCase()} · {parsed.rows.length} baris
                       </span>
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 tabular-nums">
                         <CheckCircle2 className="w-3.5 h-3.5" />
@@ -589,6 +769,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               type="button"
               disabled={
                 importing ||
+                parsingFile ||
                 Boolean(parsed.parseError) ||
                 parsed.validCount === 0 ||
                 parsed.errorCount > 0

@@ -22,6 +22,7 @@ import {
   deduplicateLogEvaluasi,
   formatWaktuIndo,
   gasPost,
+  getDurasiPaketMenit,
   isItemMarkedDeleted,
   isNonPgTipe,
   isSoalStatusAktif,
@@ -100,6 +101,18 @@ function resolvePgKunciLetter(q: SoalItem): string {
   return matched ? matched.key : upper;
 }
 
+function formatCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hrs > 0) {
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }
+  return `${pad(mins)}:${pad(secs)}`;
+}
+
 const DEFAULT_JENIS_TES: JenisTes = 'UH';
 const DEFAULT_SEMESTER: 'Semester 1' | 'Semester 2' = 'Semester 1';
 
@@ -135,6 +148,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const [currentIdx, setCurrentIdx] = useState(0);
   const [passageExpanded, setPassageExpanded] = useState(true);
   const [violations, setViolations] = useState(0);
+  const [examDeadlineMs, setExamDeadlineMs] = useState<number | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [lastResult, setLastResult] = useState<{
     idHasil: string;
@@ -209,6 +224,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   violationsRef.current = violations;
   const submittingRef = useRef(submitting);
   submittingRef.current = submitting;
+  const timeoutTriggeredRef = useRef(false);
   const questionCardRef = useRef<HTMLDivElement>(null);
   const syncInFlightRef = useRef(false);
 
@@ -316,6 +332,20 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const paketQuestions = useMemo(
     () => selectedPaketGroup?.items || [],
     [selectedPaketGroup]
+  );
+  const selectedDurasiMenit = useMemo(
+    () =>
+      selectedPaketGroup
+        ? getDurasiPaketMenit(
+            pengaturan,
+            selectedMapel,
+            semester,
+            jenisTes,
+            selectedPaket,
+            paketQuestions
+          )
+        : 0,
+    [pengaturan, selectedMapel, semester, jenisTes, selectedPaket, paketQuestions, selectedPaketGroup]
   );
 
   const hasMultipleContexts = useMemo(() => {
@@ -425,6 +455,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         }
 
         setExamStarted(false);
+        setExamDeadlineMs(null);
+        setRemainingSeconds(null);
         onExamLockChange(false);
         setLastResult({
           idHasil,
@@ -531,6 +563,24 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     };
   }, [examStarted, strictMode, finishAndSubmitExam, onNotify]);
 
+  // Wall-clock countdown timer & auto-submit at 00:00
+  useEffect(() => {
+    if (!examStarted || examDeadlineMs === null) return;
+
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((examDeadlineMs - Date.now()) / 1000));
+      setRemainingSeconds(left);
+      if (left <= 0 && !timeoutTriggeredRef.current) {
+        timeoutTriggeredRef.current = true;
+        void finishAndSubmitExam('Waktu pengerjaan telah habis (00:00).');
+      }
+    };
+
+    tick();
+    const timerId = window.setInterval(tick, 500);
+    return () => window.clearInterval(timerId);
+  }, [examStarted, examDeadlineMs, finishAndSubmitExam]);
+
   const handleStartExam = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -598,6 +648,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     setPassageExpanded(true);
     setViolations(0);
     violationsRef.current = 0;
+    timeoutTriggeredRef.current = false;
+    if (selectedDurasiMenit > 0) {
+      const totalSeconds = selectedDurasiMenit * 60;
+      setExamDeadlineMs(Date.now() + totalSeconds * 1000);
+      setRemainingSeconds(totalSeconds);
+    } else {
+      setExamDeadlineMs(null);
+      setRemainingSeconds(null);
+    }
     setLastResult(null);
     setExamStarted(true);
     onExamLockChange(true);
@@ -654,7 +713,19 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
+            {remainingSeconds !== null && (
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-mono font-bold tabular-nums ${
+                  remainingSeconds <= 300
+                    ? 'bg-rose-600 border-rose-700 text-white animate-pulse'
+                    : 'bg-slate-900 border-slate-800 text-white'
+                }`}
+              >
+                <Clock className="w-4 h-4" />
+                <span>Sisa Waktu: {formatCountdown(remainingSeconds)}</span>
+              </span>
+            )}
             <span className="px-3 py-1 rounded-full bg-blue-50 border border-blue-200 font-mono font-bold tabular-nums text-blue-800">
               {answeredCount}/{preparedQuestions.length} Terjawab
             </span>
@@ -672,6 +743,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             )}
           </div>
         </div>
+
+        {remainingSeconds !== null && remainingSeconds > 0 && remainingSeconds <= 300 && (
+          <div className="mb-5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-rose-800">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>
+              Sisa waktu kurang dari 5 menit ({formatCountdown(remainingSeconds)}). Jawaban akan terkirim otomatis saat waktu habis.
+            </span>
+          </div>
+        )}
 
         {/* Question Card */}
         <div ref={questionCardRef} className="surface-card rounded-2xl p-6 sm:p-8 mb-6 scroll-mt-24">
@@ -1279,7 +1359,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     Soal Aktif: {paketQuestions.length} butir
                     {selectedPaketGroup ? ` · ${semester} · ${jenisTes}` : ''}
                   </span>
-                  <span className="tabular-nums">KKTP: {kktp}</span>
+                  <div className="flex flex-wrap items-center gap-3 tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-blue-900">
+                      <Clock className="w-3.5 h-3.5 text-blue-700" />
+                      {selectedDurasiMenit > 0
+                        ? `Durasi: ${selectedDurasiMenit} menit`
+                        : 'Durasi: Tanpa batas waktu'}
+                    </span>
+                    <span>KKTP: {kktp}</span>
+                  </div>
                 </div>
               </div>
             </div>

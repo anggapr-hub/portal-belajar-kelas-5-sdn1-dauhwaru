@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   CheckCircle2,
+  Clock,
   Edit3,
   FileQuestion,
   Image as ImageIcon,
@@ -15,10 +16,12 @@ import {
   extractGoogleDriveId,
   fileToBase64,
   gasPost,
+  getDurasiPaketMenit,
   getMateriSyncKeys,
   getSoalSyncKeys,
   isNonPgTipe,
   isSoalStatusAktif,
+  makePaketDurationKey,
   markItemsDeleted,
   normalizeJenisTes,
   normalizeMapelCode,
@@ -27,10 +30,11 @@ import {
   recordPendingSavedSoal,
   removePendingSavedSoalByIds,
   resolveSoalTeksBacaan,
+  saveDurasiPaketToServer,
   saveSoalWacana,
   syncSoalWacanaToServer,
 } from '../../services/gasApi';
-import { MateriItem, SoalItem } from '../../types';
+import { MateriItem, PengaturanData, SoalItem } from '../../types';
 import { isWacanaEmpty, sanitizeWacanaHtml, WacanaRichEditor } from '../../utils/wacanaFormat';
 import { DriveImage } from '../DriveImage';
 import { GuruBulkImportSoalModal } from './GuruBulkImportSoalModal';
@@ -40,6 +44,8 @@ interface GuruMateriSoalTabProps {
   materi: MateriItem[];
   soal: SoalItem[];
   daftarMapel: string[];
+  pengaturan?: PengaturanData;
+  onPengaturanChange?: (patch: Partial<PengaturanData>) => void;
   onMateriChange?: (updater: MateriItem[] | ((prev: MateriItem[]) => MateriItem[])) => void;
   onSoalChange?: (updater: SoalItem[] | ((prev: SoalItem[]) => SoalItem[])) => void;
   onRefreshData: () => Promise<void>;
@@ -76,6 +82,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   materi,
   soal,
   daftarMapel,
+  pengaturan,
+  onPengaturanChange,
   onMateriChange,
   onSoalChange,
   onRefreshData,
@@ -88,6 +96,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [filterPaketKey, setFilterPaketKey] = useState<string>('ALL');
   const [togglingPaketKey, setTogglingPaketKey] = useState<string | null>(null);
   const [togglingSoalId, setTogglingSoalId] = useState<string | null>(null);
+  const [durasiDrafts, setDurasiDrafts] = useState<Record<string, string>>({});
+  const [savingDurasiKey, setSavingDurasiKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Materi Form State
@@ -708,6 +718,39 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       );
     } finally {
       setTogglingSoalId(null);
+    }
+  };
+
+  const handleSavePaketDurasi = async (
+    durasiKey: string,
+    jenisTes: string,
+    paketSoal: string,
+    rawMinutes: string
+  ) => {
+    const parsedMinutes = Math.max(0, Math.min(240, Math.round(Number(rawMinutes) || 0)));
+    setSavingDurasiKey(durasiKey);
+    try {
+      const updatedJson = await saveDurasiPaketToServer(pengaturan, durasiKey, parsedMinutes);
+      onPengaturanChange?.({ DURASI_PAKET_JSON: updatedJson });
+      setDurasiDrafts((prev) => ({
+        ...prev,
+        [durasiKey]: parsedMinutes > 0 ? String(parsedMinutes) : '',
+      }));
+      onNotify(
+        'success',
+        parsedMinutes > 0 ? `Durasi ${paketSoal} disimpan (${parsedMinutes} menit)` : `Batas waktu ${paketSoal} dinonaktifkan`,
+        parsedMinutes > 0
+          ? `Timer ${parsedMinutes} menit otomatis berjalan saat siswa mengerjakan ${jenisTes} · ${paketSoal}.`
+          : `Siswa dapat mengerjakan ${jenisTes} · ${paketSoal} tanpa batas waktu.`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal menyimpan durasi paket',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setSavingDurasiKey(null);
     }
   };
 
@@ -1476,10 +1519,31 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     const isActive = group.activeCount > 0;
                     const isSelectedFilter = filterPaketKey === group.key;
                     const isBusy = togglingPaketKey === group.key;
+                    const durasiKey = makePaketDurationKey(
+                      selectedMapel,
+                      filterSemesterSoal,
+                      group.jenisTes,
+                      group.paketSoal
+                    );
+                    const savedDurasi = getDurasiPaketMenit(
+                      pengaturan,
+                      selectedMapel,
+                      filterSemesterSoal,
+                      group.jenisTes,
+                      group.paketSoal,
+                      group.items
+                    );
+                    const draftVal =
+                      durasiDrafts[durasiKey] !== undefined
+                        ? durasiDrafts[durasiKey]
+                        : savedDurasi > 0
+                        ? String(savedDurasi)
+                        : '';
+                    const isSavingDurasi = savingDurasiKey === durasiKey;
                     return (
                       <div
                         key={group.key}
-                        className={`rounded-xl border p-3 flex items-center justify-between gap-2.5 ui-smooth ${
+                        className={`rounded-xl border p-3 flex flex-col gap-2.5 ui-smooth ${
                           isSelectedFilter
                             ? 'border-violet-400 bg-violet-50/70'
                             : isActive
@@ -1487,59 +1551,99 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             : 'border-slate-200 bg-slate-50/70'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFilterPaketKey((prev) => (prev === group.key ? 'ALL' : group.key))
-                          }
-                          className="text-left min-w-0 flex-1"
-                          title="Klik untuk menyaring daftar butir soal paket ini"
-                        >
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-bold text-slate-700">
-                              {group.jenisTes}
-                            </span>
-                            <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                              {group.paketSoal}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-                                isActive
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                  : 'bg-slate-200/80 text-slate-700 border-slate-300'
-                              }`}
-                            >
-                              {isActive ? (
-                                <CheckCircle2 className="w-3 h-3" />
-                              ) : (
-                                <PauseCircle className="w-3 h-3" />
-                              )}
-                              <span>{isActive ? 'Aktif Diujikan' : 'Nonaktif'}</span>
-                            </span>
-                            <span className="text-[11px] text-slate-500 tabular-nums">
-                              {group.activeCount}/{group.items.length} soal aktif
-                            </span>
-                          </div>
-                        </button>
+                        <div className="flex items-center justify-between gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFilterPaketKey((prev) => (prev === group.key ? 'ALL' : group.key))
+                            }
+                            className="text-left min-w-0 flex-1"
+                            title="Klik untuk menyaring daftar butir soal paket ini"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[11px] font-bold text-slate-700">
+                                {group.jenisTes}
+                              </span>
+                              <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                                {group.paketSoal}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                                  isActive
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                    : 'bg-slate-200/80 text-slate-700 border-slate-300'
+                                }`}
+                              >
+                                {isActive ? (
+                                  <CheckCircle2 className="w-3 h-3" />
+                                ) : (
+                                  <PauseCircle className="w-3 h-3" />
+                                )}
+                                <span>{isActive ? 'Aktif Diujikan' : 'Nonaktif'}</span>
+                              </span>
+                              <span className="text-[11px] text-slate-500 tabular-nums">
+                                {group.activeCount}/{group.items.length} soal aktif
+                              </span>
+                            </div>
+                          </button>
 
-                        <button
-                          type="button"
-                          disabled={isBusy || saving}
-                          onClick={() => handleTogglePaketStatus(group)}
-                          className={`btn-depth px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 disabled:opacity-50 ${
-                            isActive
-                              ? 'bg-white text-slate-700 border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
-                              : 'bg-emerald-700 text-white border-emerald-600 hover:bg-emerald-800'
-                          }`}
-                        >
-                          {isBusy
-                            ? 'Menyimpan...'
-                            : isActive
-                            ? 'Nonaktifkan'
-                            : 'Aktifkan'}
-                        </button>
+                          <button
+                            type="button"
+                            disabled={isBusy || saving}
+                            onClick={() => handleTogglePaketStatus(group)}
+                            className={`btn-depth px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 disabled:opacity-50 ${
+                              isActive
+                                ? 'bg-white text-slate-700 border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                                : 'bg-emerald-700 text-white border-emerald-600 hover:bg-emerald-800'
+                            }`}
+                          >
+                            {isBusy
+                              ? 'Menyimpan...'
+                              : isActive
+                              ? 'Nonaktifkan'
+                              : 'Aktifkan'}
+                          </button>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor={`durasi-${durasiKey}`}
+                            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700"
+                          >
+                            <Clock className="w-3.5 h-3.5 text-violet-700 shrink-0" />
+                            <span>Durasi (menit):</span>
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              id={`durasi-${durasiKey}`}
+                              type="number"
+                              min={0}
+                              max={240}
+                              value={draftVal}
+                              onChange={(e) =>
+                                setDurasiDrafts((prev) => ({
+                                  ...prev,
+                                  [durasiKey]: e.target.value,
+                                }))
+                              }
+                              placeholder="Bebas"
+                              title="Isi 0 atau kosongkan untuk tanpa batas waktu"
+                              className="w-20 px-2 py-1 text-xs font-mono font-bold tabular-nums bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-violet-600"
+                            />
+                            <button
+                              type="button"
+                              disabled={isSavingDurasi || saving}
+                              onClick={() =>
+                                handleSavePaketDurasi(durasiKey, group.jenisTes, group.paketSoal, draftVal)
+                              }
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-violet-800 bg-white border border-violet-300 hover:bg-violet-50 disabled:opacity-50"
+                            >
+                              {isSavingDurasi ? '...' : 'Simpan'}
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     );
                   })}
@@ -1559,7 +1663,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-xl"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Impor Soal (JSON / CSV)</span>
+                  <span>Impor Soal (.DOCX / JSON / CSV)</span>
                 </button>
               </div>
 
@@ -1707,6 +1811,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         daftarMapel={mapelOptions}
         activeMapel={selectedMapel}
         activeSemester={filterSemesterSoal}
+        pengaturan={pengaturan}
+        onPengaturanChange={onPengaturanChange}
         onSoalChange={onSoalChange}
         onImportComplete={async (importedItems) => {
           if (importedItems.length > 0) {
