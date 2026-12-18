@@ -40,6 +40,7 @@ const INITIAL_DATA: PortalData = {
     NAMA_GURU: '',
     NIP_GURU: '',
     KEAMANAN_KETAT: true,
+    SEMBUNYIKAN_HASIL_GASING: true,
   },
   siswa: [],
   logEvaluasi: [],
@@ -358,6 +359,7 @@ export default function App() {
             <GasingView
               gasingSoal={data.gasingSoal}
               hasilGasing={data.hasilGasing}
+              pengaturan={data.pengaturan}
               onRefreshData={() => refreshData(true)}
               onNotify={notify}
             />

@@ -14,6 +14,7 @@ export interface PengaturanData {
   NIP_GURU: string;
   KEAMANAN_KETAT?: boolean | string;
   TAMPILKAN_KUNCI?: boolean | string;
+  SEMBUNYIKAN_HASIL_GASING?: boolean | string;
   DURASI_PAKET_JSON?: string;
   [key: string]: unknown;
 }

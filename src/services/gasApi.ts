@@ -1953,19 +1953,32 @@ function filterAndPruneDeleted<T>(
   return kept;
 }
 
-export function readLocalEvalFlags(): { keamananKetat?: boolean; tampilkanKunci?: boolean } {
+export function readLocalEvalFlags(): {
+  keamananKetat?: boolean;
+  tampilkanKunci?: boolean;
+  sembunyikanHasilGasing?: boolean;
+} {
   try {
     const raw = localStorage.getItem(EVAL_FLAGS_STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw) as { keamananKetat?: boolean; tampilkanKunci?: boolean };
+    return JSON.parse(raw) as {
+      keamananKetat?: boolean;
+      tampilkanKunci?: boolean;
+      sembunyikanHasilGasing?: boolean;
+    };
   } catch {
     return {};
   }
 }
 
-export function writeLocalEvalFlags(flags: { keamananKetat: boolean; tampilkanKunci: boolean }): void {
+export function writeLocalEvalFlags(flags: {
+  keamananKetat?: boolean;
+  tampilkanKunci?: boolean;
+  sembunyikanHasilGasing?: boolean;
+}): void {
   try {
-    localStorage.setItem(EVAL_FLAGS_STORAGE_KEY, JSON.stringify(flags));
+    const current = readLocalEvalFlags();
+    localStorage.setItem(EVAL_FLAGS_STORAGE_KEY, JSON.stringify({ ...current, ...flags }));
   } catch {
     // Ignore storage errors
   }
@@ -2176,6 +2189,17 @@ export async function fetchAllPortalData(): Promise<PortalData> {
   );
   const tampilkanKunciBool = kunciFromServer ?? localFlags.tampilkanKunci ?? false;
 
+  const hideGasingFromServer = parseOptionalBool(
+    rawPengaturan.SEMBUNYIKAN_HASIL_GASING ??
+      rawPengaturan.SEMBUNYIKAN_KOREKSI_GASING ??
+      rawPengaturan.HIDE_GASING_RESULT
+  );
+  const sembunyikanHasilGasingBool =
+    hideGasingFromServer ??
+    localFlags.sembunyikanHasilGasing ??
+    parseOptionalBool(localPengaturan.SEMBUNYIKAN_HASIL_GASING) ??
+    true;
+
   const serverPin = asStr(pick(rawPengaturan, ['PIN_GURU', 'pin_guru', 'PIN'], ''), '').trim();
   const localPin = asStr(localPengaturan.PIN_GURU, '').trim();
   const resolvedPin = serverPin || localPin || '123456';
@@ -2209,6 +2233,7 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     NIP_GURU: resolvedNipGuru,
     KEAMANAN_KETAT: strictBool,
     TAMPILKAN_KUNCI: tampilkanKunciBool,
+    SEMBUNYIKAN_HASIL_GASING: sembunyikanHasilGasingBool,
   };
 
   if (serverPin || resolvedKepsek || resolvedGuru) {

@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  EyeOff,
   Image as ImageIcon,
   Info,
+  Lock,
   Search,
   Star,
   Upload,
@@ -37,12 +39,13 @@ import {
   resolveGasingNoAbsen,
   toDriveFileOpenUrl,
 } from '../services/gasApi';
-import { GasingSoalItem, HasilGasingItem } from '../types';
+import { GasingSoalItem, HasilGasingItem, PengaturanData } from '../types';
 import { DriveImage } from './DriveImage';
 
 interface GasingViewProps {
   gasingSoal: GasingSoalItem[];
   hasilGasing: HasilGasingItem[];
+  pengaturan?: PengaturanData;
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
@@ -56,6 +59,7 @@ interface SelectedPhotoItem {
 export const GasingView: React.FC<GasingViewProps> = ({
   gasingSoal,
   hasilGasing,
+  pengaturan,
   onRefreshData,
   onNotify,
 }) => {
@@ -78,6 +82,20 @@ export const GasingView: React.FC<GasingViewProps> = ({
     zoom: number;
   } | null>(null);
   const questionsSectionRef = useRef<HTMLDivElement>(null);
+
+  const hideCorrectionDetails = useMemo(() => {
+    const raw = pengaturan?.SEMBUNYIKAN_HASIL_GASING;
+    if (raw === undefined || raw === null || raw === '') return true;
+    if (typeof raw === 'boolean') return raw;
+    const s = String(raw).trim().toLowerCase();
+    return !(s === 'false' || s === '0' || s === 'nonaktif' || s === 'tidak');
+  }, [pengaturan?.SEMBUNYIKAN_HASIL_GASING]);
+
+  useEffect(() => {
+    if (hideCorrectionDetails) {
+      setLightboxData(null);
+    }
+  }, [hideCorrectionDetails]);
 
   useEffect(() => {
     void onRefreshData().catch(() => {});
@@ -776,12 +794,19 @@ export const GasingView: React.FC<GasingViewProps> = ({
 
                         <div className="text-right shrink-0">
                           {sudahDinilai ? (
-                            <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                              <p className="text-[11px] font-semibold text-emerald-800">Nilai Guru</p>
-                              <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 leading-none mt-0.5">
-                                {nilaiStr}
-                              </p>
-                            </div>
+                            hideCorrectionDetails ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                                <EyeOff className="w-3.5 h-3.5" />
+                                <span>Sudah Dikoreksi · Disembunyikan Guru</span>
+                              </span>
+                            ) : (
+                              <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                                <p className="text-[11px] font-semibold text-emerald-800">Nilai Guru</p>
+                                <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 leading-none mt-0.5">
+                                  {nilaiStr}
+                                </p>
+                              </div>
+                            )
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
                               <Clock className="w-3.5 h-3.5" />
@@ -791,14 +816,14 @@ export const GasingView: React.FC<GasingViewProps> = ({
                         </div>
                       </div>
 
-                      {item.Catatan_Guru && (
+                      {!hideCorrectionDetails && item.Catatan_Guru && (
                         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-700 mb-3">
                           <p className="text-xs font-bold text-slate-600 mb-1">Catatan Guru</p>
                           <p className="leading-relaxed whitespace-pre-line">{item.Catatan_Guru}</p>
                         </div>
                       )}
 
-                      {fotoKoreksi && (
+                      {!hideCorrectionDetails && fotoKoreksi && (
                         <div className="mb-3 rounded-xl overflow-hidden border border-emerald-200 bg-emerald-50/40 p-2 space-y-2">
                           <p className="text-[11px] font-bold text-emerald-800">
                             Pratinjau Hasil Koreksi Guru{fotoKoreksiList.length > 1 ? ` (${fotoKoreksiList.length} Lembar)` : ''}:
@@ -833,60 +858,71 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
-                      {fotoSiswaList.map((fotoUrl, photoIdx) =>
-                        isExternalHttpUrl(fotoUrl) ? (
-                          <a
-                            key={`${item.ID_Gasing}-foto-${photoIdx}`}
-                            href={toDriveFileOpenUrl(fotoUrl)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
-                          >
-                            <ImageIcon className="w-3.5 h-3.5" />
-                            <span>
-                              {fotoSiswaList.length > 1 ? `Foto Lembar ${photoIdx + 1}` : 'Foto Siswa'}
-                            </span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        ) : (
-                          <button
-                            key={`${item.ID_Gasing}-foto-${photoIdx}`}
-                            type="button"
-                            onClick={() =>
-                              setLightboxData({
-                                title: `Foto Pekerjaan · ${namaSiswaItem}`,
-                                subtitle: `Paket ${item.ID_Paket || '-'}`,
-                                urls: fotoSiswaList,
-                                activeIdx: photoIdx,
-                                zoom: 1,
-                              })
-                            }
-                            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
-                          >
-                            <ImageIcon className="w-3.5 h-3.5" />
-                            <span>
-                              {fotoSiswaList.length > 1 ? `Foto Lembar ${photoIdx + 1}` : 'Foto Siswa'}
-                            </span>
-                          </button>
-                        )
-                      )}
-                      {fotoKoreksiList.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLightboxData({
-                              title: `Hasil Koreksi Guru · ${namaSiswaItem}`,
-                              subtitle: `Paket ${item.ID_Paket || '-'}${sudahDinilai ? ` · Nilai ${nilaiStr}` : ''}`,
-                              urls: fotoKoreksiList,
-                              activeIdx: 0,
-                              zoom: 1,
-                            })
-                          }
-                          className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Lihat Foto Koreksi Guru</span>
-                        </button>
+                      {hideCorrectionDetails ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                          <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span>
+                            Detail nilai, catatan &amp; foto hasil koreksi disembunyikan sementara oleh guru.
+                          </span>
+                        </span>
+                      ) : (
+                        <>
+                          {fotoSiswaList.map((fotoUrl, photoIdx) =>
+                            isExternalHttpUrl(fotoUrl) ? (
+                              <a
+                                key={`${item.ID_Gasing}-foto-${photoIdx}`}
+                                href={toDriveFileOpenUrl(fotoUrl)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5" />
+                                <span>
+                                  {fotoSiswaList.length > 1 ? `Foto Lembar ${photoIdx + 1}` : 'Foto Siswa'}
+                                </span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            ) : (
+                              <button
+                                key={`${item.ID_Gasing}-foto-${photoIdx}`}
+                                type="button"
+                                onClick={() =>
+                                  setLightboxData({
+                                    title: `Foto Pekerjaan · ${namaSiswaItem}`,
+                                    subtitle: `Paket ${item.ID_Paket || '-'}`,
+                                    urls: fotoSiswaList,
+                                    activeIdx: photoIdx,
+                                    zoom: 1,
+                                  })
+                                }
+                                className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5" />
+                                <span>
+                                  {fotoSiswaList.length > 1 ? `Foto Lembar ${photoIdx + 1}` : 'Foto Siswa'}
+                                </span>
+                              </button>
+                            )
+                          )}
+                          {fotoKoreksiList.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxData({
+                                  title: `Hasil Koreksi Guru · ${namaSiswaItem}`,
+                                  subtitle: `Paket ${item.ID_Paket || '-'}${sudahDinilai ? ` · Nilai ${nilaiStr}` : ''}`,
+                                  urls: fotoKoreksiList,
+                                  activeIdx: 0,
+                                  zoom: 1,
+                                })
+                              }
+                              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Lihat Foto Koreksi Guru</span>
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </article>
