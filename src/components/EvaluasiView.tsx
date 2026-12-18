@@ -42,6 +42,7 @@ import {
   SoalItem,
 } from '../types';
 import { DriveImage } from './DriveImage';
+import { FormattedWacana, isWacanaEmpty } from '../utils/wacanaFormat';
 
 interface EvaluasiViewProps {
   soal: SoalItem[];
@@ -81,16 +82,19 @@ function shuffleArray<T>(arr: T[]): T[] {
 function resolvePgKunciLetter(q: SoalItem): string {
   const rawKunci = String(q.Kunci_Jawaban || '').trim();
   if (!rawKunci) return '';
-  const upper = rawKunci.toUpperCase();
+  const stripped = rawKunci
+    .replace(/^(?:opsi|pilihan|jawaban|option)[_\s:-]*/i, '')
+    .trim();
+  const upper = stripped.toUpperCase();
   if (/^[A-D]$/.test(upper)) return upper;
-  if (/^[A-D](?:\s|\.|\))/.test(upper)) return upper.charAt(0);
+  if (/^[A-D](?:\s|\.|\)|:|,|-)/.test(upper)) return upper.charAt(0);
 
-  const lower = rawKunci.toLowerCase();
+  const lower = rawKunci.replace(/\s+/g, ' ').trim().toLowerCase();
   const candidates: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> = [
-    { key: 'A', text: String(q.Opsi_A || '').trim().toLowerCase() },
-    { key: 'B', text: String(q.Opsi_B || '').trim().toLowerCase() },
-    { key: 'C', text: String(q.Opsi_C || '').trim().toLowerCase() },
-    { key: 'D', text: String(q.Opsi_D || '').trim().toLowerCase() },
+    { key: 'A', text: String(q.Opsi_A || '').replace(/\s+/g, ' ').trim().toLowerCase() },
+    { key: 'B', text: String(q.Opsi_B || '').replace(/\s+/g, ' ').trim().toLowerCase() },
+    { key: 'C', text: String(q.Opsi_C || '').replace(/\s+/g, ' ').trim().toLowerCase() },
+    { key: 'D', text: String(q.Opsi_D || '').replace(/\s+/g, ' ').trim().toLowerCase() },
   ];
   const matched = candidates.find((c) => c.text !== '' && c.text === lower);
   return matched ? matched.key : upper;
@@ -169,9 +173,25 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   }, [logEvaluasi, lastResult, reviewRow]);
 
   const getOptionText = useCallback(
-    (idSoal: string, key?: string): string => {
+    (idSoal: string, key?: string, mapel?: string, semester?: string): string => {
       if (!key) return '';
-      const found = soal.find((s) => s.ID_Soal === idSoal);
+      const normMapel = mapel ? normalizeMapelCode(mapel) : '';
+      const normSem = semester ? normalizeSemester(semester) : '';
+      const found =
+        (normMapel && normSem
+          ? soal.find(
+              (s) =>
+                s.ID_Soal === idSoal &&
+                normalizeMapelCode(s.Mapel) === normMapel &&
+                normalizeSemester(s.Semester) === normSem
+            )
+          : undefined) ||
+        (normMapel
+          ? soal.find(
+              (s) => s.ID_Soal === idSoal && normalizeMapelCode(s.Mapel) === normMapel
+            )
+          : undefined) ||
+        soal.find((s) => s.ID_Soal === idSoal);
       if (!found) return '';
       const k = key.trim().toUpperCase();
       if (k === 'A') return found.Opsi_A || '';
@@ -627,7 +647,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         <div className="surface-card rounded-2xl p-4 sm:p-5 mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-bold text-blue-700">
-              {jenisTes} · {getMapelLabel(selectedMapel)} · {selectedPaket}
+              {semester} · {jenisTes} · {getMapelLabel(selectedMapel)} · {selectedPaket}
             </p>
             <h1 className="text-lg font-bold text-slate-900">
               {namaSiswa} (Absen {noAbsen})
@@ -669,7 +689,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
           {(() => {
             const teksBacaan = currentItem.teksBacaan || resolveSoalTeksBacaan(currentQ);
-            if (!teksBacaan) return null;
+            if (isWacanaEmpty(teksBacaan)) return null;
             return (
               <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50/60 overflow-hidden">
                 <div className="px-4 py-2.5 bg-indigo-100/70 border-b border-indigo-200/80 flex items-center justify-between gap-3">
@@ -696,8 +716,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   </button>
                 </div>
                 {passageExpanded && (
-                  <div className="p-4 max-h-60 sm:max-h-72 overflow-y-auto text-sm sm:text-[15px] text-slate-800 leading-relaxed whitespace-pre-line">
-                    {teksBacaan}
+                  <div className="p-4 max-h-60 sm:max-h-72 overflow-y-auto text-sm sm:text-[15px] text-slate-800 leading-relaxed">
+                    <FormattedWacana content={teksBacaan} />
                   </div>
                 )}
               </div>
@@ -945,8 +965,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           Hasil Evaluasi
                         </p>
                         <p className="text-sm font-semibold text-slate-800">
-                          {lastResult.namaSiswa} (Absen {lastResult.noAbsen}) · {lastResult.jenisTes} ·{' '}
-                          {getMapelLabel(lastResult.mapel)} ({lastResult.paketSoal})
+                          {lastResult.namaSiswa} (Absen {lastResult.noAbsen}) · {lastResult.semester} ·{' '}
+                          {lastResult.jenisTes} · {getMapelLabel(lastResult.mapel)} ({lastResult.paketSoal})
                         </p>
                       </div>
 
@@ -1122,9 +1142,13 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     {lastResult.detailJawaban.map((item, idx) => {
                       const nonPg = isNonPgTipe(item.tipe);
                       const ansOptText =
-                        !nonPg ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
+                        !nonPg
+                          ? getOptionText(item.idSoal, item.jawabanSiswa, lastResult.mapel, lastResult.semester)
+                          : '';
                       const keyOptText =
-                        !nonPg ? getOptionText(item.idSoal, item.kunciJawaban) : '';
+                        !nonPg
+                          ? getOptionText(item.idSoal, item.kunciJawaban, lastResult.mapel, lastResult.semester)
+                          : '';
                       return (
                         <div
                           key={`${item.idSoal}-${idx}`}
@@ -1241,7 +1265,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             {hasMultipleContexts ||
                             g.jenisTes !== DEFAULT_JENIS_TES ||
                             g.semester !== DEFAULT_SEMESTER
-                              ? `${g.jenisTes} · ${g.paketSoal} (${g.items.length} soal)`
+                              ? `${g.semester} · ${g.jenisTes} · ${g.paketSoal} (${g.items.length} soal)`
                               : `${g.paketSoal} (${g.items.length} soal)`}
                           </option>
                         ))
@@ -1250,8 +1274,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-4 p-3.5 rounded-xl bg-blue-50/70 border border-blue-200/80 flex items-center justify-between gap-3 text-xs font-semibold text-blue-900">
-                  <span className="tabular-nums">Soal Aktif: {paketQuestions.length} butir</span>
+                <div className="mt-4 p-3.5 rounded-xl bg-blue-50/70 border border-blue-200/80 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-blue-900">
+                  <span className="tabular-nums">
+                    Soal Aktif: {paketQuestions.length} butir
+                    {selectedPaketGroup ? ` · ${semester} · ${jenisTes}` : ''}
+                  </span>
                   <span className="tabular-nums">KKTP: {kktp}</span>
                 </div>
               </div>
@@ -1523,6 +1550,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </td>
                           <td className="py-3 px-4 font-semibold text-slate-900">{row.Nama_Siswa}</td>
                           <td className="py-3 px-4 text-slate-700">
+                            {row.Semester ? `${row.Semester} · ` : ''}
                             {row.Jenis_Tes} · {getMapelLabel(row.Mapel)}
                           </td>
                           <td className="py-3 px-4 text-slate-600">{row.Paket_Soal}</td>
@@ -1632,9 +1660,13 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   {parseDetailJawaban(reviewRow.Detail_Jawaban).map((item, idx) => {
                     const nonPg = isNonPgTipe(item.tipe);
                     const ansOptText =
-                      !nonPg ? getOptionText(item.idSoal, item.jawabanSiswa) : '';
+                      !nonPg
+                        ? getOptionText(item.idSoal, item.jawabanSiswa, reviewRow.Mapel, reviewRow.Semester)
+                        : '';
                     const keyOptText =
-                      !nonPg ? getOptionText(item.idSoal, item.kunciJawaban) : '';
+                      !nonPg
+                        ? getOptionText(item.idSoal, item.kunciJawaban, reviewRow.Mapel, reviewRow.Semester)
+                        : '';
                     const isItemGraded =
                       String(reviewRow.Status_Koreksi || '').toLowerCase().includes('sudah dikoreksi') ||
                       (item.benar !== null && item.benar !== undefined);

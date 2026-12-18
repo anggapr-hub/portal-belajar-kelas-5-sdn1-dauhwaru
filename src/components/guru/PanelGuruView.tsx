@@ -312,7 +312,11 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   };
 
   const handleSelectAkademikCard = (tab: AkademikSubTab) => {
+    const alreadyOnTab = akademikTab === tab;
     setAkademikTab(tab);
+    if (tab === 'raport' && alreadyOnTab) {
+      void onRefreshData();
+    }
     window.setTimeout(() => {
       sectionContentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 80);

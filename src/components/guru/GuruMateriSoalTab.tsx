@@ -31,7 +31,9 @@ import {
   syncSoalWacanaToServer,
 } from '../../services/gasApi';
 import { MateriItem, SoalItem } from '../../types';
+import { isWacanaEmpty, sanitizeWacanaHtml, WacanaRichEditor } from '../../utils/wacanaFormat';
 import { DriveImage } from '../DriveImage';
+import { GuruBulkImportSoalModal } from './GuruBulkImportSoalModal';
 
 interface GuruMateriSoalTabProps {
   mode: 'materi' | 'soal';
@@ -127,7 +129,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   });
   const [soalImageFile, setSoalImageFile] = useState<File | null>(null);
   const [editingSoalId, setEditingSoalId] = useState<string | null>(null);
+  const [soalEditorSeq, setSoalEditorSeq] = useState(0);
   const [showKisiHelper, setShowKisiHelper] = useState(false);
+  const [showBulkImportModal, setShowBulkImportModal] = useState(false);
   const soalFormRef = useRef<HTMLFormElement>(null);
 
   const filteredMateri = useMemo(
@@ -219,6 +223,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
   const resetSoalForm = (preserveContext = false) => {
     setEditingSoalId(null);
+    setSoalEditorSeq((n) => n + 1);
     setSoalForm((prev) => ({
       ID_Soal: '',
       Semester: preserveContext ? prev.Semester : filterSemesterSoal,
@@ -449,7 +454,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         };
       }
 
-      const cleanWacana = soalForm.Teks_Bacaan.trim();
+      const cleanWacana = isWacanaEmpty(soalForm.Teks_Bacaan)
+        ? ''
+        : sanitizeWacanaHtml(soalForm.Teks_Bacaan);
       const payload = {
         isNew: !isEditing,
         ID_Soal: id,
@@ -1122,13 +1129,22 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               <h2 className="text-base font-bold text-slate-900">
                 {editingSoalId ? 'Edit Butir Soal' : 'Tambah Soal & Kisi-Kisi'}
               </h2>
-              {editingSoalId && (
+              {editingSoalId ? (
                 <button
                   type="button"
                   onClick={() => resetSoalForm(false)}
                   className="text-xs font-medium text-sky-700 hover:underline"
                 >
                   Buat Baru
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowBulkImportModal(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Impor Massal</span>
                 </button>
               )}
             </div>
@@ -1149,7 +1165,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
             <div className="grid grid-cols-3 gap-2.5">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Jenis Tes</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1">Jenis Tes</label>
                 <select
                   value={soalForm.Jenis_Tes}
                   onChange={(e) => setSoalForm({ ...soalForm, Jenis_Tes: e.target.value })}
@@ -1188,7 +1204,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Bab / Topik</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1">Bab / Topik</label>
                 <input
                   type="text"
                   value={soalForm.Bab_Topik}
@@ -1198,7 +1214,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Bobot Skor</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1">Bobot Skor</label>
                 <input
                   type="number"
                   min={1}
@@ -1210,7 +1226,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Tipe Soal</label>
+              <label className="block text-xs font-bold text-slate-800 mb-1">Tipe Soal</label>
               <select
                 value={isNonPgTipe(soalForm.Tipe_Soal) ? (soalForm.Tipe_Soal.toLowerCase().includes('uraian') || soalForm.Tipe_Soal.toLowerCase().includes('essay') ? 'Uraian' : 'Jawaban Singkat') : 'PG'}
                 onChange={(e) => {
@@ -1239,7 +1255,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <label className="block text-xs font-medium text-slate-700">
+                <label className="block text-xs font-bold text-slate-800">
                   Kisi-Kisi / Indikator Soal
                 </label>
                 <button
@@ -1299,15 +1315,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Teks Bacaan / Wacana (Opsional)
               </label>
-              <textarea
-                rows={3}
+              <WacanaRichEditor
                 value={soalForm.Teks_Bacaan}
-                onChange={(e) => setSoalForm({ ...soalForm, Teks_Bacaan: e.target.value })}
-                placeholder="Tempel wacana/bacaan panjang di sini agar tetap terikat pada soal ini meskipun urutan soal diacak..."
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                editorResetKey={`${editingSoalId || 'new'}-${soalEditorSeq}`}
+                onChange={(nextHtml) =>
+                  setSoalForm((prev) => ({ ...prev, Teks_Bacaan: nextHtml }))
+                }
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 Wacana tampil rapi di atas pertanyaan saat ujian siswa agar aman saat soal diacak.
@@ -1315,7 +1331,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Pertanyaan <span className="text-rose-600">*</span>
               </label>
               <textarea
@@ -1329,7 +1345,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block text-xs font-bold text-slate-800">
                 Gambar Pendukung Soal (Opsional)
               </label>
               <label className="flex items-center justify-center gap-2 px-3 py-2 border border-dashed border-violet-300 rounded-lg bg-violet-50/40 hover:bg-violet-50 cursor-pointer text-xs font-semibold text-violet-800">
@@ -1382,7 +1398,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   })}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Kunci Jawaban</label>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">Kunci Jawaban</label>
                   <select
                     value={soalForm.Kunci_Jawaban}
                     onChange={(e) => setSoalForm({ ...soalForm, Kunci_Jawaban: e.target.value })}
@@ -1397,8 +1413,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               </div>
             ) : (
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Kunci / Pedoman Penskoran ({soalForm.Tipe_Soal}, Opsional)
+                <label className="block text-xs font-bold text-slate-800 mb-1">
+                  Kunci Jawaban / Pedoman Penskoran ({soalForm.Tipe_Soal}, Opsional)
                 </label>
                 <textarea
                   rows={2}
@@ -1537,6 +1553,14 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 <h2 className="text-base font-bold text-slate-900">
                   Bank Soal &amp; Kisi-Kisi {getMapelLabel(selectedMapel)} · {filterSemesterSoal} ({displayedSoal.length})
                 </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowBulkImportModal(true)}
+                  className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-xl"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Impor Soal (JSON / CSV)</span>
+                </button>
               </div>
 
               {displayedSoal.length === 0 ? (
@@ -1551,7 +1575,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   {displayedSoal.map((item, idx) => {
                     const soalAktif = isSoalStatusAktif(item.Status);
                     const isItemToggling = togglingSoalId === item.ID_Soal;
-                    const hasWacana = Boolean(resolveSoalTeksBacaan(item));
+                    const hasWacana = !isWacanaEmpty(resolveSoalTeksBacaan(item));
                     return (
                       <div key={`${item.ID_Soal}-${idx}`} className="py-3 flex items-start justify-between gap-3">
                         <div className="min-w-0 space-y-1">
@@ -1621,6 +1645,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             onClick={() => {
                               setSoalImageFile(null);
                               setEditingSoalId(item.ID_Soal);
+                              setSoalEditorSeq((n) => n + 1);
                               const normalizedTipe = isNonPgTipe(item.Tipe_Soal)
                                 ? String(item.Tipe_Soal).toLowerCase().includes('uraian') ||
                                   String(item.Tipe_Soal).toLowerCase().includes('essay')
@@ -1674,6 +1699,36 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           </div>
         </div>
       )}
+
+      <GuruBulkImportSoalModal
+        isOpen={showBulkImportModal}
+        onClose={() => setShowBulkImportModal(false)}
+        existingSoal={soal}
+        daftarMapel={mapelOptions}
+        activeMapel={selectedMapel}
+        activeSemester={filterSemesterSoal}
+        onSoalChange={onSoalChange}
+        onImportComplete={async (importedItems) => {
+          if (importedItems.length > 0) {
+            const matchesCurrent = importedItems.some(
+              (s) =>
+                normalizeMapelCode(s.Mapel) === normalizeMapelCode(selectedMapel) &&
+                normalizeSemester(s.Semester) === filterSemesterSoal
+            );
+            if (!matchesCurrent) {
+              const first = importedItems[0];
+              setSelectedMapel(normalizeMapelCode(first.Mapel));
+              const sem = normalizeSemester(first.Semester);
+              if (sem === 'Semester 1' || sem === 'Semester 2') {
+                setFilterSemesterSoal(sem);
+              }
+              setFilterPaketKey('ALL');
+            }
+          }
+          await onRefreshData();
+        }}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

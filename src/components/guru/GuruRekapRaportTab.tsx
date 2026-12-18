@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   ExternalLink,
@@ -14,10 +14,12 @@ import {
 } from 'lucide-react';
 import { DEFAULT_MAPEL_LIST, TAHUN_PELAJARAN_PRESETS, getMapelLabel } from '../../constants';
 import {
+  buildRaportRowsFromEvaluasi,
   clearDeletedCategory,
   deduplicateLogEvaluasi,
   extractGoogleDriveId,
   fileToBase64,
+  filterRaportRowsByDeleted,
   formatWaktuIndo,
   gasPost,
   getAdminDocSyncKeys,
@@ -98,10 +100,21 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
   // Main section toggle: Rekap Ulangan vs Raport Sem 1 vs Raport Sem 2
   const [section, setSection] = useState<'evaluasi' | 'raport1' | 'raport2'>(initialSection);
+  const prevSectionRef = useRef<string | null>(null);
 
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
+
+  useEffect(() => {
+    const isRaport = section === 'raport1' || section === 'raport2';
+    const wasRaport =
+      prevSectionRef.current === 'raport1' || prevSectionRef.current === 'raport2';
+    prevSectionRef.current = section;
+    if (isRaport && !wasRaport) {
+      void onRefreshData();
+    }
+  }, [section, onRefreshData]);
 
   // Rekap Evaluasi Filters & View Modes
   const [filterJenis, setFilterJenis] = useState<'SEMUA' | 'UH' | 'STS' | 'SAS' | 'SAT'>('SEMUA');
@@ -194,14 +207,18 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const handleHitungUlangRaport = async () => {
     setSavingAction(true);
     try {
-      await gasPost('rekapRaport', {});
       clearDeletedCategory('raportSem1');
       clearDeletedCategory('raportSem2');
+      try {
+        await gasPost('rekapRaport', {});
+      } catch {
+        // Tetap lanjut menyegarkan agar rekap dihitung dari evaluasi resmi terbaru
+      }
       await onRefreshData();
       onNotify(
         'success',
         'Raport Semester 1 & 2 dihitung ulang',
-        'Data nilai raport terbaru telah disinkronkan dari Spreadsheet.'
+        'Nilai evaluasi (UH, STS, SAS, SAT) terbaru telah direkap ulang dan disinkronkan.'
       );
     } catch (err) {
       onNotify('error', 'Gagal menghitung ulang raport', err instanceof Error ? err.message : undefined);
@@ -353,6 +370,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       };
 
       recordPendingSavedEvaluasi(updatedRow);
+      clearDeletedCategory('raportSem1');
+      clearDeletedCategory('raportSem2');
 
       const targetComp = getEvaluasiCompositeKey(gradingRow);
       onLogEvaluasiChange?.((prev) =>
@@ -498,6 +517,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         Waktu: row.Waktu,
       });
       markItemsDeleted('evaluasi', getEvaluasiSyncKeys(row));
+      clearDeletedCategory('raportSem1');
+      clearDeletedCategory('raportSem2');
       onLogEvaluasiChange?.((prev) => prev.filter((e) => e.ID_Hasil !== row.ID_Hasil));
       try {
         await gasPost('rekapRaport', {});
@@ -513,20 +534,41 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     }
   };
 
-  const currentRaportRows = section === 'raport1' ? raportSem1 : raportSem2;
+  const liveRaportSem1 = useMemo(
+    () =>
+      filterRaportRowsByDeleted(
+        'raportSem1',
+        buildRaportRowsFromEvaluasi(logEvaluasi, 'Semester 1', mapelList)
+      ),
+    [logEvaluasi, mapelList, raportSem1]
+  );
+
+  const liveRaportSem2 = useMemo(
+    () =>
+      filterRaportRowsByDeleted(
+        'raportSem2',
+        buildRaportRowsFromEvaluasi(logEvaluasi, 'Semester 2', mapelList)
+      ),
+    [logEvaluasi, mapelList, raportSem2]
+  );
+
+  const currentRaportRows = section === 'raport1' ? liveRaportSem1 : liveRaportSem2;
 
   const computeRaportAvg = (row: (typeof currentRaportRows)[number]): number | null => {
-    if (row.Rata_Rata !== undefined && row.Rata_Rata !== null && String(row.Rata_Rata).trim() !== '') {
-      const parsed = Number(row.Rata_Rata);
-      return Number.isNaN(parsed) ? null : parsed;
-    }
     const numeric = mapelList
       .map((m) => {
         const val = row[m];
         return val !== '' && val !== null && val !== undefined ? Number(val) : NaN;
       })
       .filter((n) => !Number.isNaN(n));
-    return numeric.length > 0 ? numeric.reduce((a, b) => a + b, 0) / numeric.length : null;
+    if (numeric.length > 0) {
+      return numeric.reduce((a, b) => a + b, 0) / numeric.length;
+    }
+    if (row.Rata_Rata !== undefined && row.Rata_Rata !== null && String(row.Rata_Rata).trim() !== '') {
+      const parsed = Number(row.Rata_Rata);
+      return Number.isNaN(parsed) ? null : parsed;
+    }
+    return null;
   };
 
   const filteredRaportRows = useMemo(() => {
@@ -823,6 +865,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                           </td>
                           <td className="py-3 px-4 text-slate-700">
                             <span>
+                              {row.Semester ? `${row.Semester} · ` : ''}
                               {row.Jenis_Tes} · {getMapelLabel(row.Mapel)} · {row.Paket_Soal}
                             </span>
                             {isPending && (
@@ -1089,16 +1132,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
                   {filteredRaportRows.map((row, idx) => {
-                    const values = mapelList.map((m) => row[m]);
-                    const numeric = values
-                      .map((v) => (v !== '' && v !== null && v !== undefined ? Number(v) : NaN))
-                      .filter((n) => !Number.isNaN(n));
-                    const rata =
-                      row.Rata_Rata !== undefined && row.Rata_Rata !== null && String(row.Rata_Rata).trim() !== ''
-                        ? Number(row.Rata_Rata).toFixed(1)
-                        : numeric.length > 0
-                        ? (numeric.reduce((a, b) => a + b, 0) / numeric.length).toFixed(1)
-                        : '-';
+                    const avg = computeRaportAvg(row);
+                    const rata = avg !== null ? avg.toFixed(1) : '-';
                     return (
                       <tr key={`${row.No_Absen}-${idx}`} className="hover:bg-slate-50/70">
                         <td className="py-3 px-4 font-mono tabular-nums text-slate-600">

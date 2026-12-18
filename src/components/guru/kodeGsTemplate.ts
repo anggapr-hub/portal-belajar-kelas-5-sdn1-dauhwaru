@@ -214,6 +214,9 @@ function doPost(e) {
       case 'upsertSoal':
         result = handleUpsertSoal_(env, payload);
         break;
+      case 'bulkUpsertSoal':
+        result = handleBulkUpsertSoal_(env, payload);
+        break;
       case 'batchUpdateSoalStatus':
         result = handleBatchUpdateSoalStatus_(env, payload);
         break;
@@ -699,6 +702,94 @@ function handleUpsertSoal_(env, payload) {
   return rowObj;
 }
 
+function handleBulkUpsertSoal_(env, payload) {
+  var rawItems = Array.isArray(payload.items) ? payload.items : Array.isArray(payload.soal) ? payload.soal : [];
+  if (rawItems.length === 0) {
+    throw new Error('Tidak ada data soal untuk diimpor.');
+  }
+
+  var existingGlobalIds = {};
+  MAPEL_LIST.forEach(function (m) {
+    var sh = env.ssBankSoal.getSheetByName(m);
+    if (!sh || sh.getLastRow() < 2) return;
+    var hdr = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(function (h) {
+      return String(h || '').trim();
+    });
+    var idCol = hdr.indexOf('ID_Soal');
+    if (idCol !== -1) {
+      var vals = sh.getRange(2, idCol + 1, sh.getLastRow() - 1, 1).getValues();
+      for (var i = 0; i < vals.length; i++) {
+        var v = String(vals[i][0] || '').trim().toLowerCase();
+        if (v) existingGlobalIds[v] = true;
+      }
+    }
+  });
+
+  var byMapel = {};
+  var savedItems = [];
+
+  rawItems.forEach(function (itemPayload, idx) {
+    var mapel = normalizeMapel_(itemPayload.Mapel || itemPayload.mapel || itemPayload.sheetName || itemPayload.tab || 'Bhs_Indonesia') || 'Bhs_Indonesia';
+    var id = String(itemPayload.ID_Soal || itemPayload.id || itemPayload.kode || '').trim();
+    if (!id || existingGlobalIds[id.toLowerCase()]) {
+      do {
+        id = 'SOAL-' + Date.now() + '-' + (idx + 1) + '-' + Math.floor(Math.random() * 10000);
+      } while (existingGlobalIds[id.toLowerCase()]);
+    }
+    existingGlobalIds[id.toLowerCase()] = true;
+
+    var rowObj = {
+      ID_Soal: id,
+      Semester: String(itemPayload.Semester || itemPayload.semester || 'Semester 1'),
+      Jenis_Tes: String(itemPayload.Jenis_Tes || itemPayload.jenis_tes || 'UH'),
+      Mapel: mapel,
+      Paket_Soal: String(itemPayload.Paket_Soal || itemPayload.Paket || 'Paket 1'),
+      Bab_Topik: String(itemPayload.Bab_Topik || ''),
+      Status: String(itemPayload.Status || 'Aktif'),
+      Tipe_Soal: String(itemPayload.Tipe_Soal || 'PG'),
+      Teks_Bacaan: String(
+        itemPayload.Teks_Bacaan ||
+          itemPayload.teks_bacaan ||
+          itemPayload.teksBacaan ||
+          itemPayload.Wacana ||
+          itemPayload.wacana ||
+          ''
+      ),
+      Pertanyaan: String(itemPayload.Pertanyaan || ''),
+      Gambar_URL: String(itemPayload.Gambar_URL || ''),
+      Opsi_A: String(itemPayload.Opsi_A || ''),
+      Opsi_B: String(itemPayload.Opsi_B || ''),
+      Opsi_C: String(itemPayload.Opsi_C || ''),
+      Opsi_D: String(itemPayload.Opsi_D || ''),
+      Kunci_Jawaban: String(itemPayload.Kunci_Jawaban || ''),
+      Kisi_Kisi: String(itemPayload.Kisi_Kisi || ''),
+      Bobot: Number(itemPayload.Bobot || 1),
+    };
+
+    if (!byMapel[mapel]) byMapel[mapel] = [];
+    byMapel[mapel].push(rowObj);
+    savedItems.push(rowObj);
+  });
+
+  Object.keys(byMapel).forEach(function (mapel) {
+    var sheet = ensureSheetWithHeaders_(env.ssBankSoal, mapel, HEADERS.SOAL);
+    var hdrs = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) {
+      return String(h || '').trim();
+    });
+    var matrix = byMapel[mapel].map(function (rowObj) {
+      return hdrs.map(function (h) {
+        return rowObj[h] !== undefined ? rowObj[h] : '';
+      });
+    });
+    if (matrix.length > 0) {
+      var startRow = sheet.getLastRow() + 1;
+      sheet.getRange(startRow, 1, matrix.length, hdrs.length).setValues(matrix);
+    }
+  });
+
+  return { count: savedItems.length, items: savedItems };
+}
+
 function handleBatchUpdateSoalStatus_(env, payload) {
   var mapel = normalizeMapel_(payload.Mapel || payload.mapel || payload.sheetName || payload.tab || 'Bhs_Indonesia');
   var sheet = ensureSheetWithHeaders_(env.ssBankSoal, mapel, HEADERS.SOAL);
@@ -902,7 +993,16 @@ function handleDeleteEvaluasi_(ssMaster, payload) {
   var sheet = ensureSheetWithHeaders_(ssMaster, 'Log_Evaluasi', HEADERS.LOG_EVALUASI);
   var id = String(payload.ID_Hasil || payload.id || payload.kode || '').trim();
   if (!id) throw new Error('ID_Hasil tidak ditemukan.');
-  var deleted = deleteRowByKeys_(sheet, ['ID_Hasil', 'id', 'kode'], id);
+  var matchedRows = findEvalMatchRows_(sheet, id, payload);
+  var deleted = 0;
+  if (matchedRows.length > 0) {
+    for (var d = matchedRows.length - 1; d >= 0; d--) {
+      sheet.deleteRow(matchedRows[d]);
+      deleted += 1;
+    }
+  } else {
+    deleted = deleteRowByKeys_(sheet, ['ID_Hasil', 'id', 'kode'], id);
+  }
   handleRekapRaport_(ssMaster);
   return { deleted: deleted, id: id };
 }
@@ -1206,44 +1306,176 @@ function extractDriveId_(url) {
   return '';
 }
 
-function buildRaportRows_(logs, siswaList, targetSemester) {
-  var map = {};
-  siswaList.forEach(function (s) {
-    var absen = String(s.No_Absen || '').trim();
-    var nama = String(s.Nama_Siswa || '').trim();
-    if (!absen && !nama) return;
-    var key = absen + '::' + nama.toLowerCase();
-    map[key] = { No_Absen: absen, Nama_Siswa: nama, scores: {} };
-  });
+function isOfficialEvaluasiForRaport_(r) {
+  var rawJenis = String(r.Jenis_Tes || '').trim().toUpperCase();
+  var rawId = String(r.ID_Hasil || '').trim().toUpperCase();
+  var rawPaket = String(r.Paket_Soal || '').trim().toUpperCase();
+  var rawMapel = String(r.Mapel || '').trim().toUpperCase();
+
+  if (
+    rawJenis.indexOf('GASING') !== -1 ||
+    rawId.indexOf('HG-') === 0 ||
+    rawId.indexOf('GSG-') === 0 ||
+    rawPaket.indexOf('GASING') !== -1 ||
+    rawPaket.indexOf('GSG-') === 0 ||
+    rawMapel.indexOf('GASING') !== -1
+  ) {
+    return false;
+  }
+
+  return (
+    rawJenis === 'UH' ||
+    rawJenis === 'STS' ||
+    rawJenis === 'SAS' ||
+    rawJenis === 'SAT' ||
+    rawJenis === 'ULANGAN' ||
+    rawJenis === 'ULANGAN HARIAN' ||
+    rawJenis.indexOf('ULANGAN HARIAN') !== -1 ||
+    rawJenis.indexOf('(UH)') !== -1 ||
+    rawJenis.indexOf('TENGAH SEMESTER') !== -1 ||
+    rawJenis.indexOf('(STS)') !== -1 ||
+    rawJenis.indexOf('AKHIR SEMESTER') !== -1 ||
+    rawJenis.indexOf('(SAS)') !== -1 ||
+    rawJenis.indexOf('AKHIR TAHUN') !== -1 ||
+    rawJenis.indexOf('(SAT)') !== -1
+  );
+}
+
+function evalRankScore_(ev) {
+  var score = 0;
+  var st = String(ev.Status_Koreksi || '').trim().toLowerCase();
+  if (st.indexOf('sudah dikoreksi') !== -1) score += 4;
+  else if (st.indexOf('selesai') !== -1) score += 2;
+  if (String(ev.Catatan_Guru || '').trim() !== '') score += 2;
+  return score;
+}
+
+function evalTimeMs_(ev) {
+  var w = String(ev.Waktu || '').trim();
+  if (!w) return 0;
+  var ms = Date.parse(w);
+  return isNaN(ms) ? 0 : ms;
+}
+
+function normalizeJenisRaport_(val) {
+  var raw = String(val || 'UH').trim().toUpperCase();
+  if (raw === 'UH' || raw === 'ULANGAN' || raw.indexOf('ULANGAN HARIAN') !== -1 || raw.indexOf('(UH)') !== -1) return 'UH';
+  if (raw === 'STS' || raw.indexOf('TENGAH SEMESTER') !== -1 || raw.indexOf('(STS)') !== -1) return 'STS';
+  if (raw === 'SAS' || raw.indexOf('AKHIR SEMESTER') !== -1 || raw.indexOf('(SAS)') !== -1) return 'SAS';
+  if (raw === 'SAT' || raw.indexOf('AKHIR TAHUN') !== -1 || raw.indexOf('(SAT)') !== -1) return 'SAT';
+  return raw;
+}
+
+function isUngradedPureEssay_(ev) {
+  var st = String(ev.Status_Koreksi || '').trim().toLowerCase();
+  if (st.indexOf('menunggu') === -1) return false;
+  try {
+    var details = typeof ev.Detail_Jawaban === 'string' ? JSON.parse(ev.Detail_Jawaban) : ev.Detail_Jawaban;
+    if (!Array.isArray(details) || details.length === 0) return false;
+    var hasPg = details.some(function (d) {
+      var t = String((d && d.tipe) || '').toLowerCase();
+      return t.indexOf('uraian') === -1 && t.indexOf('isian') === -1 && t.indexOf('singkat') === -1 && t.indexOf('essay') === -1;
+    });
+    return !hasPg;
+  } catch (e) {
+    return false;
+  }
+}
+
+function deduplicateEvalLogsForRaport_(logs) {
+  var result = [];
+  var idxById = {};
+  var idxBySig = {};
 
   logs.forEach(function (r) {
+    var id = String(r.ID_Hasil || '').trim();
+    var sig = buildEvalCompositeSig_(
+      r.Waktu,
+      r.No_Absen,
+      r.Nama_Siswa,
+      r.Jenis_Tes,
+      r.Mapel,
+      r.Paket_Soal
+    );
+
+    var existingIdx = id && idxById[id] !== undefined ? idxById[id] : -1;
+    if (existingIdx === -1 && sig && idxBySig[sig] !== undefined) {
+      existingIdx = idxBySig[sig];
+    }
+
+    if (existingIdx === -1) {
+      var nextIdx = result.length;
+      result.push(r);
+      if (id) idxById[id] = nextIdx;
+      if (sig) idxBySig[sig] = nextIdx;
+    } else {
+      var prev = result[existingIdx];
+      var prevRank = evalRankScore_(prev);
+      var nextRank = evalRankScore_(r);
+      if (nextRank > prevRank || (nextRank === prevRank && evalTimeMs_(r) >= evalTimeMs_(prev))) {
+        result[existingIdx] = r;
+        if (id) idxById[id] = existingIdx;
+        if (sig) idxBySig[sig] = existingIdx;
+      }
+    }
+  });
+
+  return result;
+}
+
+function buildRaportRows_(logs, siswaList, targetSemester) {
+  var map = {};
+  var cleanLogs = deduplicateEvalLogsForRaport_(logs || []);
+
+  cleanLogs.forEach(function (r) {
+    if (!isOfficialEvaluasiForRaport_(r)) return;
+    if (isUngradedPureEssay_(r)) return;
+
     var sem = String(r.Semester || 'Semester 1').trim();
     var isSem2 = sem === '2' || sem.toLowerCase().indexOf('2') !== -1 || sem.toLowerCase() === 'genap';
     var semNorm = isSem2 ? 'Semester 2' : 'Semester 1';
     if (semNorm !== targetSemester) return;
 
+    if (r.Skor === '' || r.Skor === null || r.Skor === undefined) return;
+    var skor = Number(r.Skor);
+    if (isNaN(skor)) return;
+
     var absen = String(r.No_Absen || '').trim();
-    var nama = String(r.Nama_Siswa || '').trim();
+    var nama = String(r.Nama_Siswa || '').trim().replace(/\\s+/g, ' ');
     if (!nama && !absen) return;
+
+    var mapel = normalizeMapel_(r.Mapel || '');
+    if (!mapel || MAPEL_LIST.indexOf(mapel) === -1) return;
+
     var key = absen + '::' + nama.toLowerCase();
     if (!map[key]) {
-      map[key] = { No_Absen: absen, Nama_Siswa: nama, scores: {} };
+      map[key] = { No_Absen: absen, Nama_Siswa: nama, tests: {} };
     }
-    var mapel = normalizeMapel_(r.Mapel || '');
-    if (!mapel) return;
-    if (!map[key].scores[mapel]) map[key].scores[mapel] = [];
-    var skor = Number(r.Skor);
-    if (!isNaN(skor)) map[key].scores[mapel].push(skor);
+
+    var testKey = mapel + '::' + normalizeJenisRaport_(r.Jenis_Tes) + '::' + String(r.Paket_Soal || 'Paket 1').trim();
+    var rank = evalRankScore_(r);
+    var timeMs = evalTimeMs_(r);
+    var prevTest = map[key].tests[testKey];
+    if (!prevTest || rank > prevTest.rank || (rank === prevTest.rank && timeMs >= prevTest.timeMs)) {
+      map[key].tests[testKey] = { mapel: mapel, skor: skor, rank: rank, timeMs: timeMs };
+    }
   });
 
   return Object.keys(map)
     .map(function (k) {
       var entry = map[k];
+      var scoresByMapel = {};
+      Object.keys(entry.tests).forEach(function (tk) {
+        var t = entry.tests[tk];
+        if (!scoresByMapel[t.mapel]) scoresByMapel[t.mapel] = [];
+        scoresByMapel[t.mapel].push(t.skor);
+      });
+
       var row = [entry.No_Absen, entry.Nama_Siswa];
       var total = 0;
       var count = 0;
       MAPEL_LIST.forEach(function (m) {
-        var arr = entry.scores[m] || [];
+        var arr = scoresByMapel[m] || [];
         if (arr.length > 0) {
           var avg = Math.round(arr.reduce(function (a, b) { return a + b; }, 0) / arr.length);
           row.push(avg);
@@ -1253,9 +1485,11 @@ function buildRaportRows_(logs, siswaList, targetSemester) {
           row.push('');
         }
       });
-      row.push(count > 0 ? Number((total / count).toFixed(1)) : '');
+      if (count === 0) return null;
+      row.push(Number((total / count).toFixed(1)));
       return row;
     })
+    .filter(function (row) { return row !== null; })
     .sort(function (a, b) {
       return Number(a[0] || 999) - Number(b[0] || 999);
     });
@@ -1387,14 +1621,14 @@ function deleteRowByKeys_(sheet, keyFields, targetId) {
 function normalizeMapel_(raw) {
   var s = String(raw || '').trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\\s+/g, ' ');
   if (!s) return '';
-  if (s === 'bhs indonesia' || s === 'bahasa indonesia' || s === 'b indonesia' || s === 'bindo') return 'Bhs_Indonesia';
+  if (s === 'bhs indonesia' || s === 'bahasa indonesia' || s === 'b indonesia' || s === 'b. indonesia' || s === 'bindo') return 'Bhs_Indonesia';
   if (s === 'matematika' || s === 'mtk' || s === 'mat') return 'Matematika';
   if (s === 'ipas' || s === 'ipa' || s === 'ips') return 'IPAS';
   if (s === 'pkn' || s === 'ppkn' || s.indexOf('pancasila') !== -1) return 'PKN';
-  if (s === 'kka kls 5' || s === 'kka kelas 5') return 'KKA_Kls_5';
-  if (s === 'kka kls 6' || s === 'kka kelas 6') return 'KKA_Kls_6';
-  if (s === 'seni rupa' || s === 'seni') return 'Seni_Rupa';
-  if (s === 'bahasa bali' || s === 'bhs bali' || s === 'bali') return 'Bahasa_Bali';
+  if (s === 'kka kls 5' || s === 'kka kelas 5' || s === 'kka 5') return 'KKA_Kls_5';
+  if (s === 'kka kls 6' || s === 'kka kelas 6' || s === 'kka 6') return 'KKA_Kls_6';
+  if (s === 'seni rupa' || s === 'seni' || s === 'sbdp') return 'Seni_Rupa';
+  if (s === 'bahasa bali' || s === 'bhs bali' || s === 'b. bali' || s === 'basa bali' || s === 'bali') return 'Bahasa_Bali';
   return String(raw || '').trim();
 }
 

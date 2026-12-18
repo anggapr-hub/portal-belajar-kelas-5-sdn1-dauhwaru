@@ -104,13 +104,59 @@ function asNum(val: unknown, fallback = 0): number {
 export function normalizeSemester(val: unknown): string {
   const raw = asStr(val).trim();
   if (!raw) return 'Semester 1';
-  if (raw === '1' || raw.toLowerCase() === 'ganjil' || raw.toLowerCase().includes('1')) {
-    return 'Semester 1';
-  }
-  if (raw === '2' || raw.toLowerCase() === 'genap' || raw.toLowerCase().includes('2')) {
+  const lower = raw.toLowerCase().replace(/\s+/g, ' ');
+  if (
+    lower === '2' ||
+    lower === 'genap' ||
+    lower === 'ii' ||
+    /\bii$/.test(lower) ||
+    lower.includes('2')
+  ) {
     return 'Semester 2';
   }
+  if (
+    lower === '1' ||
+    lower === 'ganjil' ||
+    lower === 'gasal' ||
+    lower === 'i' ||
+    /\bi$/.test(lower) ||
+    lower.includes('1')
+  ) {
+    return 'Semester 1';
+  }
   return raw;
+}
+
+export function resolveStrictSemester(val: unknown): 'Semester 1' | 'Semester 2' | '' {
+  const raw = asStr(val).trim();
+  if (!raw) return '';
+  const lower = raw.toLowerCase().replace(/\s+/g, ' ');
+  if (
+    lower === '1' ||
+    lower === 's1' ||
+    lower === 'sem 1' ||
+    lower === 'semester 1' ||
+    lower === 'ganjil' ||
+    lower === 'gasal' ||
+    lower === 'i' ||
+    lower === 'sem i' ||
+    lower === 'semester i'
+  ) {
+    return 'Semester 1';
+  }
+  if (
+    lower === '2' ||
+    lower === 's2' ||
+    lower === 'sem 2' ||
+    lower === 'semester 2' ||
+    lower === 'genap' ||
+    lower === 'ii' ||
+    lower === 'sem ii' ||
+    lower === 'semester ii'
+  ) {
+    return 'Semester 2';
+  }
+  return '';
 }
 
 export function normalizeMapelCode(val: unknown): string {
@@ -150,13 +196,23 @@ export function normalizeMapelCode(val: unknown): string {
   ) {
     return 'PKN';
   }
-  if (cleaned === 'kka kls 5' || cleaned === 'kka kelas 5' || cleaned === 'kka 5') {
+  if (
+    cleaned === 'kka kls 5' ||
+    cleaned === 'kka kelas 5' ||
+    cleaned === 'kka 5' ||
+    cleaned === 'koding kelas 5'
+  ) {
     return 'KKA_Kls_5';
   }
-  if (cleaned === 'kka kls 6' || cleaned === 'kka kelas 6' || cleaned === 'kka 6') {
+  if (
+    cleaned === 'kka kls 6' ||
+    cleaned === 'kka kelas 6' ||
+    cleaned === 'kka 6' ||
+    cleaned === 'koding kelas 6'
+  ) {
     return 'KKA_Kls_6';
   }
-  if (cleaned === 'seni rupa' || cleaned === 'seni') {
+  if (cleaned === 'seni rupa' || cleaned === 'seni' || cleaned === 'sbdp') {
     return 'Seni_Rupa';
   }
   if (
@@ -164,11 +220,41 @@ export function normalizeMapelCode(val: unknown): string {
     cleaned === 'bhs bali' ||
     cleaned === 'b bali' ||
     cleaned === 'b. bali' ||
+    cleaned === 'basa bali' ||
     cleaned === 'bali'
   ) {
     return 'Bahasa_Bali';
   }
   return raw;
+}
+
+export function resolveStrictMapelCode(
+  val: unknown,
+  knownMapelList: string[] = DEFAULT_MAPEL_LIST
+): string {
+  const raw = asStr(val).trim();
+  if (!raw) return '';
+  const normalized = normalizeMapelCode(raw);
+  const pool = knownMapelList.length > 0 ? knownMapelList : DEFAULT_MAPEL_LIST;
+  const matched = pool.find(
+    (code) =>
+      code.toLowerCase() === normalized.toLowerCase() ||
+      code.replace(/_/g, ' ').toLowerCase() === normalized.replace(/_/g, ' ').toLowerCase()
+  );
+  if (matched) return matched;
+  if ((DEFAULT_MAPEL_LIST as readonly string[]).includes(normalized)) return normalized;
+  return '';
+}
+
+export function resolveStrictJenisTes(val: unknown): 'UH' | 'STS' | 'SAS' | 'SAT' | '' {
+  const raw = asStr(val).trim();
+  if (!raw) return '';
+  const upper = raw.toUpperCase().replace(/\s+/g, ' ');
+  if (upper === 'UH' || upper.includes('ULANGAN HARIAN') || upper.includes('(UH)')) return 'UH';
+  if (upper === 'STS' || upper.includes('TENGAH SEMESTER') || upper.includes('(STS)')) return 'STS';
+  if (upper === 'SAS' || upper.includes('AKHIR SEMESTER') || upper.includes('(SAS)')) return 'SAS';
+  if (upper === 'SAT' || upper.includes('AKHIR TAHUN') || upper.includes('(SAT)')) return 'SAT';
+  return '';
 }
 
 export function isNonPgTipe(tipe?: string): boolean {
@@ -1180,8 +1266,10 @@ export function deduplicateLogEvaluasi(rows: LogEvaluasiItem[]): LogEvaluasiItem
       const prev = result[existingIdx];
       const prevRank = scoreEvalCompleteness(prev);
       const nextRank = scoreEvalCompleteness(row);
-      // Pick the richer row; on tie, prefer the later row (latest write)
-      if (nextRank >= prevRank) {
+      const prevMs = parseTimestampMs(prev.Waktu) ?? 0;
+      const nextMs = parseTimestampMs(row.Waktu) ?? 0;
+      // Pick the richer row; on tie, prefer the newer timestamp (or later write)
+      if (nextRank > prevRank || (nextRank === prevRank && nextMs >= prevMs)) {
         const merged: LogEvaluasiItem = {
           ...prev,
           ...row,
@@ -1593,6 +1681,192 @@ export function getRaportRowSyncKeys(row: RaportRow): string[] {
       row.Rata_Rata ?? ''
     ).trim()}`,
   ];
+}
+
+const OFFICIAL_RAPORT_EVAL_TYPES = new Set(['UH', 'STS', 'SAS', 'SAT']);
+
+export function isOfficialEvaluasiForRaport(item: LogEvaluasiItem): boolean {
+  const rawJenis = asStr(item.Jenis_Tes).trim().toUpperCase();
+  const rawId = asStr(item.ID_Hasil).trim().toUpperCase();
+  const rawPaket = asStr(item.Paket_Soal).trim().toUpperCase();
+  const rawMapel = asStr(item.Mapel).trim().toUpperCase();
+
+  if (
+    rawJenis.includes('GASING') ||
+    rawId.startsWith('HG-') ||
+    rawId.startsWith('GSG-') ||
+    rawPaket.includes('GASING') ||
+    rawPaket.startsWith('GSG-') ||
+    rawMapel.includes('GASING')
+  ) {
+    return false;
+  }
+
+  const normJenis = normalizeJenisTes(rawJenis).toUpperCase();
+  if (OFFICIAL_RAPORT_EVAL_TYPES.has(normJenis)) {
+    return true;
+  }
+  return rawJenis === 'ULANGAN' || rawJenis === 'ULANGAN HARIAN';
+}
+
+export function buildRaportRowsFromEvaluasi(
+  logEvaluasi: LogEvaluasiItem[],
+  targetSemester: 'Semester 1' | 'Semester 2',
+  daftarMapel: string[] = DEFAULT_MAPEL_LIST,
+  siswaList: Array<Record<string, unknown>> = []
+): RaportRow[] {
+  const mapelList = daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST;
+  const validMapelSet = new Set(mapelList);
+  const dedupedLogs = deduplicateLogEvaluasi(logEvaluasi);
+
+  const nisnLookup = new Map<string, string>();
+  siswaList.forEach((s) => {
+    const absen = asStr(s.No_Absen ?? s.no_absen ?? s.Absen, '').trim();
+    const nama = asStr(s.Nama_Siswa ?? s.nama_siswa ?? s.Nama, '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    const nisn = asStr(s.NISN ?? s.nisn, '').trim();
+    if (nama && nisn) {
+      nisnLookup.set(`${absen}::${nama}`, nisn);
+      nisnLookup.set(nama, nisn);
+    }
+  });
+
+  interface TestEntry {
+    mapel: string;
+    skor: number;
+    rank: number;
+    timeMs: number;
+  }
+
+  interface StudentBucket {
+    No_Absen: string;
+    Nama_Siswa: string;
+    NISN: string;
+    tests: Map<string, TestEntry>;
+  }
+
+  const studentMap = new Map<string, StudentBucket>();
+
+  dedupedLogs.forEach((row) => {
+    if (normalizeSemester(row.Semester) !== targetSemester) return;
+    if (!isOfficialEvaluasiForRaport(row)) return;
+
+    const statusStr = asStr(row.Status_Koreksi).trim().toLowerCase();
+    const details = parseDetailJawaban(row.Detail_Jawaban);
+    const hasPg = details.some((d) => !isNonPgTipe(d.tipe));
+    if (statusStr.includes('menunggu') && details.length > 0 && !hasPg) {
+      return;
+    }
+
+    const rawSkor = row.Skor;
+    if (rawSkor === undefined || rawSkor === null || String(rawSkor).trim() === '') return;
+    const skor = Number(rawSkor);
+    if (Number.isNaN(skor)) return;
+
+    const absen = asStr(row.No_Absen).trim();
+    const nama = asStr(row.Nama_Siswa).trim().replace(/\s+/g, ' ');
+    if (!nama && !absen) return;
+
+    const mapel = normalizeMapelCode(row.Mapel);
+    if (!validMapelSet.has(mapel)) return;
+
+    const namaNorm = nama.toLowerCase();
+    const studentKey = `${absen}::${namaNorm}`;
+
+    let bucket = studentMap.get(studentKey);
+    if (!bucket) {
+      const nisn =
+        asStr(row.NISN).trim() ||
+        nisnLookup.get(studentKey) ||
+        nisnLookup.get(namaNorm) ||
+        '';
+      bucket = {
+        No_Absen: absen,
+        Nama_Siswa: nama,
+        NISN: nisn,
+        tests: new Map<string, TestEntry>(),
+      };
+      studentMap.set(studentKey, bucket);
+    } else if (!bucket.NISN && asStr(row.NISN).trim()) {
+      bucket.NISN = asStr(row.NISN).trim();
+    }
+
+    const normJenis = normalizeJenisTes(row.Jenis_Tes).toUpperCase();
+    const normPaket = normalizePaketSoal(row.Paket_Soal);
+    const testKey = `${mapel}::${normJenis}::${normPaket}`;
+    const rank = scoreEvalCompleteness(row);
+    const timeMs = parseTimestampMs(row.Waktu) ?? 0;
+    const prevTest = bucket.tests.get(testKey);
+
+    if (
+      !prevTest ||
+      rank > prevTest.rank ||
+      (rank === prevTest.rank && timeMs >= prevTest.timeMs)
+    ) {
+      bucket.tests.set(testKey, { mapel, skor, rank, timeMs });
+    }
+  });
+
+  const rows: RaportRow[] = [];
+
+  studentMap.forEach((bucket) => {
+    const scoresByMapel: Record<string, number[]> = {};
+    bucket.tests.forEach((t) => {
+      if (!scoresByMapel[t.mapel]) scoresByMapel[t.mapel] = [];
+      scoresByMapel[t.mapel].push(t.skor);
+    });
+
+    const row: RaportRow = {
+      No_Absen: bucket.No_Absen,
+      NISN: bucket.NISN,
+      Nama_Siswa: bucket.Nama_Siswa,
+    };
+
+    let total = 0;
+    let count = 0;
+    mapelList.forEach((m) => {
+      const list = scoresByMapel[m];
+      if (list && list.length > 0) {
+        const avg = Math.round(list.reduce((acc, n) => acc + n, 0) / list.length);
+        row[m] = avg;
+        total += avg;
+        count += 1;
+      } else {
+        row[m] = '';
+      }
+    });
+
+    if (count === 0) return;
+
+    const rata = Number((total / count).toFixed(1));
+    row.Rata_Rata = rata;
+    if (targetSemester === 'Semester 1') {
+      row.Rata_Rata_Sem_1 = rata;
+    } else {
+      row.Rata_Rata_Sem_2 = rata;
+    }
+    rows.push(row);
+  });
+
+  return rows.sort((a, b) => {
+    const numA = Number(a.No_Absen || 9999);
+    const numB = Number(b.No_Absen || 9999);
+    if (numA !== numB) return numA - numB;
+    return String(a.Nama_Siswa || '').localeCompare(String(b.Nama_Siswa || ''), 'id');
+  });
+}
+
+export function filterRaportRowsByDeleted(
+  category: 'raportSem1' | 'raportSem2',
+  rows: RaportRow[],
+  registry?: DeletedRegistry
+): RaportRow[] {
+  const reg = registry || readDeletedRegistry();
+  const deletedSet = new Set(reg[category]);
+  if (deletedSet.size === 0) return rows;
+  return rows.filter((row) => !getRaportRowSyncKeys(row).some((k) => deletedSet.has(k)));
 }
 
 export function markItemsDeleted(category: DeletedCategoryKey, keys: string[]): void {
@@ -2056,23 +2330,7 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     reg
   );
 
-  const raportSem1Raw = Array.isArray(raw.raportSem1) ? (raw.raportSem1 as RaportRow[]) : [];
-  const raportSem1Arr = filterAndPruneDeleted(
-    'raportSem1',
-    raportSem1Raw,
-    getRaportRowSyncKeys,
-    reg
-  );
-
-  const raportSem2Raw = Array.isArray(raw.raportSem2) ? (raw.raportSem2 as RaportRow[]) : [];
-  const raportSem2Arr = filterAndPruneDeleted(
-    'raportSem2',
-    raportSem2Raw,
-    getRaportRowSyncKeys,
-    reg
-  );
-
-  writeDeletedRegistry(reg);
+  const siswaArr = Array.isArray(raw.siswa) ? (raw.siswa as Array<Record<string, unknown>>) : [];
 
   const daftarMapel =
     Array.isArray(raw.daftarMapel) && raw.daftarMapel.length > 0
@@ -2084,9 +2342,37 @@ export async function fetchAllPortalData(): Promise<PortalData> {
         )
       : DEFAULT_MAPEL_LIST;
 
+  const raportSem1Computed = buildRaportRowsFromEvaluasi(
+    logEvaluasiArr,
+    'Semester 1',
+    daftarMapel,
+    siswaArr
+  );
+  const raportSem1Arr = filterAndPruneDeleted(
+    'raportSem1',
+    raportSem1Computed,
+    getRaportRowSyncKeys,
+    reg
+  );
+
+  const raportSem2Computed = buildRaportRowsFromEvaluasi(
+    logEvaluasiArr,
+    'Semester 2',
+    daftarMapel,
+    siswaArr
+  );
+  const raportSem2Arr = filterAndPruneDeleted(
+    'raportSem2',
+    raportSem2Computed,
+    getRaportRowSyncKeys,
+    reg
+  );
+
+  writeDeletedRegistry(reg);
+
   return {
     pengaturan,
-    siswa: Array.isArray(raw.siswa) ? (raw.siswa as Array<Record<string, unknown>>) : [],
+    siswa: siswaArr,
     logEvaluasi: logEvaluasiArr,
     hasilGasing: hasilGasingArr,
     administrasi: administrasiArr,

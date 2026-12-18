@@ -9,7 +9,11 @@ import { TopBar } from './components/TopBar';
 import { GuruArea, PanelGuruView } from './components/guru/PanelGuruView';
 import { DEFAULT_MAPEL_LIST } from './constants';
 import { resolveViewFromLocation, syncBrowserUrl } from './services/deepLink';
-import { fetchAllPortalData } from './services/gasApi';
+import {
+  buildRaportRowsFromEvaluasi,
+  fetchAllPortalData,
+  filterRaportRowsByDeleted,
+} from './services/gasApi';
 import {
   AdministrasiDocItem,
   AppView,
@@ -222,10 +226,21 @@ export default function App() {
 
   const handleLogEvaluasiChange = useCallback(
     (updater: LogEvaluasiItem[] | ((prev: LogEvaluasiItem[]) => LogEvaluasiItem[])) => {
-      setData((prev) => ({
-        ...prev,
-        logEvaluasi: typeof updater === 'function' ? updater(prev.logEvaluasi) : updater,
-      }));
+      setData((prev) => {
+        const nextLogs = typeof updater === 'function' ? updater(prev.logEvaluasi) : updater;
+        return {
+          ...prev,
+          logEvaluasi: nextLogs,
+          raportSem1: filterRaportRowsByDeleted(
+            'raportSem1',
+            buildRaportRowsFromEvaluasi(nextLogs, 'Semester 1', prev.daftarMapel, prev.siswa)
+          ),
+          raportSem2: filterRaportRowsByDeleted(
+            'raportSem2',
+            buildRaportRowsFromEvaluasi(nextLogs, 'Semester 2', prev.daftarMapel, prev.siswa)
+          ),
+        };
+      });
     },
     []
   );
