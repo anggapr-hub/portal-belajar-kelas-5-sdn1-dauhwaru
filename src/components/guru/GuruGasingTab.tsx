@@ -4,6 +4,8 @@ import {
   Clock,
   Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   PauseCircle,
   PenTool,
@@ -46,6 +48,9 @@ import { GasingAnnotationModal } from './GasingAnnotationModal';
 interface GuruGasingTabProps {
   gasingSoal: GasingSoalItem[];
   hasilGasing: HasilGasingItem[];
+  hideHasilGasingSiswa?: boolean;
+  savingHideHasilGasing?: boolean;
+  onToggleHideHasilGasing?: () => void;
   onGasingSoalChange?: (
     updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])
   ) => void;
@@ -59,6 +64,9 @@ interface GuruGasingTabProps {
 export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   gasingSoal,
   hasilGasing,
+  hideHasilGasingSiswa = true,
+  savingHideHasilGasing = false,
+  onToggleHideHasilGasing,
   onGasingSoalChange,
   onHasilGasingChange,
   onRefreshData,
@@ -533,6 +541,36 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             <CheckCircle2 className={`w-3.5 h-3.5 ${statusFilter === 'sudah' ? 'text-white' : 'text-[#059669]'}`} />
             <span>Sudah Dikoreksi: {sudahDikoreksiCount}</span>
           </button>
+          {onToggleHideHasilGasing && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!hideHasilGasingSiswa}
+              disabled={savingHideHasilGasing}
+              onClick={onToggleHideHasilGasing}
+              title={
+                hideHasilGasingSiswa
+                  ? 'Klik untuk menampilkan hasil koreksi GASING ke halaman siswa'
+                  : 'Klik untuk menyembunyikan hasil koreksi GASING dari halaman siswa'
+              }
+              className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 transition-colors disabled:opacity-60 ${
+                hideHasilGasingSiswa
+                  ? 'bg-amber-50 text-amber-900 border-amber-300 shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-amber-100/80'
+                  : 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(5,150,105,0.28)] hover:bg-[#047857]'
+              }`}
+            >
+              {hideHasilGasingSiswa ? (
+                <EyeOff className="w-3.5 h-3.5 text-amber-700" />
+              ) : (
+                <Eye className="w-3.5 h-3.5 text-white" />
+              )}
+              <span>
+                {hideHasilGasingSiswa
+                  ? 'Hasil Siswa: Disembunyikan'
+                  : 'Tampilkan Hasil Koreksi GASING: AKTIF'}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 

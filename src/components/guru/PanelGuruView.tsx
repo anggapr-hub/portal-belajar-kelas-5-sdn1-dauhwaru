@@ -265,7 +265,9 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       await onRefreshData();
       onNotify(
         'success',
-        nextVal ? 'Detail koreksi GASING disembunyikan' : 'Detail koreksi GASING dirilis ke siswa',
+        nextVal
+          ? 'Hasil koreksi GASING disembunyikan dari siswa'
+          : 'Hasil koreksi GASING kini ditampilkan ke siswa',
         nextVal
           ? 'Nilai, catatan, dan foto koreksi disembunyikan di halaman Cek Hasil GASING siswa.'
           : 'Siswa kini dapat melihat nilai, catatan, dan foto koreksi di halaman Cek Hasil GASING.'
@@ -907,6 +909,9 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                     <GuruGasingTab
                       gasingSoal={data.gasingSoal}
                       hasilGasing={data.hasilGasing}
+                      hideHasilGasingSiswa={sembunyikanHasilGasing}
+                      savingHideHasilGasing={savingHideGasing}
+                      onToggleHideHasilGasing={handleToggleHideGasing}
                       onGasingSoalChange={onGasingSoalChange}
                       onHasilGasingChange={onHasilGasingChange}
                       onRefreshData={onRefreshData}
