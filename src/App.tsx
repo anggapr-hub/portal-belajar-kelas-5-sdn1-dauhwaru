@@ -320,14 +320,16 @@ export default function App() {
     <div
       className={`min-h-screen flex flex-col bg-pastel-canvas ${VIEW_BACKGROUNDS[activeView]}`}
     >
-      <TopBar
-        activeView={activeView}
-        onNavigate={handleNavigate}
-        onRefresh={() => refreshData(false)}
-        syncStatus={syncStatus}
-        lastSyncText={lastSyncText}
-        examLocked={examLocked}
-      />
+      {!examLocked && (
+        <TopBar
+          activeView={activeView}
+          onNavigate={handleNavigate}
+          onRefresh={() => refreshData(false)}
+          syncStatus={syncStatus}
+          lastSyncText={lastSyncText}
+          examLocked={examLocked}
+        />
+      )}
 
       <main className="flex-1">
         <div key={activeView} className="animate-view-enter">
@@ -399,11 +401,13 @@ export default function App() {
         </button>
       )}
 
-      <footer className="no-print border-t border-slate-200/60 bg-white/50 backdrop-blur-xs mt-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-xs text-slate-600">
-          © I G N Pt. Angga Pr.
-        </div>
-      </footer>
+      {!examLocked && (
+        <footer className="no-print border-t border-slate-200/60 bg-white/50 backdrop-blur-xs mt-10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-xs text-slate-600">
+            © I G N Pt. Angga Pr.
+          </div>
+        </footer>
+      )}
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>

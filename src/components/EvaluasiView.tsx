@@ -10,6 +10,7 @@ import {
   Clock,
   Eye,
   KeyRound,
+  LayoutGrid,
   Lock,
   Maximize2,
   Search,
@@ -147,6 +148,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [currentIdx, setCurrentIdx] = useState(0);
   const [passageExpanded, setPassageExpanded] = useState(true);
+  const [showQuickNav, setShowQuickNav] = useState(false);
   const [violations, setViolations] = useState(0);
   const [examDeadlineMs, setExamDeadlineMs] = useState<number | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
@@ -450,10 +452,21 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           ...prev.filter((r) => r.ID_Hasil !== idHasil),
         ]);
 
-        if (document.fullscreenElement && document.exitFullscreen) {
-          document.exitFullscreen().catch(() => {});
+        const docAny = document as Document & {
+          webkitFullscreenElement?: Element | null;
+          webkitExitFullscreen?: () => Promise<void> | void;
+        };
+        if (docAny.fullscreenElement && docAny.exitFullscreen) {
+          docAny.exitFullscreen().catch(() => {});
+        } else if (docAny.webkitFullscreenElement && docAny.webkitExitFullscreen) {
+          try {
+            docAny.webkitExitFullscreen();
+          } catch {
+            // Ignore exit fullscreen errors
+          }
         }
 
+        setShowQuickNav(false);
         setExamStarted(false);
         setExamDeadlineMs(null);
         setRemainingSeconds(null);
@@ -634,11 +647,20 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
       };
     });
 
-    if (strictMode && document.documentElement.requestFullscreen) {
+    const docEl = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    if (docEl.requestFullscreen) {
       try {
-        await document.documentElement.requestFullscreen();
+        await docEl.requestFullscreen();
       } catch {
-        // Ignore fullscreen rejection inside sandboxed iframes
+        // Fallback CSS full-viewport bila browser HP atau iframe menolak fullscreen
+      }
+    } else if (docEl.webkitRequestFullscreen) {
+      try {
+        await docEl.webkitRequestFullscreen();
+      } catch {
+        // Fallback CSS full-viewport
       }
     }
 
@@ -646,6 +668,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     setAnswers({});
     setCurrentIdx(0);
     setPassageExpanded(true);
+    setShowQuickNav(false);
     setViolations(0);
     violationsRef.current = 0;
     timeoutTriggeredRef.current = false;
@@ -660,6 +683,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     setLastResult(null);
     setExamStarted(true);
     onExamLockChange(true);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const filteredHasil = useMemo(() => {
@@ -694,119 +718,206 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
       (p) => (answers[p.uid] || '').trim() !== ''
     ).length;
 
+    const progressPercent = Math.round((answeredCount / preparedQuestions.length) * 100);
+
     return (
       <div
         onCopy={(e) => strictMode && e.preventDefault()}
         onPaste={(e) => strictMode && e.preventDefault()}
         onCut={(e) => strictMode && e.preventDefault()}
         onContextMenu={(e) => strictMode && e.preventDefault()}
-        className={`max-w-4xl mx-auto px-4 sm:px-6 py-8 ${strictMode ? 'select-none' : ''}`}
+        className={`min-h-[100dvh] w-full flex flex-col bg-pastel-evaluasi ${
+          strictMode ? 'select-none' : ''
+        }`}
       >
-        {/* Exam Top Status Bar */}
-        <div className="surface-card rounded-2xl p-4 sm:p-5 mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold text-blue-700">
-              {semester} · {jenisTes} · {getMapelLabel(selectedMapel)} · {selectedPaket}
-            </p>
-            <h1 className="text-lg font-bold text-slate-900">
-              {namaSiswa} (Absen {noAbsen})
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
-            {remainingSeconds !== null && (
-              <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-mono font-bold tabular-nums ${
-                  remainingSeconds <= 300
-                    ? 'bg-rose-600 border-rose-700 text-white animate-pulse'
-                    : 'bg-slate-900 border-slate-800 text-white'
-                }`}
-              >
-                <Clock className="w-4 h-4" />
-                <span>Sisa Waktu: {formatCountdown(remainingSeconds)}</span>
-              </span>
-            )}
-            <span className="px-3 py-1 rounded-full bg-blue-50 border border-blue-200 font-mono font-bold tabular-nums text-blue-800">
-              {answeredCount}/{preparedQuestions.length} Terjawab
-            </span>
-            {strictMode && (
-              <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-bold tabular-nums ${
-                  violations > 0
-                    ? 'bg-rose-50 border-rose-200 text-rose-700'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                }`}
-              >
-                <ShieldAlert className="w-4 h-4" />
-                Pelanggaran Tab: {violations}/3
-              </span>
-            )}
-          </div>
-        </div>
-
-        {remainingSeconds !== null && remainingSeconds > 0 && remainingSeconds <= 300 && (
-          <div className="mb-5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-rose-800">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>
-              Sisa waktu kurang dari 5 menit ({formatCountdown(remainingSeconds)}). Jawaban akan terkirim otomatis saat waktu habis.
-            </span>
-          </div>
-        )}
-
-        {/* Question Card */}
-        <div ref={questionCardRef} className="surface-card rounded-2xl p-6 sm:p-8 mb-6 scroll-mt-24">
-          <div className="flex items-center justify-between gap-3 mb-4 pb-4 border-b border-slate-100">
-            <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-800 tabular-nums">
-              Soal {currentIdx + 1}/{preparedQuestions.length} ·{' '}
-              {isNonPgTipe(currentQ.Tipe_Soal) ? currentQ.Tipe_Soal : 'Pilihan Ganda'}
-            </span>
-            {currentQ.Kisi_Kisi && (
-              <span className="text-xs text-slate-500 truncate max-w-xs" title={currentQ.Kisi_Kisi}>
-                Indikator: {currentQ.Kisi_Kisi}
-              </span>
-            )}
-          </div>
-
-          {(() => {
-            const teksBacaan = currentItem.teksBacaan || resolveSoalTeksBacaan(currentQ);
-            if (isWacanaEmpty(teksBacaan)) return null;
-            return (
-              <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50/60 overflow-hidden">
-                <div className="px-4 py-2.5 bg-indigo-100/70 border-b border-indigo-200/80 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <BookOpen className="w-4 h-4 text-indigo-700 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-indigo-900">Teks Bacaan / Wacana</p>
-                      <p className="text-[11px] text-indigo-700/90">
-                        Baca teks berikut sebelum menjawab pertanyaan ini.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPassageExpanded((prev) => !prev)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-indigo-800 hover:bg-indigo-50 shrink-0 ui-smooth"
-                  >
-                    <span>{passageExpanded ? 'Lipat Bacaan' : 'Baca Lengkap'}</span>
-                    {passageExpanded ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </div>
-                {passageExpanded && (
-                  <div className="p-4 max-h-60 sm:max-h-72 overflow-y-auto text-sm sm:text-[15px] text-slate-800 leading-relaxed">
-                    <FormattedWacana content={teksBacaan} />
-                  </div>
-                )}
+        {/* Minimal Sticky Top Exam Bar */}
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-xs">
+          <div className="max-w-4xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] sm:text-xs font-bold text-indigo-800 tabular-nums shrink-0">
+                  Soal {currentIdx + 1}/{preparedQuestions.length}
+                </span>
+                <span className="text-[11px] sm:text-xs font-bold text-slate-800 truncate">
+                  {getMapelLabel(selectedMapel)} · {namaSiswa} ({noAbsen})
+                </span>
               </div>
-            );
-          })()}
+              <div className="mt-1.5 flex items-center gap-2">
+                <div className="flex-1 h-1.5 rounded-full bg-slate-200 overflow-hidden max-w-[180px] sm:max-w-[240px]">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-600 font-mono tabular-nums shrink-0">
+                  {answeredCount}/{preparedQuestions.length} terjawab
+                </span>
+              </div>
+            </div>
 
-          <p className="text-base sm:text-lg font-medium text-slate-900 leading-relaxed whitespace-pre-line mb-6">
-            {currentQ.Pertanyaan}
-          </p>
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {remainingSeconds !== null && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] sm:text-xs font-mono font-bold tabular-nums ${
+                    remainingSeconds <= 300
+                      ? 'bg-rose-600 border-rose-700 text-white animate-pulse'
+                      : 'bg-slate-900 border-slate-800 text-white'
+                  }`}
+                >
+                  <Clock className="w-3.5 h-3.5 shrink-0" />
+                  <span>{formatCountdown(remainingSeconds)}</span>
+                </span>
+              )}
+              {strictMode && (
+                <span
+                  className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold tabular-nums ${
+                    violations > 0
+                      ? 'bg-rose-50 border-rose-200 text-rose-700'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  }`}
+                  title="Batas pindah tab"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                  <span>{violations}/3</span>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowQuickNav((prev) => !prev)}
+                aria-expanded={showQuickNav}
+                aria-label="Navigasi nomor soal"
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold ui-smooth ${
+                  showQuickNav
+                    ? 'bg-blue-700 text-white border-blue-700'
+                    : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                {showQuickNav ? (
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span className="hidden sm:inline">Navigasi</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Slide-down Quick Question Navigator */}
+          {showQuickNav && (
+            <div className="border-t border-slate-200 bg-slate-50/95">
+              <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600">
+                  <span>
+                    {semester} · {jenisTes} · {selectedPaket}
+                  </span>
+                  {strictMode && (
+                    <span
+                      className={`sm:hidden inline-flex items-center gap-1 font-bold ${
+                        violations > 0 ? 'text-rose-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      Pelanggaran: {violations}/3
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto overscroll-contain">
+                  {preparedQuestions.map((p, idx) => {
+                    const isAnswered = (answers[p.uid] || '').trim() !== '';
+                    const isCurrent = idx === currentIdx;
+                    return (
+                      <button
+                        key={`quick-${p.uid}`}
+                        type="button"
+                        onClick={() => {
+                          goToQuestion(idx);
+                          setShowQuickNav(false);
+                        }}
+                        className={`w-9 h-9 rounded-lg text-xs font-bold tabular-nums border ui-smooth ${
+                          isAnswered
+                            ? isCurrent
+                              ? 'bg-[#059669] text-white border-[#047857] ring-2 ring-[#2563EB]'
+                              : 'bg-[#059669] text-white border-[#047857]'
+                            : isCurrent
+                            ? 'bg-[#2563EB] text-white border-[#1D4ED8] ring-2 ring-[#93C5FD]'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </header>
+
+        {/* Scrollable Exam Body (no fixed bottom bar blocking content) */}
+        <div className="flex-1 w-full max-w-4xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-10">
+          {remainingSeconds !== null && remainingSeconds > 0 && remainingSeconds <= 300 && (
+            <div className="mb-4 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-rose-800">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                Sisa waktu kurang dari 5 menit ({formatCountdown(remainingSeconds)}). Jawaban akan terkirim otomatis saat waktu habis.
+              </span>
+            </div>
+          )}
+
+          {/* Question Card */}
+          <div ref={questionCardRef} className="surface-card rounded-2xl p-4 sm:p-8 mb-5 scroll-mt-24">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3.5 border-b border-slate-100">
+              <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-800 tabular-nums">
+                Soal {currentIdx + 1}/{preparedQuestions.length} ·{' '}
+                {isNonPgTipe(currentQ.Tipe_Soal) ? currentQ.Tipe_Soal : 'Pilihan Ganda'}
+              </span>
+              {currentQ.Kisi_Kisi && (
+                <span className="text-xs text-slate-500 truncate max-w-xs" title={currentQ.Kisi_Kisi}>
+                  Indikator: {currentQ.Kisi_Kisi}
+                </span>
+              )}
+            </div>
+
+            {(() => {
+              const teksBacaan = currentItem.teksBacaan || resolveSoalTeksBacaan(currentQ);
+              if (isWacanaEmpty(teksBacaan)) return null;
+              return (
+                <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50/60 overflow-hidden">
+                  <div className="px-3.5 sm:px-4 py-2.5 bg-indigo-100/70 border-b border-indigo-200/80 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <BookOpen className="w-4 h-4 text-indigo-700 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-indigo-900">Teks Bacaan / Wacana</p>
+                        <p className="text-[11px] text-indigo-700/90">
+                          Baca teks berikut sebelum menjawab pertanyaan ini.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPassageExpanded((prev) => !prev)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-indigo-800 hover:bg-indigo-50 shrink-0 ui-smooth"
+                    >
+                      <span>{passageExpanded ? 'Lipat Bacaan' : 'Baca Lengkap'}</span>
+                      {passageExpanded ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  {passageExpanded && (
+                    <div className="p-3.5 sm:p-4 max-h-[48dvh] sm:max-h-[55dvh] overflow-y-auto overscroll-contain text-sm sm:text-[15px] text-slate-800 leading-relaxed">
+                      <FormattedWacana content={teksBacaan} />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            <p className="text-base sm:text-lg font-medium text-slate-900 leading-relaxed whitespace-pre-line mb-5">
+              {currentQ.Pertanyaan}
+            </p>
 
           {currentQ.Gambar_URL && (
             <div className="mb-6">
@@ -954,6 +1065,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               )}
             </div>
           </div>
+        </div>
         </div>
       </div>
     );
