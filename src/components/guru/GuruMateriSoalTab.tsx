@@ -165,6 +165,102 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     [soal, selectedMapel, filterSemesterSoal]
   );
 
+  const materiRecapByMapel = useMemo(() => {
+    const order = new Set<string>(mapelOptions.map((c) => normalizeMapelCode(c)));
+    materi.forEach((m) => order.add(normalizeMapelCode(m.Mapel)));
+    const map = new Map<
+      string,
+      {
+        code: string;
+        total: number;
+        sem1: number;
+        sem2: number;
+        aktif: number;
+      }
+    >();
+    order.forEach((code) => {
+      map.set(code, { code, total: 0, sem1: 0, sem2: 0, aktif: 0 });
+    });
+    materi.forEach((m) => {
+      const code = normalizeMapelCode(m.Mapel);
+      const entry = map.get(code) || { code, total: 0, sem1: 0, sem2: 0, aktif: 0 };
+      entry.total += 1;
+      const sem = normalizeSemester(m.Semester);
+      if (sem === 'Semester 1') entry.sem1 += 1;
+      else if (sem === 'Semester 2') entry.sem2 += 1;
+      if ((m.Status || 'Aktif').toLowerCase() !== 'nonaktif') entry.aktif += 1;
+      map.set(code, entry);
+    });
+    return Array.from(map.values()).sort((a, b) => {
+      if ((a.total > 0) !== (b.total > 0)) return a.total > 0 ? -1 : 1;
+      return b.total - a.total;
+    });
+  }, [materi, mapelOptions]);
+
+  const soalRecapByMapel = useMemo(() => {
+    const jenisOrder: Record<string, number> = { UH: 1, STS: 2, SAS: 3, SAT: 4 };
+    const order = new Set<string>(mapelOptions.map((c) => normalizeMapelCode(c)));
+    soal.forEach((s) => order.add(normalizeMapelCode(s.Mapel)));
+    const map = new Map<
+      string,
+      {
+        code: string;
+        total: number;
+        sem1: number;
+        sem2: number;
+        jenisSet: Set<string>;
+        paketSet: Set<string>;
+      }
+    >();
+    order.forEach((code) => {
+      map.set(code, {
+        code,
+        total: 0,
+        sem1: 0,
+        sem2: 0,
+        jenisSet: new Set(),
+        paketSet: new Set(),
+      });
+    });
+    soal.forEach((s) => {
+      const code = normalizeMapelCode(s.Mapel);
+      const entry = map.get(code) || {
+        code,
+        total: 0,
+        sem1: 0,
+        sem2: 0,
+        jenisSet: new Set<string>(),
+        paketSet: new Set<string>(),
+      };
+      entry.total += 1;
+      const sem = normalizeSemester(s.Semester);
+      if (sem === 'Semester 1') entry.sem1 += 1;
+      else if (sem === 'Semester 2') entry.sem2 += 1;
+      const jt = (normalizeJenisTes(s.Jenis_Tes) || 'UH').toUpperCase();
+      if (jt === 'UH' || jt === 'STS' || jt === 'SAS' || jt === 'SAT') {
+        entry.jenisSet.add(jt);
+      }
+      const pkt = normalizePaketSoal(s.Paket_Soal);
+      entry.paketSet.add(`${sem}::${jt}::${pkt}`);
+      map.set(code, entry);
+    });
+    return Array.from(map.values())
+      .map((item) => ({
+        code: item.code,
+        total: item.total,
+        sem1: item.sem1,
+        sem2: item.sem2,
+        jenisList: Array.from(item.jenisSet).sort(
+          (a, b) => (jenisOrder[a] || 99) - (jenisOrder[b] || 99)
+        ),
+        paketCount: item.paketSet.size,
+      }))
+      .sort((a, b) => {
+        if ((a.total > 0) !== (b.total > 0)) return a.total > 0 ? -1 : 1;
+        return b.total - a.total;
+      });
+  }, [soal, mapelOptions]);
+
   const paketSummaryList = useMemo(() => {
     const jenisOrder: Record<string, number> = { UH: 1, STS: 2, SAS: 3, SAT: 4, SEMUA: 5 };
     const map = new Map<
@@ -834,125 +930,291 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     <div className="space-y-6">
       {/* Mapel & Semester Selector */}
       {mode === 'materi' ? (
-        <div className="surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
-          <div className="lg:col-span-5">
-            <label
-              htmlFor="guru-materi-mapel"
-              className="block text-xs font-bold text-[#475569] mb-1.5"
-            >
-              Mata Pelajaran (Tab 03_Materi_Pembelajaran)
-            </label>
-            <select
-              id="guru-materi-mapel"
-              value={selectedMapel}
-              onChange={(e) => {
-                setSelectedMapel(e.target.value);
-                if (materiForm.ID_Materi) resetMateriForm();
-                void onRefreshData();
-              }}
-              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-sky-600 focus:bg-white"
-            >
-              {mapelOptions.map((code) => (
-                <option key={code} value={code}>
-                  {getMapelLabel(code)}
-                </option>
-              ))}
-            </select>
+        <div className="space-y-3">
+          <div className="surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+            <div className="lg:col-span-5">
+              <label
+                htmlFor="guru-materi-mapel"
+                className="block text-xs font-bold text-[#475569] mb-1.5"
+              >
+                Mata Pelajaran (Tab 03_Materi_Pembelajaran)
+              </label>
+              <select
+                id="guru-materi-mapel"
+                value={selectedMapel}
+                onChange={(e) => {
+                  setSelectedMapel(e.target.value);
+                  if (materiForm.ID_Materi) resetMateriForm();
+                  void onRefreshData();
+                }}
+                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-sky-600 focus:bg-white"
+              >
+                {mapelOptions.map((code) => (
+                  <option key={code} value={code}>
+                    {getMapelLabel(code)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-4">
+              <label
+                htmlFor="guru-materi-semester"
+                className="block text-xs font-bold text-[#475569] mb-1.5"
+              >
+                Semester
+              </label>
+              <select
+                id="guru-materi-semester"
+                value={filterSemesterMateri}
+                onChange={(e) => {
+                  const nextSem = e.target.value as 'Semester 1' | 'Semester 2';
+                  setFilterSemesterMateri(nextSem);
+                  if (!materiForm.ID_Materi) {
+                    setMateriForm((prev) => ({ ...prev, Semester: nextSem }));
+                  }
+                  void onRefreshData();
+                }}
+                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-sky-600 focus:bg-white"
+              >
+                <option value="Semester 1">Semester 1</option>
+                <option value="Semester 2">Semester 2</option>
+              </select>
+            </div>
+
+            <div className="lg:col-span-3 flex items-center justify-between sm:justify-end gap-2 px-3.5 py-2.5 rounded-xl bg-sky-50/80 border border-sky-200 text-xs font-bold text-sky-900 tabular-nums">
+              <span>Total Materi: {filteredMateri.length}</span>
+              <span>·</span>
+              <span>
+                Aktif: {filteredMateri.filter((m) => (m.Status || 'Aktif').toLowerCase() !== 'nonaktif').length}
+              </span>
+            </div>
           </div>
 
-          <div className="lg:col-span-4">
-            <label
-              htmlFor="guru-materi-semester"
-              className="block text-xs font-bold text-[#475569] mb-1.5"
-            >
-              Semester
-            </label>
-            <select
-              id="guru-materi-semester"
-              value={filterSemesterMateri}
-              onChange={(e) => {
-                const nextSem = e.target.value as 'Semester 1' | 'Semester 2';
-                setFilterSemesterMateri(nextSem);
-                if (!materiForm.ID_Materi) {
-                  setMateriForm((prev) => ({ ...prev, Semester: nextSem }));
-                }
-                void onRefreshData();
-              }}
-              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-sky-600 focus:bg-white"
-            >
-              <option value="Semester 1">Semester 1</option>
-              <option value="Semester 2">Semester 2</option>
-            </select>
-          </div>
-
-          <div className="lg:col-span-3 flex items-center justify-between sm:justify-end gap-2 px-3.5 py-2.5 rounded-xl bg-sky-50/80 border border-sky-200 text-xs font-bold text-sky-900 tabular-nums">
-            <span>Total Materi: {filteredMateri.length}</span>
-            <span>·</span>
-            <span>
-              Aktif: {filteredMateri.filter((m) => (m.Status || 'Aktif').toLowerCase() !== 'nonaktif').length}
-            </span>
+          {/* Strip Rekap Per Mapel - Materi Ajar */}
+          <div className="surface-card rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-sky-800">
+                Rekap Materi per Mapel ({materiRecapByMapel.filter((r) => r.total > 0).length} mapel terisi)
+              </p>
+              <span className="text-[11px] text-slate-500 font-medium tabular-nums">
+                Total: {materi.length} materi
+              </span>
+            </div>
+            <div className="flex items-stretch gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+              {materiRecapByMapel.map((rec) => {
+                const isSelected = normalizeMapelCode(selectedMapel) === rec.code;
+                const hasData = rec.total > 0;
+                const semTag =
+                  rec.sem1 > 0 && rec.sem2 > 0
+                    ? 'S1/S2'
+                    : rec.sem1 > 0
+                    ? 'S1'
+                    : rec.sem2 > 0
+                    ? 'S2'
+                    : '-';
+                return (
+                  <button
+                    key={rec.code}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMapel(rec.code);
+                      if (
+                        rec.total > 0 &&
+                        filterSemesterMateri === 'Semester 1' &&
+                        rec.sem1 === 0 &&
+                        rec.sem2 > 0
+                      ) {
+                        setFilterSemesterMateri('Semester 2');
+                      } else if (
+                        rec.total > 0 &&
+                        filterSemesterMateri === 'Semester 2' &&
+                        rec.sem2 === 0 &&
+                        rec.sem1 > 0
+                      ) {
+                        setFilterSemesterMateri('Semester 1');
+                      }
+                      if (materiForm.ID_Materi) resetMateriForm();
+                    }}
+                    className={`shrink-0 sm:shrink text-left rounded-xl border px-3 py-1.5 transition-colors ${
+                      isSelected
+                        ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
+                        : hasData
+                        ? 'bg-sky-50/80 text-slate-900 border-sky-200 hover:bg-sky-100/80 hover:border-sky-300'
+                        : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+                      <span className="text-xs font-bold">{getMapelLabel(rec.code)}</span>
+                      <span
+                        className={`text-[11px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : hasData
+                            ? 'bg-sky-200/75 text-sky-900'
+                            : 'bg-slate-200/70 text-slate-600'
+                        }`}
+                      >
+                        {rec.total}
+                      </span>
+                    </div>
+                    <p
+                      className={`text-[10px] font-semibold whitespace-nowrap mt-0.5 tabular-nums ${
+                        isSelected
+                          ? 'text-sky-100'
+                          : hasData
+                          ? 'text-sky-800'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {hasData ? `Sem ${semTag} · ${rec.aktif} aktif` : 'Belum ada materi'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       ) : (
-        <div className="surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
-          <div className="lg:col-span-5">
-            <label
-              htmlFor="guru-banksoal-mapel"
-              className="block text-xs font-bold text-[#475569] mb-1.5"
-            >
-              Mata Pelajaran (Tab 02_Bank_Soal_Mapel)
-            </label>
-            <select
-              id="guru-banksoal-mapel"
-              value={selectedMapel}
-              onChange={(e) => {
-                setSelectedMapel(e.target.value);
-                setFilterPaketKey('ALL');
-                if (editingSoalId || soalForm.ID_Soal) resetSoalForm();
-                void onRefreshData();
-              }}
-              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
-            >
-              {mapelOptions.map((code) => (
-                <option key={code} value={code}>
-                  {getMapelLabel(code)}
-                </option>
-              ))}
-            </select>
+        <div className="space-y-3">
+          <div className="surface-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+            <div className="lg:col-span-5">
+              <label
+                htmlFor="guru-banksoal-mapel"
+                className="block text-xs font-bold text-[#475569] mb-1.5"
+              >
+                Mata Pelajaran (Tab 02_Bank_Soal_Mapel)
+              </label>
+              <select
+                id="guru-banksoal-mapel"
+                value={selectedMapel}
+                onChange={(e) => {
+                  setSelectedMapel(e.target.value);
+                  setFilterPaketKey('ALL');
+                  if (editingSoalId || soalForm.ID_Soal) resetSoalForm();
+                  void onRefreshData();
+                }}
+                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
+              >
+                {mapelOptions.map((code) => (
+                  <option key={code} value={code}>
+                    {getMapelLabel(code)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="lg:col-span-4">
+              <label
+                htmlFor="guru-banksoal-semester"
+                className="block text-xs font-bold text-[#475569] mb-1.5"
+              >
+                Semester
+              </label>
+              <select
+                id="guru-banksoal-semester"
+                value={filterSemesterSoal}
+                onChange={(e) => {
+                  const nextSem = e.target.value as 'Semester 1' | 'Semester 2';
+                  setFilterSemesterSoal(nextSem);
+                  setFilterPaketKey('ALL');
+                  if (!editingSoalId) {
+                    setSoalForm((prev) => ({ ...prev, Semester: nextSem }));
+                  }
+                  void onRefreshData();
+                }}
+                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
+              >
+                <option value="Semester 1">Semester 1</option>
+                <option value="Semester 2">Semester 2</option>
+              </select>
+            </div>
+
+            <div className="lg:col-span-3 flex items-center justify-between sm:justify-end gap-2 px-3.5 py-2.5 rounded-xl bg-violet-50/80 border border-violet-200 text-xs font-bold text-violet-900 tabular-nums">
+              <span>Total Paket: {paketSummaryList.length}</span>
+              <span>·</span>
+              <span>
+                Aktif: {paketSummaryList.filter((p) => p.activeCount > 0).length}
+              </span>
+            </div>
           </div>
 
-          <div className="lg:col-span-4">
-            <label
-              htmlFor="guru-banksoal-semester"
-              className="block text-xs font-bold text-[#475569] mb-1.5"
-            >
-              Semester
-            </label>
-            <select
-              id="guru-banksoal-semester"
-              value={filterSemesterSoal}
-              onChange={(e) => {
-                const nextSem = e.target.value as 'Semester 1' | 'Semester 2';
-                setFilterSemesterSoal(nextSem);
-                setFilterPaketKey('ALL');
-                if (!editingSoalId) {
-                  setSoalForm((prev) => ({ ...prev, Semester: nextSem }));
-                }
-                void onRefreshData();
-              }}
-              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
-            >
-              <option value="Semester 1">Semester 1</option>
-              <option value="Semester 2">Semester 2</option>
-            </select>
-          </div>
-
-          <div className="lg:col-span-3 flex items-center justify-between sm:justify-end gap-2 px-3.5 py-2.5 rounded-xl bg-violet-50/80 border border-violet-200 text-xs font-bold text-violet-900 tabular-nums">
-            <span>Total Paket: {paketSummaryList.length}</span>
-            <span>·</span>
-            <span>
-              Aktif: {paketSummaryList.filter((p) => p.activeCount > 0).length}
-            </span>
+          {/* Strip Rekap Per Mapel - Bank Soal & Kisi */}
+          <div className="surface-card rounded-2xl px-3.5 py-2.5 sm:px-4 sm:py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-violet-800">
+                Rekap Bank Soal per Mapel ({soalRecapByMapel.filter((r) => r.total > 0).length} mapel terisi)
+              </p>
+              <span className="text-[11px] text-slate-500 font-medium tabular-nums">
+                Total: {soal.length} soal
+              </span>
+            </div>
+            <div className="flex items-stretch gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+              {soalRecapByMapel.map((rec) => {
+                const isSelected = normalizeMapelCode(selectedMapel) === rec.code;
+                const hasData = rec.total > 0;
+                const jenisText = rec.jenisList.length > 0 ? rec.jenisList.join('/') : '-';
+                return (
+                  <button
+                    key={rec.code}
+                    type="button"
+                    onClick={() => {
+                      setSelectedMapel(rec.code);
+                      setFilterPaketKey('ALL');
+                      if (
+                        rec.total > 0 &&
+                        filterSemesterSoal === 'Semester 1' &&
+                        rec.sem1 === 0 &&
+                        rec.sem2 > 0
+                      ) {
+                        setFilterSemesterSoal('Semester 2');
+                      } else if (
+                        rec.total > 0 &&
+                        filterSemesterSoal === 'Semester 2' &&
+                        rec.sem2 === 0 &&
+                        rec.sem1 > 0
+                      ) {
+                        setFilterSemesterSoal('Semester 1');
+                      }
+                      if (editingSoalId || soalForm.ID_Soal) resetSoalForm();
+                    }}
+                    className={`shrink-0 sm:shrink text-left rounded-xl border px-3 py-1.5 transition-colors ${
+                      isSelected
+                        ? 'bg-violet-700 text-white border-violet-700 shadow-xs'
+                        : hasData
+                        ? 'bg-violet-50/80 text-slate-900 border-violet-200 hover:bg-violet-100/80 hover:border-violet-300'
+                        : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+                      <span className="text-xs font-bold">{getMapelLabel(rec.code)}</span>
+                      <span
+                        className={`text-[11px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : hasData
+                            ? 'bg-violet-200/75 text-violet-900'
+                            : 'bg-slate-200/70 text-slate-600'
+                        }`}
+                      >
+                        {rec.total}
+                      </span>
+                    </div>
+                    <p
+                      className={`text-[10px] font-semibold whitespace-nowrap mt-0.5 tabular-nums ${
+                        isSelected
+                          ? 'text-violet-100'
+                          : hasData
+                          ? 'text-violet-800'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {hasData ? `${jenisText} · ${rec.paketCount} paket` : 'Belum ada soal'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

@@ -144,7 +144,7 @@ var HEADERS = {
 };
 
 function setupAwal() {
-  var env = ensureWorkspace_();
+  var env = ensureWorkspace_(true);
   return jsonResponse_({
     success: true,
     message: 'Struktur Drive & Spreadsheet Portal Kelas 5 siap digunakan.',
@@ -167,7 +167,7 @@ function doGet(e) {
       return setupAwal();
     }
 
-    var env = ensureWorkspace_();
+    var env = ensureWorkspace_(false);
 
     if (action === 'getMateri') {
       var mapelParam = String(params.mapel || params.Mapel || '').trim();
@@ -198,7 +198,14 @@ function doPost(e) {
       throw new Error('Parameter action tidak ditemukan.');
     }
 
-    var env = ensureWorkspace_();
+    var needsDriveFolders =
+      (action === 'upsertMateri' && Boolean(payload.fileBase64)) ||
+      (action === 'upsertSoal' && Boolean(payload.fileBase64) && payload.skipDriveUpload !== true) ||
+      action === 'submitGasingSiswa' ||
+      action === 'gradeGasingGuru' ||
+      action === 'uploadAdminDoc';
+
+    var env = ensureWorkspace_(needsDriveFolders);
     var result = {};
 
     switch (action) {
@@ -285,7 +292,84 @@ function doPost(e) {
  * INISIALISASI WORKSPACE DRIVE & SPREADSHEET
  * ========================================================================== */
 
-function ensureWorkspace_() {
+var WORKSPACE_IDS_PROP_KEY = 'PORTAL_WORKSPACE_IDS_V1';
+
+function openCachedWorkspace_(needFolders) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var raw = props.getProperty(WORKSPACE_IDS_PROP_KEY);
+    if (!raw) return null;
+    var ids = JSON.parse(raw);
+    if (!ids || !ids.ssMaster || !ids.ssAdmin || !ids.ssMateri || !ids.ssBankSoal) return null;
+
+    var ssMaster = SpreadsheetApp.openById(ids.ssMaster);
+    var ssAdmin = SpreadsheetApp.openById(ids.ssAdmin);
+    var ssMateri = SpreadsheetApp.openById(ids.ssMateri);
+    var ssBankSoal = SpreadsheetApp.openById(ids.ssBankSoal);
+
+    var folders = null;
+    var rootFolder = null;
+    if (needFolders) {
+      if (!ids.rootFolder || !ids.fMaster || !ids.fAdmin || !ids.fMateri || !ids.fAsetGasing || !ids.fAsetSoal || !ids.fGasingSiswa || !ids.fGasingGuru) {
+        return null;
+      }
+      rootFolder = DriveApp.getFolderById(ids.rootFolder);
+      folders = {
+        master: DriveApp.getFolderById(ids.fMaster),
+        admin: DriveApp.getFolderById(ids.fAdmin),
+        materi: DriveApp.getFolderById(ids.fMateri),
+        asetGasing: DriveApp.getFolderById(ids.fAsetGasing),
+        asetSoal: DriveApp.getFolderById(ids.fAsetSoal),
+        gasingSiswa: DriveApp.getFolderById(ids.fGasingSiswa),
+        gasingGuru: DriveApp.getFolderById(ids.fGasingGuru),
+      };
+    }
+
+    return {
+      rootFolder: rootFolder,
+      folders: folders || {},
+      ssMaster: ssMaster,
+      ssAdmin: ssAdmin,
+      ssMateri: ssMateri,
+      ssBankSoal: ssBankSoal,
+    };
+  } catch (cacheErr) {
+    return null;
+  }
+}
+
+function saveWorkspaceIdsCache_(env) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    props.setProperty(
+      WORKSPACE_IDS_PROP_KEY,
+      JSON.stringify({
+        rootFolder: env.rootFolder.getId(),
+        fMaster: env.folders.master.getId(),
+        fAdmin: env.folders.admin.getId(),
+        fMateri: env.folders.materi.getId(),
+        fAsetGasing: env.folders.asetGasing.getId(),
+        fAsetSoal: env.folders.asetSoal.getId(),
+        fGasingSiswa: env.folders.gasingSiswa.getId(),
+        fGasingGuru: env.folders.gasingGuru.getId(),
+        ssMaster: env.ssMaster.getId(),
+        ssAdmin: env.ssAdmin.getId(),
+        ssMateri: env.ssMateri.getId(),
+        ssBankSoal: env.ssBankSoal.getId(),
+      })
+    );
+  } catch (ignoreErr) {
+    // Abaikan jika ScriptProperties penuh/gagal
+  }
+}
+
+function ensureWorkspace_(needFolders) {
+  var shouldLoadFolders = needFolders === true;
+  var cached = openCachedWorkspace_(shouldLoadFolders);
+  if (cached) {
+    return cached;
+  }
+
   var rootFolder = getOrCreateFolder_(DriveApp.getRootFolder(), ROOT_FOLDER_NAME);
   var fMaster = getOrCreateFolder_(rootFolder, FOLDER_NAMES.MASTER);
   var fAdmin = getOrCreateFolder_(rootFolder, FOLDER_NAMES.ADMIN);
@@ -323,7 +407,7 @@ function ensureWorkspace_() {
   ensureSheetWithHeaders_(ssBankSoal, 'Soal_GASING', HEADERS.SOAL_GASING);
   ensureSheetWithHeaders_(ssBankSoal, 'Hasil_GASING', HEADERS.HASIL_GASING);
 
-  return {
+  var env = {
     rootFolder: rootFolder,
     folders: {
       master: fMaster,
@@ -339,6 +423,8 @@ function ensureWorkspace_() {
     ssMateri: ssMateri,
     ssBankSoal: ssBankSoal,
   };
+  saveWorkspaceIdsCache_(env);
+  return env;
 }
 
 function getOrCreateFolder_(parent, name) {
@@ -648,7 +734,10 @@ function handleUpsertSoal_(env, payload) {
   }
 
   var imgUrl = String(payload.Gambar_URL || '').trim();
-  if (payload.fileBase64) {
+  if (/^data:image\\//i.test(imgUrl) || /^\\[(?:UNGGAH_GAMBAR|GAMBAR)/i.test(imgUrl)) {
+    imgUrl = '';
+  }
+  if (payload.fileBase64 && payload.skipDriveUpload !== true) {
     imgUrl = saveBase64ToDrive_(
       resolveTargetFolder_(env, payload.targetFolder, env.folders.asetSoal),
       payload.fileBase64,
@@ -728,6 +817,7 @@ function handleBulkUpsertSoal_(env, payload) {
 
   var byMapel = {};
   var savedItems = [];
+  var skippedImageIds = [];
 
   rawItems.forEach(function (itemPayload, idx) {
     var mapel = normalizeMapel_(itemPayload.Mapel || itemPayload.mapel || itemPayload.sheetName || itemPayload.tab || 'Bhs_Indonesia') || 'Bhs_Indonesia';
@@ -738,6 +828,16 @@ function handleBulkUpsertSoal_(env, payload) {
       } while (existingGlobalIds[id.toLowerCase()]);
     }
     existingGlobalIds[id.toLowerCase()] = true;
+
+    // Hindari panggilan Google Drive & string base64 besar saat impor massal
+    var rawImg = String(itemPayload.Gambar_URL || '').trim();
+    var isDeferredImg =
+      /^data:image\\//i.test(rawImg) ||
+      /^\\[(?:UNGGAH_GAMBAR|GAMBAR)/i.test(rawImg) ||
+      Boolean(itemPayload.fileBase64);
+    if (isDeferredImg) {
+      skippedImageIds.push(id);
+    }
 
     var rowObj = {
       ID_Soal: id,
@@ -757,7 +857,7 @@ function handleBulkUpsertSoal_(env, payload) {
           ''
       ),
       Pertanyaan: String(itemPayload.Pertanyaan || ''),
-      Gambar_URL: String(itemPayload.Gambar_URL || ''),
+      Gambar_URL: isDeferredImg ? '' : rawImg,
       Opsi_A: String(itemPayload.Opsi_A || ''),
       Opsi_B: String(itemPayload.Opsi_B || ''),
       Opsi_C: String(itemPayload.Opsi_C || ''),
@@ -788,7 +888,7 @@ function handleBulkUpsertSoal_(env, payload) {
     }
   });
 
-  return { count: savedItems.length, items: savedItems };
+  return { count: savedItems.length, items: savedItems, skippedImageIds: skippedImageIds };
 }
 
 function handleBatchUpdateSoalStatus_(env, payload) {

@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   FileSpreadsheet,
   FileText,
@@ -30,9 +32,14 @@ import { PengaturanData, SoalItem } from '../../types';
 import {
   buildSampleBulkCsv,
   buildSampleBulkJson,
+  isGambarPlaceholderUrl,
   parseAndValidateBulkSoal,
 } from '../../utils/bulkSoalImport';
-import { DocxParseMeta, parseDocxToSoalRecords } from '../../utils/docxSoalParser';
+import {
+  DocxParseMeta,
+  DocxSoalReviewNote,
+  parseDocxToSoalRecords,
+} from '../../utils/docxSoalParser';
 import { isWacanaEmpty } from '../../utils/wacanaFormat';
 
 interface GuruBulkImportSoalModalProps {
@@ -49,14 +56,38 @@ interface GuruBulkImportSoalModalProps {
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
 
+function isEmbeddedImageUrl(url?: string): boolean {
+  return /^data:image\//i.test(String(url || '').trim());
+}
+
+function isDriveRateLimitError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('batas terlampaui') ||
+    lower.includes('limit exceeded') ||
+    lower.includes('too many times') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit')
+  );
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function buildServerSoalPayload(item: SoalItem) {
   const targetMapel = normalizeMapelCode(item.Mapel);
   const nonPg = isNonPgTipe(item.Tipe_Soal);
   const paketBersih = normalizePaketSoal(item.Paket_Soal);
   const semBersih = normalizeSemester(item.Semester);
   const cleanWacana = item.Teks_Bacaan || '';
+  const rawImg = String(item.Gambar_URL || '').trim();
+  // Hindari mengirim placeholder maupun base64 besar ke Google Sheets / Drive saat impor massal
+  const safeImgUrl =
+    isGambarPlaceholderUrl(rawImg) || isEmbeddedImageUrl(rawImg) ? '' : rawImg;
   return {
     isNew: true,
+    skipDriveUpload: true,
     ID_Soal: item.ID_Soal,
     id: item.ID_Soal,
     kode: item.ID_Soal,
@@ -93,12 +124,24 @@ function buildServerSoalPayload(item: SoalItem) {
     Opsi_D: nonPg ? '' : item.Opsi_D || '',
     Kunci_Jawaban: item.Kunci_Jawaban || '',
     Bobot: Number(item.Bobot || 1),
-    Gambar_URL: item.Gambar_URL || '',
+    Gambar_URL: safeImgUrl,
+    ...(item.Agama_Kepercayaan
+      ? {
+          Agama_Kepercayaan: String(item.Agama_Kepercayaan),
+          agama_kepercayaan: String(item.Agama_Kepercayaan),
+        }
+      : {}),
     Status: item.Status || 'Aktif',
     status: item.Status || 'Aktif',
     Kisi_Kisi: item.Kisi_Kisi || '',
     kisi_kisi: item.Kisi_Kisi || '',
   };
+}
+
+const AGAMA_OPTIONS = ['Hindu', 'Islam', 'Kristen', 'Katolik', 'Buddha', 'Konghucu'] as const;
+
+function isAgamaMapelName(mapel?: string): boolean {
+  return Boolean(mapel && /agama|pai\b|pak\b|pah\b|pab\b|budi\s*pekerti/i.test(mapel));
 }
 
 export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = ({
@@ -117,26 +160,66 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
   const [rawInput, setRawInput] = useState('');
   const [useDefaultsForMissing, setUseDefaultsForMissing] = useState(true);
   const [autoActivateImported, setAutoActivateImported] = useState(true);
+  const [targetMapel, setTargetMapel] = useState(activeMapel);
+  const [targetSemester, setTargetSemester] = useState<'Semester 1' | 'Semester 2'>(activeSemester);
+  const [targetJenisTes, setTargetJenisTes] = useState<'UH' | 'STS' | 'SAS' | 'SAT'>('UH');
+  const [targetPaket, setTargetPaket] = useState('Paket 1');
+  const [targetAgama, setTargetAgama] = useState('Hindu');
+  const [copiedJson, setCopiedJson] = useState(false);
   const [parsingFile, setParsingFile] = useState(false);
   const [docxInfo, setDocxInfo] = useState<{
     fileName: string;
     meta: DocxParseMeta;
+    formatDetected: 'template-blok' | 'naskah-guru' | 'tabel' | 'kosong';
+    totalSoal: number;
     wacanaCount: number;
+    kunciMappedCount: number;
+    kunciTotalCount: number;
+    reviewNotes: DocxSoalReviewNote[];
     warnings: string[];
   } | null>(null);
   const [importing, setImporting] = useState(false);
   const [progressText, setProgressText] = useState('');
 
+  useEffect(() => {
+    if (isOpen) {
+      setTargetMapel(activeMapel);
+      setTargetSemester(activeSemester);
+    }
+  }, [isOpen, activeMapel, activeSemester]);
+
+  const mapelSelectOptions = useMemo(() => {
+    const list = [...daftarMapel];
+    if (targetMapel && !list.includes(targetMapel)) {
+      list.unshift(targetMapel);
+    }
+    return list;
+  }, [daftarMapel, targetMapel]);
+
+  const showAgamaField = isAgamaMapelName(targetMapel);
+
   const parsed = useMemo(
     () =>
-      parseAndValidateBulkSoal(rawInput, existingSoal, daftarMapel, {
+      parseAndValidateBulkSoal(rawInput, existingSoal, mapelSelectOptions, {
         useDefaultsForMissing,
-        mapel: activeMapel,
-        semester: activeSemester,
-        jenisTes: 'UH',
-        paket: 'Paket 1',
+        mapel: targetMapel,
+        semester: targetSemester,
+        jenisTes: targetJenisTes,
+        paket: targetPaket,
+        agamaKepercayaan: showAgamaField ? targetAgama : undefined,
       }),
-    [rawInput, existingSoal, daftarMapel, useDefaultsForMissing, activeMapel, activeSemester]
+    [
+      rawInput,
+      existingSoal,
+      mapelSelectOptions,
+      useDefaultsForMissing,
+      targetMapel,
+      targetSemester,
+      targetJenisTes,
+      targetPaket,
+      showAgamaField,
+      targetAgama,
+    ]
   );
 
   if (!isOpen) return null;
@@ -164,12 +247,24 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
     if (lowerName.endsWith('.docx')) {
       setParsingFile(true);
       try {
-        const res = await parseDocxToSoalRecords(file);
+        const res = await parseDocxToSoalRecords(file, {
+          defaultMapel: targetMapel,
+          defaultSemester: targetSemester,
+          defaultJenisTes: targetJenisTes,
+          defaultPaket: targetPaket,
+          agamaKepercayaan: showAgamaField ? targetAgama : undefined,
+          knownMapelList: mapelSelectOptions,
+        });
         if (res.records.length === 0) {
           setDocxInfo({
             fileName: file.name,
             meta: res.meta,
+            formatDetected: res.formatDetected,
+            totalSoal: 0,
             wacanaCount: res.wacanaCount,
+            kunciMappedCount: 0,
+            kunciTotalCount: 0,
+            reviewNotes: [],
             warnings: res.warnings,
           });
           onNotify(
@@ -182,14 +277,19 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         setDocxInfo({
           fileName: file.name,
           meta: res.meta,
+          formatDetected: res.formatDetected,
+          totalSoal: res.records.length,
           wacanaCount: res.wacanaCount,
+          kunciMappedCount: res.kunciMappedCount,
+          kunciTotalCount: res.kunciTotalCount,
+          reviewNotes: res.reviewNotes,
           warnings: res.warnings,
         });
         setRawInput(JSON.stringify(res.records, null, 2));
         onNotify(
           'success',
           `File Word berhasil dibaca (${res.records.length} soal)`,
-          'Periksa tabel pratinjau validasi di bawah lalu klik Simpan.'
+          `${res.kunciMappedCount}/${res.records.length} kunci terpetakan. Periksa pratinjau validasi sebelum menyimpan.`
         );
       } catch (err) {
         onNotify(
@@ -214,13 +314,103 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
     reader.readAsText(file, 'utf-8');
   };
 
+  const buildExportJsonString = (): string => {
+    if (parsed.rows.length > 0 && !parsed.parseError) {
+      const normalized = parsed.rows.map((r) => {
+        const it = r.item;
+        const nonPg = isNonPgTipe(it.Tipe_Soal);
+        const agamaVal = it.Agama_Kepercayaan ? String(it.Agama_Kepercayaan).trim() : '';
+        return {
+          idSoal: it.ID_Soal,
+          mapel: it.Mapel,
+          semester: it.Semester,
+          jenisTes: it.Jenis_Tes,
+          paket: it.Paket_Soal,
+          babTopik: it.Bab_Topik || '',
+          tipeSoal: it.Tipe_Soal,
+          bobot: it.Bobot || 1,
+          indikator: it.Kisi_Kisi || '',
+          teksBacaan: it.Teks_Bacaan || '',
+          gambarUrl: it.Gambar_URL || '',
+          pertanyaan: it.Pertanyaan,
+          ...(!nonPg
+            ? {
+                opsi: {
+                  a: it.Opsi_A || '',
+                  b: it.Opsi_B || '',
+                  c: it.Opsi_C || '',
+                  d: it.Opsi_D || '',
+                },
+              }
+            : {}),
+          kunciJawaban: it.Kunci_Jawaban || '',
+          ...(agamaVal ? { agamaKepercayaan: agamaVal } : {}),
+          status: it.Status || 'Aktif',
+        };
+      });
+      return JSON.stringify(normalized, null, 2);
+    }
+    return rawInput.trim();
+  };
+
+  const handleCopyJson = async () => {
+    const jsonText = buildExportJsonString();
+    if (!jsonText) {
+      onNotify('warning', 'Belum ada data JSON untuk disalin');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(jsonText);
+      setCopiedJson(true);
+      setTimeout(() => setCopiedJson(false), 2000);
+      onNotify('success', 'JSON berhasil disalin', 'Siap ditempel atau diarsipkan.');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = jsonText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        setCopiedJson(true);
+        setTimeout(() => setCopiedJson(false), 2000);
+        onNotify('success', 'JSON berhasil disalin');
+      } catch {
+        onNotify('error', 'Gagal menyalin JSON otomatis');
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+  };
+
+  const handleDownloadJson = () => {
+    const jsonText = buildExportJsonString();
+    if (!jsonText) {
+      onNotify('warning', 'Belum ada data JSON untuk diunduh');
+      return;
+    }
+    const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeMapel = (docxInfo?.meta?.mapel || targetMapel || 'soal').replace(/[^a-zA-Z0-9_-]/g, '');
+    const safeSem = (docxInfo?.meta?.semester || targetSemester || 'S1').replace(/\s+/g, '');
+    const safeJenis = (docxInfo?.meta?.jenisTes || targetJenisTes || 'UH').replace(/[^a-zA-Z0-9_-]/g, '');
+    const safePaket = (docxInfo?.meta?.paket || targetPaket || 'Paket1').replace(/\s+/g, '');
+    a.href = url;
+    a.download = `impor-soal-${safeMapel}-${safeSem}-${safeJenis}-${safePaket}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify('success', 'File JSON berhasil diunduh');
+  };
+
   const handleDownloadCsvTemplate = () => {
-    const csv = buildSampleBulkCsv(activeMapel, activeSemester);
+    const csv = buildSampleBulkCsv(targetMapel, targetSemester);
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `template-impor-soal-${activeMapel}-${activeSemester.replace(/\s+/g, '')}.csv`;
+    a.download = `template-impor-soal-${targetMapel}-${targetSemester.replace(/\s+/g, '')}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -259,6 +449,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               }
             : {}),
           kunciJawaban: it.Kunci_Jawaban || '',
+          ...(it.Agama_Kepercayaan ? { agamaKepercayaan: String(it.Agama_Kepercayaan) } : {}),
           status: it.Status,
         };
       });
@@ -284,60 +475,114 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
       return;
     }
 
-    const itemsToSave = parsed.rows.map((r) => ({
-      ...r.item,
-      Status: autoActivateImported ? 'Aktif' : r.item.Status || 'Aktif',
-    }));
+    // Catat nomor soal yang memiliki gambar tertanam/placeholder agar teks tetap tersimpan dulu
+    const deferredImageNumbers: number[] = [];
+    const itemsToSave: SoalItem[] = parsed.rows.map((r) => {
+      const rawImg = String(r.item.Gambar_URL || '').trim();
+      const needsSeparateUpload = isGambarPlaceholderUrl(rawImg) || isEmbeddedImageUrl(rawImg);
+      if (needsSeparateUpload) {
+        deferredImageNumbers.push(r.rowIndex);
+      }
+      return {
+        ...r.item,
+        Gambar_URL: needsSeparateUpload ? '' : rawImg,
+        Status: autoActivateImported ? 'Aktif' : r.item.Status || 'Aktif',
+      };
+    });
+
     setImporting(true);
     setProgressText(`Menyimpan ${itemsToSave.length} butir soal...`);
 
+    const savedItemsFromServer: Array<Record<string, unknown>> = [];
+    let savedSoFarCount = 0;
+
     try {
       const payloads = itemsToSave.map(buildServerSoalPayload);
-      let savedItemsFromServer: Array<Record<string, unknown>> = [];
-      let batchDone = false;
+      const BATCH_SIZE = 15;
+      let useBatchEndpoint = true;
 
-      try {
-        const res = await gasPost<{ items?: Array<Record<string, unknown>> }>('bulkUpsertSoal', {
-          items: payloads,
-        });
-        if (Array.isArray(res.data?.items)) {
-          savedItemsFromServer = res.data.items;
+      const postWithSingleBackoff = async <T,>(
+        action: string,
+        body: Record<string, unknown>
+      ): Promise<{ data?: T; message?: string }> => {
+        try {
+          return await gasPost<T>(action, body);
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          if (isDriveRateLimitError(errMsg)) {
+            setProgressText('Batas Drive sementara tercapai, mencoba ulang sebentar...');
+            await sleepMs(2500);
+            return await gasPost<T>(action, body);
+          }
+          throw err;
         }
-        batchDone = true;
-      } catch (batchErr) {
-        const msg = batchErr instanceof Error ? batchErr.message.toLowerCase() : '';
-        if (!msg.includes('action tidak dikenali')) {
-          throw batchErr;
-        }
-      }
+      };
 
-      if (!batchDone) {
-        const chunkSize = 3;
-        for (let i = 0; i < payloads.length; i += chunkSize) {
-          const chunk = payloads.slice(i, i + chunkSize);
-          setProgressText(
-            `Menyimpan ${Math.min(i + chunk.length, payloads.length)} dari ${payloads.length} soal...`
+      for (let i = 0; i < payloads.length; i += BATCH_SIZE) {
+        const batch = payloads.slice(i, i + BATCH_SIZE);
+        setProgressText(
+          `Menyimpan batch ${Math.min(i + batch.length, payloads.length)} dari ${payloads.length} soal...`
+        );
+        if (useBatchEndpoint) {
+          try {
+            const res = await postWithSingleBackoff<{
+              items?: Array<Record<string, unknown>>;
+            }>('bulkUpsertSoal', {
+              items: batch,
+              skipDriveUpload: true,
+            });
+            if (Array.isArray(res.data?.items)) {
+              savedItemsFromServer.push(...res.data.items);
+            } else {
+              batch.forEach((b) => savedItemsFromServer.push(b));
+            }
+            savedSoFarCount += batch.length;
+            if (i + BATCH_SIZE < payloads.length) {
+              await sleepMs(400);
+            }
+            continue;
+          } catch (batchErr) {
+            const msg = batchErr instanceof Error ? batchErr.message.toLowerCase() : '';
+            if (!msg.includes('action tidak dikenali')) {
+              throw batchErr;
+            }
+            // Server belum mendukung bulkUpsertSoal -> lanjut fallback berurutan (1 per 1)
+            useBatchEndpoint = false;
+          }
+        }
+
+        // Fallback aman: kirim 1 per 1 secara berurutan (hindari panggilan Drive paralel)
+        for (let j = 0; j < batch.length; j++) {
+          const singlePayload = batch[j];
+          const globalIndex = i + j + 1;
+          setProgressText(`Menyimpan ${globalIndex} dari ${payloads.length} soal (mode berurutan)...`);
+          const res = await postWithSingleBackoff<Record<string, unknown>>(
+            'upsertSoal',
+            singlePayload
           );
-          const responses = await Promise.all(
-            chunk.map((p) => gasPost<Record<string, unknown>>('upsertSoal', p))
-          );
-          responses.forEach((r) => {
-            if (r.data) savedItemsFromServer.push(r.data);
-          });
+          savedItemsFromServer.push(res.data || singlePayload);
+          savedSoFarCount += 1;
+          if (globalIndex < payloads.length) {
+            await sleepMs(600);
+          }
         }
       }
 
       const finalSavedList: SoalItem[] = itemsToSave.map((item, idx) => {
         const srv = savedItemsFromServer[idx];
-        const finalId = srv ? String(srv.ID_Soal ?? item.ID_Soal).trim() || item.ID_Soal : item.ID_Soal;
+        const finalId = srv
+          ? String(srv.ID_Soal ?? item.ID_Soal).trim() || item.ID_Soal
+          : item.ID_Soal;
         return {
           ...item,
           ID_Soal: finalId,
+          Gambar_URL: '',
+          ...(item.Gambar_URL ? { Gambar_URL: item.Gambar_URL } : {}),
           Status: autoActivateImported ? 'Aktif' : item.Status,
         };
       });
 
-      // Sync wacana fallback map per mapel if server did not preserve Teks_Bacaan column
+      // Simpan cache wacana lokal & kirim fallback server CUKUP 1x per mapel (bukan per soal)
       const wacanaByMapel = new Map<string, Array<{ id: string; text: string }>>();
       finalSavedList.forEach((item, idx) => {
         const cleanWacana = item.Teks_Bacaan || '';
@@ -354,11 +599,41 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
 
       const mergedPool = [...existingSoal, ...finalSavedList];
       for (const [mapelKey, entries] of wacanaByMapel.entries()) {
-        for (const entry of entries) {
-          try {
-            await syncSoalWacanaToServer(mapelKey, entry.id, entry.text, mergedPool);
-          } catch {
-            // Local wacana cache remains intact
+        if (entries.length === 0) continue;
+        try {
+          const nextMap: Record<string, string> = {};
+          mergedPool.forEach((s) => {
+            if (normalizeMapelCode(s.Mapel) !== mapelKey) return;
+            const sid = String(s.ID_Soal || '').trim();
+            const w = resolveSoalTeksBacaan(s);
+            if (sid && w) nextMap[sid] = w;
+          });
+          entries.forEach((entry) => {
+            if (entry.id && entry.text) nextMap[entry.id] = entry.text;
+          });
+          let serialized = JSON.stringify(nextMap);
+          if (serialized.length > 45000) {
+            const trimmedMap: Record<string, string> = {};
+            for (const entry of entries) {
+              trimmedMap[entry.id] = entry.text;
+              if (JSON.stringify(trimmedMap).length > 45000) {
+                delete trimmedMap[entry.id];
+                break;
+              }
+            }
+            serialized = JSON.stringify(trimmedMap);
+          }
+          await gasPost('savePengaturan', {
+            pengaturan: { [`SOAL_WACANA_${mapelKey}`]: serialized },
+          });
+        } catch {
+          // Local wacana cache remains intact; avoid failing already-saved questions
+          if (entries.length === 1) {
+            try {
+              await syncSoalWacanaToServer(mapelKey, entries[0].id, entries[0].text, mergedPool);
+            } catch {
+              // Ignore fallback error
+            }
           }
         }
       }
@@ -373,7 +648,11 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           if (seenDurKeys.has(durKey)) continue;
           seenDurKeys.add(durKey);
           try {
-            const updatedJson = await saveDurasiPaketToServer(latestPengaturan, durKey, detectedDurasi);
+            const updatedJson = await saveDurasiPaketToServer(
+              latestPengaturan,
+              durKey,
+              detectedDurasi
+            );
             latestPengaturan = latestPengaturan
               ? { ...latestPengaturan, DURASI_PAKET_JSON: updatedJson }
               : ({ DURASI_PAKET_JSON: updatedJson } as PengaturanData);
@@ -391,22 +670,38 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         return Array.from(byId.values());
       });
 
+      const imageNotice =
+        deferredImageNumbers.length > 0
+          ? ` Gambar perlu diunggah terpisah untuk: ${deferredImageNumbers
+              .map((n) => `No. ${n}`)
+              .join(', ')}.`
+          : '';
+
       onNotify(
-        'success',
+        deferredImageNumbers.length > 0 ? 'warning' : 'success',
         `${finalSavedList.length} butir soal berhasil diimpor`,
-        autoActivateImported
-          ? 'Seluruh soal valid sudah tersimpan berstatus Aktif & langsung tampil di Evaluasi siswa.'
-          : 'Seluruh soal valid sudah tersimpan di Bank Soal.'
+        `${
+          autoActivateImported
+            ? 'Teks soal sudah tersimpan berstatus Aktif & tampil di Evaluasi siswa.'
+            : 'Teks soal sudah tersimpan di Bank Soal.'
+        }${imageNotice}`
       );
       setRawInput('');
       setDocxInfo(null);
       await onImportComplete(finalSavedList);
       onClose();
     } catch (err) {
+      const serverMsg =
+        err instanceof Error ? err.message : 'Terjadi kendala saat menyimpan ke server.';
+      const partialNote =
+        savedSoFarCount > 0 ? ` (${savedSoFarCount} soal sebelumnya sudah terkirim ke server.)` : '';
+      const driveHint = isDriveRateLimitError(serverMsg)
+        ? ' Tunggu beberapa saat lalu coba lagi, atau perbarui/deploy ulang Kode.gs agar penyimpanan batch tidak memanggil Google Drive berulang.'
+        : '';
       onNotify(
         'error',
         'Gagal mengimpor soal',
-        err instanceof Error ? err.message : 'Terjadi kendala saat menyimpan ke server.'
+        `${serverMsg}${partialNote}${driveHint}`
       );
     } finally {
       setImporting(false);
@@ -467,7 +762,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 type="button"
                 onClick={() => {
                   setDocxInfo(null);
-                  setRawInput(buildSampleBulkJson(activeMapel, activeSemester));
+                  setRawInput(buildSampleBulkJson(targetMapel, targetSemester));
                 }}
                 className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50"
               >
@@ -478,7 +773,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 type="button"
                 onClick={() => {
                   setDocxInfo(null);
-                  setRawInput(buildSampleBulkCsv(activeMapel, activeSemester));
+                  setRawInput(buildSampleBulkCsv(targetMapel, targetSemester));
                 }}
                 className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50"
               >
@@ -504,7 +799,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   className="rounded border-slate-300 text-violet-700 focus:ring-violet-600"
                 />
                 <span>
-                  Lengkapi kolom kosong dengan <strong>{getMapelLabel(activeMapel)} · {activeSemester}</strong>
+                  Lengkapi kolom kosong dengan <strong>{getMapelLabel(targetMapel)} · {targetSemester}</strong>
                 </span>
               </label>
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800 cursor-pointer select-none">
@@ -519,18 +814,128 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
             </div>
           </div>
 
+          {/* Target Context Bar for Word / Missing Fields */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
+                Mapel Aktif
+              </label>
+              <select
+                value={targetMapel}
+                onChange={(e) => setTargetMapel(e.target.value)}
+                disabled={importing || parsingFile}
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+              >
+                {mapelSelectOptions.map((code) => (
+                  <option key={code} value={code}>
+                    {getMapelLabel(code)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
+                Semester
+              </label>
+              <select
+                value={targetSemester}
+                onChange={(e) =>
+                  setTargetSemester(e.target.value === 'Semester 2' ? 'Semester 2' : 'Semester 1')
+                }
+                disabled={importing || parsingFile}
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+              >
+                <option value="Semester 1">Semester 1</option>
+                <option value="Semester 2">Semester 2</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
+                Jenis Tes
+              </label>
+              <select
+                value={targetJenisTes}
+                onChange={(e) =>
+                  setTargetJenisTes(e.target.value as 'UH' | 'STS' | 'SAS' | 'SAT')
+                }
+                disabled={importing || parsingFile}
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+              >
+                <option value="UH">UH</option>
+                <option value="STS">STS</option>
+                <option value="SAS">SAS</option>
+                <option value="SAT">SAT</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
+                Paket Soal
+              </label>
+              <input
+                type="text"
+                value={targetPaket}
+                onChange={(e) => setTargetPaket(e.target.value)}
+                disabled={importing || parsingFile}
+                placeholder="Paket 1"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+              />
+            </div>
+            {showAgamaField && (
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
+                  Agama / Kepercayaan
+                </label>
+                <select
+                  value={targetAgama}
+                  onChange={(e) => setTargetAgama(e.target.value)}
+                  disabled={importing || parsingFile}
+                  className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+                >
+                  {AGAMA_OPTIONS.map((ag) => (
+                    <option key={ag} value={ag}>
+                      {ag}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
           {/* DOCX Parse Info Banner */}
           {docxInfo && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs space-y-1.5">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950">
                   <FileText className="w-4 h-4 text-indigo-700" />
                   <span>Hasil Baca Word: {docxInfo.fileName}</span>
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-md bg-violet-100 border border-violet-200 font-bold text-violet-900">
+                    {docxInfo.formatDetected === 'naskah-guru'
+                      ? 'Format Naskah Guru'
+                      : docxInfo.formatDetected === 'template-blok'
+                      ? 'Format Blok SOAL'
+                      : docxInfo.formatDetected === 'tabel'
+                      ? 'Format Tabel Word'
+                      : 'Kosong'}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-bold text-indigo-900 tabular-nums">
+                    {docxInfo.totalSoal} Soal Terbaca
+                  </span>
+                  {docxInfo.totalSoal > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-md border font-bold tabular-nums ${
+                        docxInfo.kunciMappedCount === docxInfo.totalSoal
+                          ? 'bg-emerald-100 border-emerald-200 text-emerald-900'
+                          : 'bg-amber-100 border-amber-200 text-amber-900'
+                      }`}
+                    >
+                      {docxInfo.kunciMappedCount}/{docxInfo.totalSoal} Kunci Terpetakan
+                    </span>
+                  )}
                   {docxInfo.meta.mapel && (
                     <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
-                      {docxInfo.meta.mapel}
+                      {getMapelLabel(docxInfo.meta.mapel)}
                     </span>
                   )}
                   {docxInfo.meta.semester && (
@@ -548,9 +953,14 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                       {docxInfo.meta.paket}
                     </span>
                   )}
+                  {docxInfo.meta.agamaKepercayaan && (
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                      Agama: {docxInfo.meta.agamaKepercayaan}
+                    </span>
+                  )}
                   {docxInfo.wacanaCount > 0 && (
                     <span className="px-2 py-0.5 rounded-md bg-indigo-100 border border-indigo-200 font-bold text-indigo-900">
-                      {docxInfo.wacanaCount} Wacana Terdeteksi
+                      {docxInfo.wacanaCount} Wacana / Konteks
                     </span>
                   )}
                   {docxInfo.meta.durasiMenit && docxInfo.meta.durasiMenit > 0 && (
@@ -561,6 +971,24 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   )}
                 </div>
               </div>
+              {docxInfo.reviewNotes.length > 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900 space-y-1">
+                  <p className="font-bold inline-flex items-center gap-1">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {docxInfo.reviewNotes.length} nomor soal perlu dicek ulang sebelum simpan:
+                    </span>
+                  </p>
+                  <ul className="space-y-0.5 max-h-24 overflow-y-auto pl-4 list-disc">
+                    {docxInfo.reviewNotes.map((note, idx) => (
+                      <li key={idx}>
+                        <span className="font-bold">No. {note.nomor}</span>
+                        {note.idSoal ? ` (${note.idSoal})` : ''}: {note.reasons.join('; ')}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {docxInfo.warnings.length > 0 && (
                 <ul className="text-[11px] text-amber-800 space-y-0.5">
                   {docxInfo.warnings.map((w, idx) => (
@@ -574,10 +1002,11 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           {/* Supported Schema Info */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11px] text-slate-600 leading-relaxed">
             <span className="font-bold text-slate-800">Format yang didukung:</span> File Word{' '}
-            <code className="text-violet-800">.docx</code> (Identitas Paket, Wacana{' '}
-            <code className="text-violet-800">W-01</code> dst. dengan bold/italic/perataan, blok{' '}
-            <code className="text-violet-800">SOAL ... | TIPE: ... | BOBOT: ... | BAB: ...</code>, opsi a–d,{' '}
-            <code className="text-violet-800">KUNCI JAWABAN</code>, atau tabel soal), serta JSON/CSV dengan properti:{' '}
+            <code className="text-violet-800">.docx</code> (naskah ujian standar guru bernomor{' '}
+            <code className="text-violet-800">1. ...</code> dengan opsi 2 kolom/tab &amp; tabel{' '}
+            <code className="text-violet-800">KUNCI JAWABAN</code> multi-kolom, maupun template blok{' '}
+            <code className="text-violet-800">SOAL ... | TIPE: ... | BOBOT: ... | BAB: ...</code> +{' '}
+            <code className="text-violet-800">W-01</code>, atau tabel soal), serta JSON/CSV dengan properti:{' '}
             <code className="text-violet-800">idSoal</code>,{' '}
             <code className="text-violet-800">mapel</code>*,{' '}
             <code className="text-violet-800">semester</code>*,{' '}
@@ -591,17 +1020,44 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
             <code className="text-violet-800">gambarUrl</code>,{' '}
             <code className="text-violet-800">pertanyaan</code>*,{' '}
             <code className="text-violet-800">opsi</code>,{' '}
-            <code className="text-violet-800">kunciJawaban</code>*.
+            <code className="text-violet-800">kunciJawaban</code>*,{' '}
+            <code className="text-violet-800">agamaKepercayaan</code>.
           </div>
 
           {/* Input Textarea */}
           <div>
-            <label
-              htmlFor="bulk-import-textarea"
-              className="block text-xs font-bold text-slate-800 mb-1.5"
-            >
-              Hasil Pembacaan Word (.docx) atau Tempel Data JSON / CSV / Tabel
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="bulk-import-textarea"
+                className="block text-xs font-bold text-slate-800"
+              >
+                Hasil Pembacaan Word (.docx) atau Tempel Data JSON / CSV / Tabel
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={!rawInput.trim() || parsingFile || importing}
+                  onClick={handleCopyJson}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-45"
+                >
+                  {copiedJson ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-violet-700" />
+                  )}
+                  <span>{copiedJson ? 'Tersalin' : 'Salin JSON'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!rawInput.trim() || parsingFile || importing}
+                  onClick={handleDownloadJson}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-45"
+                >
+                  <Download className="w-3.5 h-3.5 text-sky-700" />
+                  <span>Unduh JSON</span>
+                </button>
+              </div>
+            </div>
             <textarea
               id="bulk-import-textarea"
               rows={7}
@@ -713,9 +1169,17 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                       </span>
                                     )}
                                     {hasImg && (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold">
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                                          isGambarPlaceholderUrl(r.item.Gambar_URL)
+                                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                            : 'bg-sky-50 text-sky-700 border-sky-200'
+                                        }`}
+                                      >
                                         <ImageIcon className="w-2.5 h-2.5" />
-                                        Gambar
+                                        {isGambarPlaceholderUrl(r.item.Gambar_URL)
+                                          ? 'Perlu Gambar'
+                                          : 'Gambar'}
                                       </span>
                                     )}
                                   </div>
@@ -732,10 +1196,22 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                     ))}
                                   </ul>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    Siap Impor
-                                  </span>
+                                  <div className="space-y-0.5">
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      Siap Impor
+                                    </span>
+                                    {r.warnings
+                                      .filter((w) => !w.includes('ID Soal dibuat otomatis'))
+                                      .map((w, wi) => (
+                                        <p
+                                          key={wi}
+                                          className="text-[10px] font-semibold text-amber-700"
+                                        >
+                                          • {w}
+                                        </p>
+                                      ))}
+                                  </div>
                                 )}
                               </td>
                             </tr>

@@ -33,6 +33,12 @@ export interface BulkImportDefaultContext {
   semester?: string;
   jenisTes?: string;
   paket?: string;
+  agamaKepercayaan?: string;
+}
+
+export function isGambarPlaceholderUrl(url?: string): boolean {
+  const s = String(url || '').trim().toUpperCase();
+  return s.startsWith('[UNGGAH_GAMBAR') || s.startsWith('[GAMBAR');
 }
 
 const KEY_ALIASES: Record<string, string> = {
@@ -97,6 +103,9 @@ const KEY_ALIASES: Record<string, string> = {
   kunci: 'kunciJawaban',
   jawabanbenar: 'kunciJawaban',
   pedomanskor: 'kunciJawaban',
+  agama: 'agamaKepercayaan',
+  agamakepercayaan: 'agamaKepercayaan',
+  kepercayaan: 'agamaKepercayaan',
   status: 'status',
   statussoal: 'status',
 };
@@ -473,8 +482,16 @@ export function parseAndValidateBulkSoal(
     }
 
     const gambarUrl = String(rec.gambarUrl ?? '').trim();
+    if (isGambarPlaceholderUrl(gambarUrl)) {
+      warnings.push('Gambar perlu diunggah manual');
+    }
     const babTopik = String(rec.babTopik ?? '').trim();
     const kisiKisi = String(rec.indikator ?? '').trim();
+    const agamaKepercayaan =
+      String(rec.agamaKepercayaan ?? '').trim() ||
+      (useDef && /agama|pai\b|pak\b|pah\b|pab\b|budi\s*pekerti/i.test(mapel || rawMapel)
+        ? String(defaults?.agamaKepercayaan ?? '').trim()
+        : '');
     const status = isSoalStatusAktif(rec.status ?? 'Aktif') ? 'Aktif' : 'Nonaktif';
 
     const extractedOpts = extractPgOptions(rec);
@@ -553,6 +570,7 @@ export function parseAndValidateBulkSoal(
       Kunci_Jawaban: kunciJawaban,
       Kisi_Kisi: kisiKisi,
       Bobot: bobot,
+      ...(agamaKepercayaan ? { Agama_Kepercayaan: agamaKepercayaan } : {}),
     };
 
     return {

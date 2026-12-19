@@ -16,7 +16,14 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
-import { gasPost, writeLocalEvalFlags, writeLocalPengaturan } from '../../services/gasApi';
+import {
+  gasPost,
+  normalizeJenisTes,
+  normalizeMapelCode,
+  normalizeSemester,
+  writeLocalEvalFlags,
+  writeLocalPengaturan,
+} from '../../services/gasApi';
 import {
   AdministrasiDocItem,
   GasingSoalItem,
@@ -365,12 +372,50 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   ).length;
   const gasingBelumDikoreksi = data.hasilGasing.length - gasingSudahDikoreksi;
 
+  const materiMapelSet = new Set<string>();
+  const materiSemSet = new Set<'1' | '2'>();
+  data.materi.forEach((m) => {
+    materiMapelSet.add(normalizeMapelCode(m.Mapel));
+    const sem = normalizeSemester(m.Semester);
+    if (sem === 'Semester 1') materiSemSet.add('1');
+    else if (sem === 'Semester 2') materiSemSet.add('2');
+  });
+  const materiSemList = ['1', '2'].filter((s) => materiSemSet.has(s as '1' | '2'));
+  const materiExtraLine =
+    data.materi.length === 0
+      ? 'Belum ada materi'
+      : `${materiMapelSet.size} mapel${
+          materiSemList.length > 0 ? ` · Sem ${materiSemList.join('/')}` : ''
+        }`;
+
+  const jenisOrderRank: Record<string, number> = { UH: 1, STS: 2, SAS: 3, SAT: 4 };
+  const soalMapelSet = new Set<string>();
+  const soalJenisSet = new Set<string>();
+  data.soal.forEach((s) => {
+    soalMapelSet.add(normalizeMapelCode(s.Mapel));
+    const jt = normalizeJenisTes(s.Jenis_Tes).toUpperCase();
+    if (jt === 'UH' || jt === 'STS' || jt === 'SAS' || jt === 'SAT') {
+      soalJenisSet.add(jt);
+    }
+  });
+  const soalJenisList = Array.from(soalJenisSet).sort(
+    (a, b) => (jenisOrderRank[a] || 99) - (jenisOrderRank[b] || 99)
+  );
+  const soalExtraLine =
+    data.soal.length === 0
+      ? 'Belum ada soal'
+      : `${soalMapelSet.size} mapel${
+          soalJenisList.length > 0 ? ` · ${soalJenisList.join('/')}` : ''
+        }`;
+
   // 5 Distinctly Colored Interactive Section Cards inside Akademik & Evaluasi
   const akademikCards: Array<{
     id: AkademikSubTab;
     label: string;
     subtitle: string;
     extraLine?: string;
+    extraLineIdleClass?: string;
+    extraLineActiveClass?: string;
     value: number | string;
     icon?: React.ElementType;
     useGasingLogo?: boolean;
@@ -382,6 +427,9 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       id: 'materi',
       label: 'Materi Ajar',
       subtitle: 'Materi & video ajar',
+      extraLine: materiExtraLine,
+      extraLineIdleClass: 'text-[#1D4ED8]',
+      extraLineActiveClass: 'text-blue-50',
       value: data.materi.length,
       icon: BookOpen,
       idleStyle:
@@ -394,6 +442,9 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       id: 'soal',
       label: 'Bank Soal & Kisi',
       subtitle: 'Butir soal UH–SAT',
+      extraLine: soalExtraLine,
+      extraLineIdleClass: 'text-[#6D28D9]',
+      extraLineActiveClass: 'text-violet-50',
       value: data.soal.length,
       icon: FileQuestion,
       idleStyle:
@@ -782,9 +833,12 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       </p>
                       {card.extraLine && (
                         <p
-                          className={`text-[11px] font-bold mt-1.5 tabular-nums ${
-                            isActive ? 'text-teal-50' : 'text-[#0D9488]'
+                          className={`text-[11px] font-bold mt-1.5 leading-tight tabular-nums truncate ${
+                            isActive
+                              ? card.extraLineActiveClass || 'text-teal-50'
+                              : card.extraLineIdleClass || 'text-[#0D9488]'
                           }`}
+                          title={card.extraLine}
                         >
                           {card.extraLine}
                         </p>
