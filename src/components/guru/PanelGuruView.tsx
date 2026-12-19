@@ -350,7 +350,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               autoFocus
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              placeholder="Masukkan PIN (default: 123456)"
+              placeholder="Masukkan PIN"
               className="w-full px-4 py-3 text-base font-mono tracking-widest bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-700 focus:bg-white"
             />
           </div>
