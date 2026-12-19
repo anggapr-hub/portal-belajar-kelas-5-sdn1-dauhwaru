@@ -1,15 +1,19 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   Clock,
+  Download,
   Edit3,
   FileQuestion,
+  FileText,
   Image as ImageIcon,
   PauseCircle,
   Plus,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { DEFAULT_MAPEL_LIST, JENIS_TES_OPTIONS, getMapelLabel } from '../../constants';
 import {
@@ -60,6 +64,17 @@ import {
   SoalPackageMode,
   SoalTipeDropdownValue,
 } from '../../utils/soalTypes';
+import {
+  buildMasterMateriDocxFileName,
+  generateMasterMateriDocxBlob,
+} from '../../utils/materiDocxMaster';
+import {
+  MateriDocxParseResult,
+  parseMateriDocxFile,
+  parseMateriRichBlocks,
+  serializeMateriBlocksToPlainText,
+  stripMateriImageMarkup,
+} from '../../utils/materiDocxParser';
 import { DriveImage } from '../DriveImage';
 import { GuruBulkImportSoalModal } from './GuruBulkImportSoalModal';
 
@@ -140,6 +155,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [materiFile, setMateriFile] = useState<File | null>(null);
   const [editingMateriId, setEditingMateriId] = useState<string | null>(null);
   const [editingMateriOriginalJudul, setEditingMateriOriginalJudul] = useState<string>('');
+  const [downloadingMasterMateri, setDownloadingMasterMateri] = useState(false);
+  const [parsingMateriDocx, setParsingMateriDocx] = useState(false);
+  const [materiDocxPreview, setMateriDocxPreview] = useState<MateriDocxParseResult | null>(null);
   const materiFormRef = useRef<HTMLFormElement>(null);
 
   // Soal Form State
@@ -366,6 +384,107 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       Status: 'Aktif',
     });
     setMateriFile(null);
+    setMateriDocxPreview(null);
+  };
+
+  const handleDownloadMasterMateriDocx = async () => {
+    if (downloadingMasterMateri) return;
+    setDownloadingMasterMateri(true);
+    try {
+      const opts = {
+        mapel: selectedMapel,
+        semester: filterSemesterMateri,
+        topik: materiForm.Topik.trim() || undefined,
+        kodeMateri: materiForm.ID_Materi.trim() || undefined,
+      };
+      const blob = await generateMasterMateriDocxBlob(opts);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = buildMasterMateriDocxFileName(opts);
+      a.click();
+      URL.revokeObjectURL(url);
+      onNotify(
+        'success',
+        'Master Materi (.docx) diunduh',
+        'Silakan edit di Word (pertahankan posisi gambar & tabel identitas), lalu unggah kembali.'
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal membuat Master Materi (.docx)',
+        err instanceof Error ? err.message : 'Silakan coba ulangi beberapa saat lagi.'
+      );
+    } finally {
+      setDownloadingMasterMateri(false);
+    }
+  };
+
+  const handleImportMateriDocx = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (file.size > 15 * 1024 * 1024) {
+      onNotify('warning', 'File terlalu besar', 'Maksimal ukuran file Word adalah 15 MB.');
+      return;
+    }
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith('.doc')) {
+      onNotify(
+        'warning',
+        'Format .doc lama tidak didukung langsung',
+        'Simpan ulang dokumen di Word sebagai .docx terlebih dahulu.'
+      );
+      return;
+    }
+    if (!lowerName.endsWith('.docx')) {
+      onNotify('warning', 'Format file tidak sesuai', 'Pilih file Word berformat .docx.');
+      return;
+    }
+
+    setParsingMateriDocx(true);
+    try {
+      const parsed = await parseMateriDocxFile(file);
+      if (parsed.blocks.length === 0) {
+        setMateriDocxPreview(null);
+        onNotify(
+          'warning',
+          'Isi materi kosong',
+          'Tidak ditemukan teks atau gambar yang dapat dibaca dari file Word tersebut.'
+        );
+        return;
+      }
+      setMateriDocxPreview(parsed);
+      setMateriForm((prev) => ({
+        ...prev,
+        ID_Materi:
+          editingMateriId !== null
+            ? prev.ID_Materi
+            : parsed.meta.kodeMateri || prev.ID_Materi,
+        Semester: parsed.meta.semester || prev.Semester,
+        Topik: parsed.meta.topik || prev.Topik,
+        Judul_Materi: parsed.meta.judulMateri || prev.Judul_Materi,
+        Ringkasan_Materi: parsed.meta.ringkasanMateri || prev.Ringkasan_Materi,
+        Isi_Materi: parsed.isiMateriText || prev.Isi_Materi,
+        Video_URL: parsed.meta.videoUrl || prev.Video_URL,
+      }));
+      onNotify(
+        parsed.warnings.length > 0 ? 'warning' : 'success',
+        `Materi Word berhasil dibaca (${parsed.imageCount} gambar)`,
+        parsed.warnings.length > 0
+          ? 'Periksa pratinjau dan peringatan gambar sebelum menyimpan.'
+          : 'Field form terisi otomatis sesuai urutan dokumen. Periksa pratinjau lalu klik Simpan Materi.'
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal membaca file Materi Word (.docx)',
+        err instanceof Error ? err.message : 'Pastikan file .docx valid dan tidak dikunci kata sandi.'
+      );
+    } finally {
+      setParsingMateriDocx(false);
+    }
   };
 
   const resetSoalForm = (preserveContext = false) => {
@@ -428,7 +547,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         materiForm.ID_Materi.trim() ||
         `MTR-${activeMapel.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`;
 
-      let fileFields: Record<string, string> = {};
+      let fileFields: Record<string, string | boolean> = {
+        skipDriveUpload: true,
+      };
       if (materiFile) {
         const enc = await fileToBase64(materiFile);
         fileFields = {
@@ -438,6 +559,46 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           targetFolder: '03_Materi_Pembelajaran',
         };
       }
+
+      const resolveFinalIsiMateri = (): string => {
+        const currentText = materiForm.Isi_Materi.trim();
+        if (!materiDocxPreview) return currentText;
+
+        const imgByIndex = new Map<number, { dataUrl: string; caption: string }>();
+        materiDocxPreview.blocks.forEach((b) => {
+          if (b.type === 'image' && b.dataUrl && !b.isPlaceholder && b.imageIndex) {
+            const cap = (b.caption || `Gambar ${b.imageIndex}`)
+              .replace(/[\[\]\r\n]+/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim();
+            imgByIndex.set(b.imageIndex, { dataUrl: b.dataUrl, caption: cap });
+          }
+        });
+
+        if (imgByIndex.size === 0) return currentText;
+
+        // If textarea still has [Gambar N...] markers, substitute each marker in-place with the real ![alt](dataUrl)
+        let substitutedCount = 0;
+        const merged = currentText.replace(
+          /\[Gambar\s+(\d+)(?:\s*:\s*[^\]]*)?\]/gi,
+          (fullMatch, numStr: string) => {
+            const hit = imgByIndex.get(Number(numStr));
+            if (!hit) return fullMatch;
+            substitutedCount += 1;
+            return `![${hit.caption}](${hit.dataUrl})`;
+          }
+        );
+
+        if (substitutedCount > 0) return merged.trim();
+        // If user already holds markdown images in textarea, keep as-is
+        if (/!\[[^\]]*\]\((?:data:image\/|https?:\/\/)/i.test(currentText)) {
+          return currentText;
+        }
+        // Fallback to exact ordered rich content from parsed .docx
+        return materiDocxPreview.isiMateriRich || currentText;
+      };
+
+      const finalIsiMateri = resolveFinalIsiMateri();
 
       const payload = {
         isEdit: editingMateriId !== null,
@@ -463,9 +624,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Ringkasan_Materi: materiForm.Ringkasan_Materi.trim(),
         ringkasan_materi: materiForm.Ringkasan_Materi.trim(),
         Ringkasan: materiForm.Ringkasan_Materi.trim(),
-        Isi_Materi: materiForm.Isi_Materi.trim(),
-        isi_materi: materiForm.Isi_Materi.trim(),
-        Isi: materiForm.Isi_Materi.trim(),
+        Isi_Materi: finalIsiMateri,
+        isi_materi: finalIsiMateri,
+        Isi: finalIsiMateri,
         Link_Video_Youtube: materiForm.Video_URL.trim(),
         link_video_youtube: materiForm.Video_URL.trim(),
         Video_URL: materiForm.Video_URL.trim(),
@@ -490,7 +651,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Topik: materiForm.Topik.trim(),
         Judul_Materi: materiForm.Judul_Materi.trim(),
         Ringkasan_Materi: materiForm.Ringkasan_Materi.trim(),
-        Isi_Materi: materiForm.Isi_Materi.trim(),
+        Isi_Materi: finalIsiMateri,
         Link_Video_Youtube: materiForm.Video_URL.trim(),
         Video_URL: materiForm.Video_URL.trim(),
         Link_Dokumen_Drive: returnedDocUrl,
@@ -1351,18 +1512,201 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             onSubmit={handleSaveMateri}
             className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 scroll-mt-24"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-slate-900">
-                {editingMateriId || materiForm.ID_Materi ? 'Edit Materi' : 'Tambah Materi Baru'}
-              </h2>
-              {(editingMateriId || materiForm.ID_Materi) && (
-                <button
-                  type="button"
-                  onClick={() => resetMateriForm()}
-                  className="text-xs font-medium text-sky-700 hover:underline"
-                >
-                  Buat Baru
-                </button>
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-base font-bold text-slate-900">
+                    {editingMateriId || materiForm.ID_Materi ? 'Edit Materi' : 'Tambah Materi Baru'}
+                  </h2>
+                  <button
+                    type="button"
+                    disabled={downloadingMasterMateri || saving}
+                    onClick={handleDownloadMasterMateriDocx}
+                    title="Unduh file Word (.docx) master materi siap pakai"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 disabled:opacity-50 transition-colors"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>
+                      {downloadingMasterMateri ? 'Menyiapkan...' : 'Unduh Master Materi'}
+                    </span>
+                  </button>
+                </div>
+                {(editingMateriId || materiForm.ID_Materi) && (
+                  <button
+                    type="button"
+                    onClick={() => resetMateriForm()}
+                    className="text-xs font-medium text-sky-700 hover:underline"
+                  >
+                    Buat Baru
+                  </button>
+                )}
+              </div>
+
+              <label
+                aria-disabled={parsingMateriDocx || saving}
+                className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 transition-colors ${
+                  parsingMateriDocx || saving
+                    ? 'opacity-50 pointer-events-none cursor-not-allowed'
+                    : 'cursor-pointer'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5 text-indigo-700" />
+                <span>
+                  {parsingMateriDocx ? 'Membaca file .DOCX...' : 'Unggah Materi'}
+                </span>
+                <input
+                  type="file"
+                  accept=".docx"
+                  disabled={parsingMateriDocx || saving}
+                  onChange={handleImportMateriDocx}
+                  className="sr-only"
+                />
+              </label>
+
+              {materiDocxPreview && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-indigo-950 inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">Pratinjau: {materiDocxPreview.fileName}</span>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[10px] font-bold text-indigo-900 tabular-nums">
+                          <ImageIcon className="w-3 h-3 text-indigo-600" />
+                          {materiDocxPreview.imageCount} gambar terbaca
+                        </span>
+                        {materiDocxPreview.placeholderCount > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-900 tabular-nums">
+                            {materiDocxPreview.placeholderCount} penanda gambar
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMateriDocxPreview(null)}
+                      title="Tutup pratinjau"
+                      className="p-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/80 shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="rounded-lg bg-white border border-indigo-100 px-2.5 py-2 space-y-1 text-[11px] text-slate-700">
+                    <p>
+                      <span className="font-bold text-slate-900">Judul:</span>{' '}
+                      {materiDocxPreview.meta.judulMateri || '-'}
+                    </p>
+                    <p>
+                      <span className="font-bold text-slate-900">Bab/Topik:</span>{' '}
+                      {materiDocxPreview.meta.topik || '-'}
+                    </p>
+                    <p className="line-clamp-2">
+                      <span className="font-bold text-slate-900">Ringkasan:</span>{' '}
+                      {materiDocxPreview.meta.ringkasanMateri || '-'}
+                    </p>
+                  </div>
+
+                  {materiDocxPreview.warnings.length > 0 && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 space-y-1">
+                      <p className="font-bold inline-flex items-center gap-1">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                        <span>Perlu dicek sebelum menyimpan:</span>
+                      </p>
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {materiDocxPreview.warnings.map((w, idx) => (
+                          <li key={idx}>{w}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg bg-white border border-slate-200 p-2.5 max-h-60 overflow-y-auto space-y-2.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 pb-1">
+                      Urutan Isi Materi &amp; Gambar
+                    </p>
+                    {materiDocxPreview.blocks.map((blk, bIdx) => {
+                      if (blk.type === 'heading') {
+                        return (
+                          <h4
+                            key={bIdx}
+                            className="text-xs font-bold text-indigo-900 pt-1 border-t border-slate-100 first:border-t-0 first:pt-0"
+                          >
+                            {blk.text}
+                          </h4>
+                        );
+                      }
+                      if (blk.type === 'image') {
+                        return (
+                          <figure
+                            key={bIdx}
+                            className={`rounded-lg border p-2 ${
+                              blk.warning || blk.isPlaceholder
+                                ? 'border-amber-200 bg-amber-50/60'
+                                : 'border-slate-200 bg-slate-50/70'
+                            }`}
+                          >
+                            {blk.dataUrl && !blk.isPlaceholder ? (
+                              <img
+                                src={blk.dataUrl}
+                                alt={blk.caption || `Gambar ${blk.imageIndex || bIdx + 1}`}
+                                className="max-h-36 w-auto mx-auto rounded border border-slate-200 bg-white object-contain"
+                              />
+                            ) : (
+                              <div className="py-3 text-center text-[11px] font-semibold text-amber-800 flex flex-col items-center gap-1">
+                                <ImageIcon className="w-5 h-5 text-amber-600" />
+                                <span>Gambar {blk.imageIndex} perlu diunggah terpisah</span>
+                              </div>
+                            )}
+                            <figcaption className="mt-1.5 text-[10px] text-slate-600 text-center">
+                              <span className="font-bold text-slate-800">
+                                Gambar {blk.imageIndex}
+                              </span>
+                              {blk.caption ? ` — ${blk.caption}` : ''}
+                            </figcaption>
+                          </figure>
+                        );
+                      }
+                      if (blk.type === 'list' && blk.items) {
+                        return (
+                          <ul key={bIdx} className="text-[11px] text-slate-700 space-y-0.5 pl-2">
+                            {blk.items.map((it, ii) => (
+                              <li key={ii}>{it}</li>
+                            ))}
+                          </ul>
+                        );
+                      }
+                      if (blk.type === 'table' && blk.rows) {
+                        return (
+                          <div key={bIdx} className="overflow-x-auto">
+                            <table className="w-full text-[10px] border border-slate-200 border-collapse">
+                              <tbody>
+                                {blk.rows.map((row, ri) => (
+                                  <tr key={ri} className={ri === 0 ? 'bg-slate-50 font-semibold' : ''}>
+                                    {row.map((cell, ci) => (
+                                      <td key={ci} className="border border-slate-200 px-1.5 py-1">
+                                        {cell}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      }
+                      return (
+                        <p key={bIdx} className="text-[11px] text-slate-700 leading-relaxed">
+                          {blk.text}
+                        </p>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] text-slate-500 leading-snug">
+                    Teks materi terisi berurutan ke kolom <strong>Isi Materi</strong> tanpa mengirim gambar ke Drive saat klik <strong>Simpan Materi</strong> (aman dari batas kuota Drive). Untuk melampirkan file bergambar lengkap ke siswa, unggah di <strong>Dokumen Pendukung Drive</strong>.
+                  </p>
+                </div>
               )}
             </div>
 
@@ -1526,7 +1870,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       </p>
                       <h3 className="text-sm font-bold text-slate-900">{item.Judul_Materi}</h3>
                       <p className="text-xs text-slate-600 mt-1 line-clamp-2">
-                        {item.Ringkasan_Materi || item.Isi_Materi}
+                        {item.Ringkasan_Materi || stripMateriImageMarkup(item.Isi_Materi)}
                       </p>
                     </div>
 
@@ -1535,16 +1879,48 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         type="button"
                         onClick={() => {
                           const targetId = String(item.ID_Materi || item.id || item.kode || '').trim();
+                          const rawIsi = item.Isi_Materi || '';
+                          const parsedBlocks = parseMateriRichBlocks(rawIsi);
+                          const embeddedImgs = parsedBlocks.filter(
+                            (b) => b.type === 'image' && b.dataUrl && !b.isPlaceholder
+                          );
                           setMateriFile(null);
                           setEditingMateriId(targetId);
                           setEditingMateriOriginalJudul(item.Judul_Materi || '');
+                          if (embeddedImgs.length > 0) {
+                            setMateriDocxPreview({
+                              fileName: `${item.Judul_Materi || targetId} (gambar tersemat)`,
+                              meta: {
+                                kodeMateri: targetId,
+                                semester:
+                                  normalizeSemester(item.Semester) === 'Semester 2'
+                                    ? 'Semester 2'
+                                    : 'Semester 1',
+                                topik: item.Bab_Topik || item.Topik || '',
+                                judulMateri: item.Judul_Materi || '',
+                                ringkasanMateri: item.Ringkasan_Materi || '',
+                                videoUrl: item.Link_Video_Youtube || item.Video_URL || '',
+                              },
+                              blocks: parsedBlocks,
+                              isiMateriText: serializeMateriBlocksToPlainText(parsedBlocks),
+                              isiMateriRich: rawIsi,
+                              imageCount: embeddedImgs.length,
+                              placeholderCount: 0,
+                              warnings: [],
+                            });
+                          } else {
+                            setMateriDocxPreview(null);
+                          }
                           setMateriForm({
                             ID_Materi: targetId,
                             Semester: normalizeSemester(item.Semester),
                             Topik: item.Bab_Topik || item.Topik || '',
                             Judul_Materi: item.Judul_Materi || '',
                             Ringkasan_Materi: item.Ringkasan_Materi || '',
-                            Isi_Materi: item.Isi_Materi || '',
+                            Isi_Materi:
+                              embeddedImgs.length > 0
+                                ? serializeMateriBlocksToPlainText(parsedBlocks)
+                                : rawIsi,
                             Video_URL: item.Link_Video_Youtube || item.Video_URL || '',
                             Dokumen_URL: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
                             Status: item.Status || 'Aktif',

@@ -23,6 +23,7 @@ import {
   toDrivePreviewUrl,
 } from '../services/gasApi';
 import { MateriItem } from '../types';
+import { parseMateriRichBlocks, stripMateriImageMarkup } from '../utils/materiDocxParser';
 
 interface RuangBelajarViewProps {
   materi: MateriItem[];
@@ -115,7 +116,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
       }
       if (q) {
         const topikText = item.Bab_Topik || item.Topik || '';
-        const hay = `${item.Judul_Materi} ${topikText} ${item.Ringkasan_Materi} ${item.Isi_Materi} ${item.ID_Materi}`.toLowerCase();
+        const hay = `${item.Judul_Materi} ${topikText} ${item.Ringkasan_Materi} ${stripMateriImageMarkup(item.Isi_Materi)} ${item.ID_Materi}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -125,6 +126,10 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
   const selectedVideoUrl = selectedMateri?.Link_Video_Youtube || selectedMateri?.Video_URL || '';
   const selectedDocUrl = selectedMateri?.Link_Dokumen_Drive || selectedMateri?.Dokumen_URL || '';
   const embedUrl = extractYouTubeEmbedUrl(selectedVideoUrl);
+  const selectedMateriBlocks = useMemo(
+    () => (selectedMateri ? parseMateriRichBlocks(selectedMateri.Isi_Materi) : []),
+    [selectedMateri]
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -275,7 +280,9 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                   )}
 
                   <p className="text-xs sm:text-sm text-[#475569] line-clamp-2 leading-relaxed mb-4">
-                    {item.Ringkasan_Materi || item.Isi_Materi || 'Klik Baca Materi untuk membuka isi.'}
+                    {item.Ringkasan_Materi ||
+                      stripMateriImageMarkup(item.Isi_Materi) ||
+                      'Klik Baca Materi untuk membuka isi.'}
                   </p>
                 </div>
 
@@ -374,8 +381,56 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                 <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
                   Isi Materi
                 </h3>
-                <div className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
-                  {selectedMateri.Isi_Materi || 'Belum ada uraian isi materi.'}
+                <div className="space-y-4">
+                  {selectedMateriBlocks.length === 0 ? (
+                    <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
+                      Belum ada uraian isi materi.
+                    </p>
+                  ) : (
+                    selectedMateriBlocks.map((blk, idx) => {
+                      if (blk.type === 'heading' && blk.text) {
+                        return (
+                          <h4
+                            key={`blk-h-${idx}`}
+                            className="text-base sm:text-lg font-bold text-slate-900 pt-2 first:pt-0"
+                          >
+                            {blk.text}
+                          </h4>
+                        );
+                      }
+                      if (blk.type === 'image' && blk.dataUrl) {
+                        return (
+                          <figure
+                            key={`blk-img-${idx}`}
+                            className="my-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4 text-center"
+                          >
+                            <img
+                              src={blk.dataUrl}
+                              alt={blk.caption || `Gambar ${blk.imageIndex || idx + 1}`}
+                              loading="lazy"
+                              className="max-w-full max-h-[420px] w-auto mx-auto rounded-xl border border-slate-200 bg-white object-contain"
+                            />
+                            {blk.caption && (
+                              <figcaption className="mt-2.5 text-xs sm:text-sm font-medium text-slate-600">
+                                {blk.caption}
+                              </figcaption>
+                            )}
+                          </figure>
+                        );
+                      }
+                      if (blk.text) {
+                        return (
+                          <p
+                            key={`blk-p-${idx}`}
+                            className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line"
+                          >
+                            {blk.text}
+                          </p>
+                        );
+                      }
+                      return null;
+                    })
+                  )}
                 </div>
               </section>
 
