@@ -798,97 +798,201 @@ function handleBulkUpsertSoal_(env, payload) {
     throw new Error('Tidak ada data soal untuk diimpor.');
   }
 
-  var existingGlobalIds = {};
-  MAPEL_LIST.forEach(function (m) {
-    var sh = env.ssBankSoal.getSheetByName(m);
-    if (!sh || sh.getLastRow() < 2) return;
-    var hdr = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(function (h) {
-      return String(h || '').trim();
-    });
-    var idCol = hdr.indexOf('ID_Soal');
-    if (idCol !== -1) {
-      var vals = sh.getRange(2, idCol + 1, sh.getLastRow() - 1, 1).getValues();
-      for (var i = 0; i < vals.length; i++) {
-        var v = String(vals[i][0] || '').trim().toLowerCase();
-        if (v) existingGlobalIds[v] = true;
-      }
+  var duplicateMode = String(payload.duplicateMode || 'upsert').toLowerCase() === 'skip' ? 'skip' : 'upsert';
+
+  function extractSlotNo_(idStr) {
+    var clean = String(idStr || '').trim();
+    if (!clean) return null;
+    var structured = clean.match(/^[A-Za-z0-9_]+-S[12]-(?:UH|STS|SAS|SAT)-P\\d+-0*(\\d{1,3})$/i);
+    if (structured && structured[1]) {
+      var n = Number(structured[1]);
+      return n >= 1 && n <= 200 ? n : null;
     }
-  });
+    var generic = clean.match(/[-_](?:NO)?0*(\\d{1,3})$/i);
+    if (generic && generic[1] && !/-\\d{4,}-\\d{1,3}$/.test(clean)) {
+      var m = Number(generic[1]);
+      return m >= 1 && m <= 200 ? m : null;
+    }
+    return null;
+  }
+
+  function makeSlotKey_(mapel, semester, jenis, paket, nomor) {
+    return [
+      String(mapel || '').trim().toLowerCase(),
+      String(semester || '').trim().toLowerCase(),
+      String(jenis || '').trim().toLowerCase(),
+      String(paket || 'Paket 1').trim().toLowerCase(),
+      'NO:' + String(nomor),
+    ].join('|');
+  }
+
+  function makePertanyaanKey_(mapel, semester, jenis, paket, q) {
+    return [
+      String(mapel || '').trim().toLowerCase(),
+      String(semester || '').trim().toLowerCase(),
+      String(jenis || '').trim().toLowerCase(),
+      String(paket || 'Paket 1').trim().toLowerCase(),
+      'Q:' + String(q || '').toLowerCase().replace(/\\s+/g, ' ').trim(),
+    ].join('|');
+  }
 
   var byMapel = {};
+  rawItems.forEach(function (itemPayload) {
+    var mapel = normalizeMapel_(itemPayload.Mapel || itemPayload.mapel || itemPayload.sheetName || itemPayload.tab || 'Bhs_Indonesia') || 'Bhs_Indonesia';
+    if (!byMapel[mapel]) byMapel[mapel] = [];
+    byMapel[mapel].push(itemPayload);
+  });
+
   var savedItems = [];
   var skippedImageIds = [];
-
-  rawItems.forEach(function (itemPayload, idx) {
-    var mapel = normalizeMapel_(itemPayload.Mapel || itemPayload.mapel || itemPayload.sheetName || itemPayload.tab || 'Bhs_Indonesia') || 'Bhs_Indonesia';
-    var id = String(itemPayload.ID_Soal || itemPayload.id || itemPayload.kode || '').trim();
-    if (!id || existingGlobalIds[id.toLowerCase()]) {
-      do {
-        id = 'SOAL-' + Date.now() + '-' + (idx + 1) + '-' + Math.floor(Math.random() * 10000);
-      } while (existingGlobalIds[id.toLowerCase()]);
-    }
-    existingGlobalIds[id.toLowerCase()] = true;
-
-    // Hindari panggilan Google Drive & string base64 besar saat impor massal
-    var rawImg = String(itemPayload.Gambar_URL || '').trim();
-    var isDeferredImg =
-      /^data:image\\//i.test(rawImg) ||
-      /^\\[(?:UNGGAH_GAMBAR|GAMBAR)/i.test(rawImg) ||
-      Boolean(itemPayload.fileBase64);
-    if (isDeferredImg) {
-      skippedImageIds.push(id);
-    }
-
-    var rowObj = {
-      ID_Soal: id,
-      Semester: String(itemPayload.Semester || itemPayload.semester || 'Semester 1'),
-      Jenis_Tes: String(itemPayload.Jenis_Tes || itemPayload.jenis_tes || 'UH'),
-      Mapel: mapel,
-      Paket_Soal: String(itemPayload.Paket_Soal || itemPayload.Paket || 'Paket 1'),
-      Bab_Topik: String(itemPayload.Bab_Topik || ''),
-      Status: String(itemPayload.Status || 'Aktif'),
-      Tipe_Soal: String(itemPayload.Tipe_Soal || 'PG'),
-      Teks_Bacaan: String(
-        itemPayload.Teks_Bacaan ||
-          itemPayload.teks_bacaan ||
-          itemPayload.teksBacaan ||
-          itemPayload.Wacana ||
-          itemPayload.wacana ||
-          ''
-      ),
-      Pertanyaan: String(itemPayload.Pertanyaan || ''),
-      Gambar_URL: isDeferredImg ? '' : rawImg,
-      Opsi_A: String(itemPayload.Opsi_A || ''),
-      Opsi_B: String(itemPayload.Opsi_B || ''),
-      Opsi_C: String(itemPayload.Opsi_C || ''),
-      Opsi_D: String(itemPayload.Opsi_D || ''),
-      Kunci_Jawaban: String(itemPayload.Kunci_Jawaban || ''),
-      Kisi_Kisi: String(itemPayload.Kisi_Kisi || ''),
-      Bobot: Number(itemPayload.Bobot || 1),
-    };
-
-    if (!byMapel[mapel]) byMapel[mapel] = [];
-    byMapel[mapel].push(rowObj);
-    savedItems.push(rowObj);
-  });
+  var insertedCount = 0;
+  var updatedCount = 0;
+  var skippedCount = 0;
 
   Object.keys(byMapel).forEach(function (mapel) {
     var sheet = ensureSheetWithHeaders_(env.ssBankSoal, mapel, HEADERS.SOAL);
-    var hdrs = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(function (h) {
+    var lastCol = Math.max(sheet.getLastColumn(), 1);
+    var hdrs = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
       return String(h || '').trim();
     });
-    var matrix = byMapel[mapel].map(function (rowObj) {
-      return hdrs.map(function (h) {
+    var idCol = hdrs.indexOf('ID_Soal');
+    var semCol = hdrs.indexOf('Semester');
+    var jenisCol = hdrs.indexOf('Jenis_Tes');
+    var paketCol = hdrs.indexOf('Paket_Soal');
+    var qCol = hdrs.indexOf('Pertanyaan');
+
+    var rowById = {};
+    var rowBySlot = {};
+    var rowByPertanyaan = {};
+    var lastRow = sheet.getLastRow();
+    var sheetValues = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, hdrs.length).getValues() : [];
+
+    for (var r = 0; r < sheetValues.length; r++) {
+      var row = sheetValues[r];
+      var existingId = idCol !== -1 ? String(row[idCol] || '').trim() : '';
+      var existingSem = semCol !== -1 ? String(row[semCol] || '').trim() : 'Semester 1';
+      var existingJenis = jenisCol !== -1 ? String(row[jenisCol] || '').trim() : 'UH';
+      var existingPaket = paketCol !== -1 ? String(row[paketCol] || '').trim() : 'Paket 1';
+      var existingQ = qCol !== -1 ? String(row[qCol] || '').trim() : '';
+      var entry = { rowNum: r + 2, id: existingId };
+
+      if (existingId) {
+        rowById[existingId.toLowerCase()] = entry;
+        var slotN = extractSlotNo_(existingId);
+        if (slotN !== null) {
+          var sk = makeSlotKey_(mapel, existingSem, existingJenis, existingPaket, slotN);
+          if (!rowBySlot[sk]) rowBySlot[sk] = entry;
+        }
+      }
+      if (existingQ) {
+        var qk = makePertanyaanKey_(mapel, existingSem, existingJenis, existingPaket, existingQ);
+        if (!rowByPertanyaan[qk]) rowByPertanyaan[qk] = entry;
+      }
+    }
+
+    var toAppendMatrix = [];
+    var seenNewKeys = {};
+
+    byMapel[mapel].forEach(function (itemPayload, idx) {
+      var incomingId = String(itemPayload.ID_Soal || itemPayload.id || itemPayload.kode || '').trim();
+      var sem = String(itemPayload.Semester || itemPayload.semester || 'Semester 1');
+      var jenis = String(itemPayload.Jenis_Tes || itemPayload.jenis_tes || 'UH');
+      var paket = String(itemPayload.Paket_Soal || itemPayload.Paket || 'Paket 1');
+      var pertanyaan = String(itemPayload.Pertanyaan || '').trim();
+      var slotNo = extractSlotNo_(incomingId);
+
+      var match = null;
+      if (incomingId && rowById[incomingId.toLowerCase()]) {
+        match = rowById[incomingId.toLowerCase()];
+      } else if (slotNo !== null) {
+        var skIn = makeSlotKey_(mapel, sem, jenis, paket, slotNo);
+        if (rowBySlot[skIn]) match = rowBySlot[skIn];
+      }
+      if (!match && pertanyaan) {
+        var qkIn = makePertanyaanKey_(mapel, sem, jenis, paket, pertanyaan);
+        if (rowByPertanyaan[qkIn]) match = rowByPertanyaan[qkIn];
+      }
+
+      if (match && duplicateMode === 'skip') {
+        skippedCount += 1;
+        return;
+      }
+
+      var finalId = match && match.id ? match.id : (incomingId || ('SOAL-' + Date.now() + '-' + (idx + 1) + '-' + Math.floor(Math.random() * 10000)));
+
+      // Hindari baris ganda di dalam batch yang sama
+      if (!match && seenNewKeys[finalId.toLowerCase()]) {
+        skippedCount += 1;
+        return;
+      }
+
+      // Hindari panggilan Google Drive & string base64 besar saat impor massal
+      var rawImg = String(itemPayload.Gambar_URL || '').trim();
+      var isDeferredImg =
+        /^data:image\\//i.test(rawImg) ||
+        /^\\[(?:UNGGAH_GAMBAR|GAMBAR)/i.test(rawImg) ||
+        Boolean(itemPayload.fileBase64);
+      if (isDeferredImg) {
+        skippedImageIds.push(finalId);
+      }
+
+      var rowObj = {
+        ID_Soal: finalId,
+        Semester: sem,
+        Jenis_Tes: jenis,
+        Mapel: mapel,
+        Paket_Soal: paket,
+        Bab_Topik: String(itemPayload.Bab_Topik || ''),
+        Status: String(itemPayload.Status || 'Aktif'),
+        Tipe_Soal: String(itemPayload.Tipe_Soal || 'PG'),
+        Teks_Bacaan: String(
+          itemPayload.Teks_Bacaan ||
+            itemPayload.teks_bacaan ||
+            itemPayload.teksBacaan ||
+            itemPayload.Wacana ||
+            itemPayload.wacana ||
+            ''
+        ),
+        Pertanyaan: String(itemPayload.Pertanyaan || ''),
+        Gambar_URL: isDeferredImg ? '' : rawImg,
+        Opsi_A: String(itemPayload.Opsi_A || ''),
+        Opsi_B: String(itemPayload.Opsi_B || ''),
+        Opsi_C: String(itemPayload.Opsi_C || ''),
+        Opsi_D: String(itemPayload.Opsi_D || ''),
+        Kunci_Jawaban: String(itemPayload.Kunci_Jawaban || ''),
+        Kisi_Kisi: String(itemPayload.Kisi_Kisi || ''),
+        Bobot: Number(itemPayload.Bobot || 1),
+      };
+
+      var rowArr = hdrs.map(function (h) {
         return rowObj[h] !== undefined ? rowObj[h] : '';
       });
+
+      if (match) {
+        sheet.getRange(match.rowNum, 1, 1, hdrs.length).setValues([rowArr]);
+        updatedCount += 1;
+      } else {
+        seenNewKeys[finalId.toLowerCase()] = true;
+        toAppendMatrix.push(rowArr);
+        insertedCount += 1;
+      }
+      savedItems.push(rowObj);
     });
-    if (matrix.length > 0) {
+
+    if (toAppendMatrix.length > 0) {
       var startRow = sheet.getLastRow() + 1;
-      sheet.getRange(startRow, 1, matrix.length, hdrs.length).setValues(matrix);
+      sheet.getRange(startRow, 1, toAppendMatrix.length, hdrs.length).setValues(toAppendMatrix);
     }
   });
 
-  return { count: savedItems.length, items: savedItems, skippedImageIds: skippedImageIds };
+  return {
+    count: insertedCount + updatedCount,
+    insertedCount: insertedCount,
+    updatedCount: updatedCount,
+    skippedCount: skippedCount,
+    items: savedItems,
+    skippedImageIds: skippedImageIds,
+  };
 }
 
 function handleBatchUpdateSoalStatus_(env, payload) {

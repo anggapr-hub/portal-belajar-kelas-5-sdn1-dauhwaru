@@ -17,6 +17,9 @@ export interface ParsedBulkSoalRow {
   item: SoalItem;
   errors: string[];
   warnings: string[];
+  slotNumber?: number;
+  duplicateOfId?: string;
+  duplicateReason?: 'id' | 'slot' | 'pertanyaan';
 }
 
 export interface BulkImportParseResult {
@@ -25,6 +28,8 @@ export interface BulkImportParseResult {
   rows: ParsedBulkSoalRow[];
   validCount: number;
   errorCount: number;
+  newCount: number;
+  duplicateCount: number;
 }
 
 export interface BulkImportDefaultContext {
@@ -46,6 +51,10 @@ const KEY_ALIASES: Record<string, string> = {
   kodesoal: 'idSoal',
   kode: 'idSoal',
   id: 'idSoal',
+  nomor: 'nomor',
+  no: 'nomor',
+  nosoal: 'nomor',
+  nomorsoal: 'nomor',
   mapel: 'mapel',
   matapelajaran: 'mapel',
   semester: 'semester',
@@ -337,7 +346,15 @@ export function parseAndValidateBulkSoal(
 ): BulkImportParseResult {
   const trimmed = rawText.replace(/^\uFEFF/, '').trim();
   if (!trimmed) {
-    return { format: 'empty', parseError: null, rows: [], validCount: 0, errorCount: 0 };
+    return {
+      format: 'empty',
+      parseError: null,
+      rows: [],
+      validCount: 0,
+      errorCount: 0,
+      newCount: 0,
+      duplicateCount: 0,
+    };
   }
 
   let format: 'json' | 'csv' = 'csv';
@@ -362,6 +379,8 @@ export function parseAndValidateBulkSoal(
           rows: [],
           validCount: 0,
           errorCount: 0,
+          newCount: 0,
+          duplicateCount: 0,
         };
       }
       rawRecords = list.map((entry) =>
@@ -376,6 +395,8 @@ export function parseAndValidateBulkSoal(
         rows: [],
         validCount: 0,
         errorCount: 0,
+        newCount: 0,
+        duplicateCount: 0,
       };
     }
   } else {
@@ -389,6 +410,8 @@ export function parseAndValidateBulkSoal(
         rows: [],
         validCount: 0,
         errorCount: 0,
+        newCount: 0,
+        duplicateCount: 0,
       };
     }
     const headers = matrix[0].map((h) => normFieldName(h.trim()));
@@ -405,9 +428,72 @@ export function parseAndValidateBulkSoal(
       });
   }
 
-  const existingIdsLower = new Set(
-    existingSoal.map((s) => String(s.ID_Soal || '').trim().toLowerCase()).filter(Boolean)
-  );
+  const extractSlotNumberFromId = (id?: string): number | null => {
+    const clean = String(id || '').trim();
+    if (!clean) return null;
+    // Standard structured ID from docx/bulk generator: MAPEL-S1-UH-P1-01
+    const structured = clean.match(/^[A-Za-z0-9_]+-S[12]-(?:UH|STS|SAS|SAT)-P\d+-0*(\d{1,3})$/i);
+    if (structured?.[1]) {
+      const n = Number(structured[1]);
+      return n >= 1 && n <= 200 ? n : null;
+    }
+    // Generic trailing 1-3 digit slot (exclude random 4+ digit timestamp suffixes)
+    const generic = clean.match(/[-_](?:NO)?0*(\d{1,3})$/i);
+    if (generic?.[1] && !/-\d{4,}-\d{1,3}$/.test(clean)) {
+      const n = Number(generic[1]);
+      return n >= 1 && n <= 200 ? n : null;
+    }
+    return null;
+  };
+
+  const makeSlotKey = (
+    mapelVal: string,
+    semesterVal: string,
+    jenisVal: string,
+    paketVal: string,
+    nomorVal: number
+  ): string => {
+    const m = (resolveStrictMapelCode(mapelVal, daftarMapel) || mapelVal).trim().toLowerCase();
+    const s = (resolveStrictSemester(semesterVal) || semesterVal).trim().toLowerCase();
+    const j = (resolveStrictJenisTes(jenisVal) || jenisVal).trim().toLowerCase();
+    const p = normalizePaketSoal(paketVal).trim().toLowerCase();
+    return `${m}|${s}|${j}|${p}|NO:${nomorVal}`;
+  };
+
+  const makePertanyaanKey = (
+    mapelVal: string,
+    semesterVal: string,
+    jenisVal: string,
+    paketVal: string,
+    pertanyaanVal: string
+  ): string => {
+    const m = (resolveStrictMapelCode(mapelVal, daftarMapel) || mapelVal).trim().toLowerCase();
+    const s = (resolveStrictSemester(semesterVal) || semesterVal).trim().toLowerCase();
+    const j = (resolveStrictJenisTes(jenisVal) || jenisVal).trim().toLowerCase();
+    const p = normalizePaketSoal(paketVal).trim().toLowerCase();
+    const q = pertanyaanVal.toLowerCase().replace(/\s+/g, ' ').trim();
+    return `${m}|${s}|${j}|${p}|Q:${q}`;
+  };
+
+  const existingByIdLower = new Map<string, SoalItem>();
+  const existingBySlot = new Map<string, SoalItem>();
+  const existingByPertanyaan = new Map<string, SoalItem>();
+  existingSoal.forEach((s) => {
+    const idClean = String(s.ID_Soal || '').trim();
+    if (idClean) existingByIdLower.set(idClean.toLowerCase(), s);
+    const slotNum = extractSlotNumberFromId(idClean);
+    if (slotNum !== null) {
+      const sKey = makeSlotKey(s.Mapel || '', s.Semester || '', s.Jenis_Tes || '', s.Paket_Soal || '', slotNum);
+      if (!existingBySlot.has(sKey)) existingBySlot.set(sKey, s);
+    }
+    const qClean = String(s.Pertanyaan || '').trim();
+    if (qClean) {
+      const qKey = makePertanyaanKey(s.Mapel || '', s.Semester || '', s.Jenis_Tes || '', s.Paket_Soal || '', qClean);
+      if (!existingByPertanyaan.has(qKey)) existingByPertanyaan.set(qKey, s);
+    }
+  });
+
+  const existingIdsLower = new Set(existingByIdLower.keys());
   const seenBatchIdsLower = new Set<string>();
   const tsBase = Date.now();
 
@@ -534,14 +620,27 @@ export function parseAndValidateBulkSoal(
     }
 
     const rawId = String(rec.idSoal ?? '').trim();
+    const explicitNomorRaw = String(rec.nomor ?? '').replace(/[.)]/g, '').trim();
+    const explicitNomor = /^\d{1,3}$/.test(explicitNomorRaw) ? Number(explicitNomorRaw) : null;
+    const slotNumber =
+      (explicitNomor && explicitNomor >= 1 && explicitNomor <= 200 ? explicitNomor : null) ??
+      extractSlotNumberFromId(rawId) ??
+      undefined;
+
     let finalId = rawId;
     let idGenerated = false;
+    let duplicateOfId: string | undefined;
+    let duplicateReason: 'id' | 'slot' | 'pertanyaan' | undefined;
+
     if (rawId) {
       const idLower = rawId.toLowerCase();
-      if (existingIdsLower.has(idLower)) {
-        errors.push(`ID Soal "${rawId}" sudah terdaftar di Bank Soal`);
-      } else if (seenBatchIdsLower.has(idLower)) {
+      if (seenBatchIdsLower.has(idLower)) {
         errors.push(`ID Soal "${rawId}" duplikat di dalam data impor`);
+      } else if (existingByIdLower.has(idLower)) {
+        const matched = existingByIdLower.get(idLower)!;
+        duplicateOfId = String(matched.ID_Soal || rawId).trim();
+        duplicateReason = 'id';
+        warnings.push(`Duplikat ID dengan ${duplicateOfId} (akan dilewati/ditimpa)`);
       }
       seenBatchIdsLower.add(idLower);
     } else {
@@ -549,6 +648,30 @@ export function parseAndValidateBulkSoal(
       idGenerated = true;
       seenBatchIdsLower.add(finalId.toLowerCase());
       warnings.push('ID Soal dibuat otomatis');
+    }
+
+    // Secondary duplicate check: mapel + semester + jenisTes + paket + nomor
+    if (!duplicateOfId && slotNumber !== undefined && mapel && semester && jenisTes) {
+      const slotKey = makeSlotKey(mapel, semester, jenisTes, paket, slotNumber);
+      const matched = existingBySlot.get(slotKey);
+      if (matched) {
+        duplicateOfId = String(matched.ID_Soal || '').trim();
+        duplicateReason = 'slot';
+        warnings.push(
+          `Duplikat slot No. ${slotNumber} (${mapel} · ${semester} · ${jenisTes} · ${paket}) dengan ${duplicateOfId}`
+        );
+      }
+    }
+
+    // Tertiary duplicate check: identical normalized pertanyaan in same package
+    if (!duplicateOfId && pertanyaan && mapel && semester && jenisTes) {
+      const qKey = makePertanyaanKey(mapel, semester, jenisTes, paket, pertanyaan);
+      const matched = existingByPertanyaan.get(qKey);
+      if (matched) {
+        duplicateOfId = String(matched.ID_Soal || '').trim();
+        duplicateReason = 'pertanyaan';
+        warnings.push(`Pertanyaan sama persis dengan ${duplicateOfId}`);
+      }
     }
 
     const item: SoalItem = {
@@ -580,11 +703,16 @@ export function parseAndValidateBulkSoal(
       item,
       errors,
       warnings,
+      ...(slotNumber !== undefined ? { slotNumber } : {}),
+      ...(duplicateOfId ? { duplicateOfId, duplicateReason } : {}),
     };
   });
 
-  const validCount = rows.filter((r) => r.errors.length === 0).length;
+  const validRows = rows.filter((r) => r.errors.length === 0);
+  const validCount = validRows.length;
   const errorCount = rows.length - validCount;
+  const duplicateCount = validRows.filter((r) => Boolean(r.duplicateOfId)).length;
+  const newCount = validCount - duplicateCount;
 
   return {
     format,
@@ -592,6 +720,8 @@ export function parseAndValidateBulkSoal(
     rows,
     validCount,
     errorCount,
+    newCount,
+    duplicateCount,
   };
 }
 

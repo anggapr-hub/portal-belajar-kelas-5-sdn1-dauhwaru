@@ -704,25 +704,148 @@ function isAnswerKeyHeading(text: string): boolean {
   );
 }
 
+function normalizeHeaderToken(raw: string): string {
+  return cleanText(raw)
+    .toLowerCase()
+    .replace(/[.:()[\]{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isNoHeaderToken(token: string): boolean {
+  return /^(?:no|nomor|nomer|no soal|nomor soal|nomer soal|nosoal|no butir|no urut)$/.test(token);
+}
+
+function isKeyHeaderToken(token: string): boolean {
+  return (
+    token === 'kunci' ||
+    token === 'kunci jawaban' ||
+    token === 'jawaban' ||
+    token === 'jwb' ||
+    token === 'kj' ||
+    token === 'kunci jwb' ||
+    token === 'kunci pg' ||
+    token === 'kunci soal' ||
+    token.includes('kunci') ||
+    token.includes('pedoman skor') ||
+    token.includes('pedoman penskoran') ||
+    token.includes('pedoman jawaban')
+  );
+}
+
+function isKeyOnlyMetaToken(token: string): boolean {
+  return (
+    !token ||
+    isNoHeaderToken(token) ||
+    isKeyHeaderToken(token) ||
+    token === 'skor' ||
+    token === 'bobot' ||
+    token === 'poin' ||
+    token === 'nilai' ||
+    token === 'ket' ||
+    token === 'keterangan' ||
+    token === 'rubrik' ||
+    token === 'pedoman' ||
+    token === 'bagian' ||
+    token === 'jenis' ||
+    token === 'tipe'
+  );
+}
+
+function isQuestionOrOptionHeaderToken(token: string): boolean {
+  return (
+    token.includes('pertanyaan') ||
+    token.includes('teks soal') ||
+    token.includes('butir soal') ||
+    token.includes('opsi a') ||
+    token.includes('opsi b') ||
+    token.includes('opsi c') ||
+    token.includes('opsi d') ||
+    token.includes('pilihan a') ||
+    token.includes('pilihan b') ||
+    token.includes('pilihan c') ||
+    token.includes('pilihan d') ||
+    token.includes('wacana') ||
+    token.includes('bacaan') ||
+    token.includes('indikator') ||
+    token.includes('kisi') ||
+    token.includes('gambar')
+  );
+}
+
 function isAnswerKeyTable(table: HTMLElement): boolean {
   const rows = Array.from(table.querySelectorAll('tr'));
   if (rows.length < 2) return false;
+
+  // Check if any top header row explicitly defines question/option columns (legitimate question table with a Kunci column)
   for (let r = 0; r < Math.min(3, rows.length); r++) {
-    const cells = Array.from(rows[r].querySelectorAll('th,td')).map((c) =>
-      cleanText(c.textContent || '').toLowerCase()
+    const tokens = Array.from(rows[r].querySelectorAll('th,td')).map((c) =>
+      normalizeHeaderToken(c.textContent || '')
     );
-    const hasNo = cells.some((c) => c === 'no' || c === 'no.' || c === 'nomor' || c === 'no soal');
-    const hasKey = cells.some(
-      (c) =>
-        c === 'kunci' ||
-        c === 'kunci jawaban' ||
-        c === 'jawaban' ||
-        c === 'jwb' ||
-        c.includes('kunci') ||
-        c.includes('pedoman skor')
+    if (tokens.some(isQuestionOrOptionHeaderToken)) {
+      return false;
+    }
+  }
+
+  // Check merged title row like "KUNCI JAWABAN"
+  const firstRowNonEmpty = Array.from(rows[0].querySelectorAll('th,td'))
+    .map((c) => cleanText(c.textContent || ''))
+    .filter(Boolean);
+  if (firstRowNonEmpty.length === 1 && isAnswerKeyHeading(firstRowNonEmpty[0])) {
+    return true;
+  }
+
+  // Check header rows (up to row 4 in case of merged banners above headers)
+  for (let r = 0; r < Math.min(5, rows.length); r++) {
+    const tokens = Array.from(rows[r].querySelectorAll('th,td')).map((c) =>
+      normalizeHeaderToken(c.textContent || '')
     );
+    const hasNo = tokens.some(isNoHeaderToken);
+    const hasKey = tokens.some(isKeyHeaderToken);
     if (hasNo && hasKey) return true;
   }
+
+  // Heuristic for headerless multi-column answer key tables: e.g. [1 | A | 6 | B | 11 | C | ...]
+  let validPairs = 0;
+  let pgLetterPairs = 0;
+  let totalNonEmptyPairs = 0;
+  let hasLongQuestionText = false;
+  for (const tr of rows) {
+    const cells = Array.from(tr.querySelectorAll('th,td')).map((c) =>
+      cleanText(c.textContent || '')
+    );
+    if (cells.every((c) => !c)) continue;
+    if (cells.length < 2 || cells.length % 2 !== 0) {
+      return false;
+    }
+    for (let i = 0; i < cells.length; i += 2) {
+      const left = cells[i].replace(/[.)]/g, '').trim();
+      const right = cells[i + 1].trim();
+      if (!left && !right) continue;
+      totalNonEmptyPairs += 1;
+      if (right.includes('?') || right.length > 48) {
+        hasLongQuestionText = true;
+      }
+      if (/^\d{1,3}$/.test(left)) {
+        const num = Number(left);
+        if (num >= 1 && num <= 200 && right.length > 0 && right.length <= 32) {
+          validPairs += 1;
+          if (/^\(?[A-Da-d]\)?\.?$/.test(right)) {
+            pgLetterPairs += 1;
+          }
+        }
+      }
+    }
+  }
+  if (
+    !hasLongQuestionText &&
+    totalNonEmptyPairs >= 2 &&
+    validPairs / totalNonEmptyPairs >= 0.75 &&
+    pgLetterPairs >= Math.max(2, Math.ceil(totalNonEmptyPairs * 0.6))
+  ) {
+    return true;
+  }
+
   return false;
 }
 
@@ -750,14 +873,38 @@ function isMetadataTable(table: HTMLElement): boolean {
 function isLegacyQuestionTable(table: HTMLElement): boolean {
   const rows = Array.from(table.querySelectorAll('tr'));
   if (rows.length < 2) return false;
-  const firstRowCells = Array.from(rows[0].querySelectorAll('th,td')).map((c) =>
-    cleanText(c.textContent || '').toLowerCase()
-  );
-  // Make sure it's NOT a multi-column answer key table (No | Kunci | No | Kunci)
+  // Never treat an answer key table as a question table
   if (isAnswerKeyTable(table)) return false;
-  return firstRowCells.some(
-    (h) => h.includes('pertanyaan') || h === 'soal' || h === 'teks soal'
+
+  const headerTokens = Array.from(rows[0].querySelectorAll('th,td')).map((c) =>
+    normalizeHeaderToken(c.textContent || '')
   );
+  const nonEmptyHeaders = headerTokens.filter(Boolean);
+  if (nonEmptyHeaders.length === 0) return false;
+
+  // Reject tables whose columns are exclusively key/number/score columns
+  if (nonEmptyHeaders.every(isKeyOnlyMetaToken)) return false;
+
+  const hasExplicitPertanyaan = headerTokens.some(
+    (h) => h.includes('pertanyaan') || h.includes('teks soal') || h.includes('butir soal')
+  );
+  const soalColIdx = headerTokens.findIndex((h) => h === 'soal');
+  if (hasExplicitPertanyaan) return true;
+
+  if (soalColIdx >= 0) {
+    // Verify data rows in the "Soal" column contain real question text (not just numbers or single letters)
+    let meaningfulRows = 0;
+    for (const tr of rows.slice(1)) {
+      const cells = Array.from(tr.querySelectorAll('th,td'));
+      const val = cleanText(cells[soalColIdx]?.textContent || '');
+      if (val && !/^\d{1,3}[.)]?$/.test(val) && !/^[A-Da-d][.)]?$/.test(val) && val.length >= 6) {
+        meaningfulRows += 1;
+      }
+    }
+    return meaningfulRows > 0;
+  }
+
+  return false;
 }
 
 function expandNumbersExpression(expr: string): number[] {
@@ -915,21 +1062,16 @@ function parseAnswerKeyNodes(nodes: HTMLElement[]): ParsedAnswerKeyMap {
         }
 
         // Check if this row is a header row defining multi-column pairs (No | Kunci | No | Kunci | ...)
-        const lowerCells = cells.map((c) => c.toLowerCase().replace(/\./g, '').trim());
+        const lowerCells = cells.map((c) => normalizeHeaderToken(c));
         const detectedPairs: Array<{ noIdx: number; keyIdx: number; bobotIdx?: number }> = [];
         for (let i = 0; i < lowerCells.length; i++) {
           const h = lowerCells[i];
-          if (h === 'no' || h === 'nomor' || h === 'no soal' || h === 'nomor soal') {
+          if (isNoHeaderToken(h)) {
             // Look ahead for matching key column
             for (let j = i + 1; j < Math.min(lowerCells.length, i + 4); j++) {
               const hj = lowerCells[j];
-              if (hj === 'no' || hj === 'nomor' || hj === 'no soal') break;
-              if (
-                hj.includes('kunci') ||
-                hj.includes('jawaban') ||
-                hj === 'jwb' ||
-                hj.includes('pedoman')
-              ) {
+              if (isNoHeaderToken(hj)) break;
+              if (isKeyHeaderToken(hj)) {
                 let bobotIdx: number | undefined;
                 if (
                   j + 1 < lowerCells.length &&
@@ -1159,43 +1301,67 @@ function resolveDocContext(
   return { mapel, semester, jenisTes, paket, agamaKepercayaan };
 }
 
-function parseLegacyTableRecordsFromHtml(
-  doc: Document,
+function getRecordPertanyaanText(rec: Record<string, unknown>): string {
+  for (const [k, v] of Object.entries(rec)) {
+    const norm = normalizeHeaderToken(k);
+    if (norm.includes('pertanyaan') || norm.includes('teks soal') || norm.includes('butir soal') || norm === 'soal') {
+      const s = String(v ?? '').trim();
+      if (s) return s;
+    }
+  }
+  return '';
+}
+
+function getRecordNomorValue(rec: Record<string, unknown>): number | null {
+  for (const [k, v] of Object.entries(rec)) {
+    const norm = normalizeHeaderToken(k);
+    if (isNoHeaderToken(norm)) {
+      const cleaned = String(v ?? '').replace(/[.)]/g, '').trim();
+      if (/^\d{1,3}$/.test(cleaned)) return Number(cleaned);
+    }
+  }
+  return null;
+}
+
+function extractMetadataFromTables(
+  tables: HTMLElement[],
   knownMapelList: string[]
-): {
-  records: Array<Record<string, unknown>>;
-  meta: DocxParseMeta;
-} {
-  const tables = Array.from(doc.querySelectorAll('table'));
-  const records: Array<Record<string, unknown>> = [];
+): DocxParseMeta {
   const meta: DocxParseMeta = {};
+  for (const table of tables) {
+    const rows = Array.from(table.querySelectorAll('tr'));
+    if (rows.length < 1 || !isMetadataTable(table)) continue;
+    rows.forEach((tr) => {
+      const cells = Array.from(tr.querySelectorAll('th,td')).map((c) =>
+        cleanText(c.textContent || '')
+      );
+      const hasInlineKv = cells.some((c) => /^[^:=]{2,40}[:=]\s*\S/.test(c));
+      if (hasInlineKv) {
+        cells.forEach((cell) => {
+          if (cell) extractIdentitasFromLine(cell, meta, knownMapelList);
+        });
+      } else if (cells.length >= 2) {
+        // Support pairs: [Label1, Val1, Label2, Val2]
+        for (let i = 0; i + 1 < cells.length; i += 2) {
+          if (cells[i] && cells[i + 1]) {
+            extractIdentitasFromLine(`${cells[i]}: ${cells[i + 1]}`, meta, knownMapelList);
+          }
+        }
+      }
+    });
+  }
+  return meta;
+}
+
+function parseLegacyTableRecordsFromTables(
+  tables: HTMLElement[]
+): Array<Record<string, unknown>> {
+  const records: Array<Record<string, unknown>> = [];
 
   for (const table of tables) {
     const rows = Array.from(table.querySelectorAll('tr'));
     if (rows.length < 2) continue;
-
-    if (isMetadataTable(table)) {
-      rows.forEach((tr) => {
-        const cells = Array.from(tr.querySelectorAll('th,td')).map((c) =>
-          cleanText(c.textContent || '')
-        );
-        const hasInlineKv = cells.some((c) => /^[^:=]{2,40}[:=]\s*\S/.test(c));
-        if (hasInlineKv) {
-          cells.forEach((cell) => {
-            if (cell) extractIdentitasFromLine(cell, meta, knownMapelList);
-          });
-        } else if (cells.length >= 2) {
-          // Support pairs: [Label1, Val1, Label2, Val2]
-          for (let i = 0; i + 1 < cells.length; i += 2) {
-            if (cells[i] && cells[i + 1]) {
-              extractIdentitasFromLine(`${cells[i]}: ${cells[i + 1]}`, meta, knownMapelList);
-            }
-          }
-        }
-      });
-      continue;
-    }
-
+    if (isMetadataTable(table)) continue;
     if (!isLegacyQuestionTable(table)) continue;
 
     const firstRowCells = Array.from(rows[0].querySelectorAll('th,td')).map((c) =>
@@ -1223,11 +1389,14 @@ function parseLegacyTableRecordsFromHtml(
           rec[hdr] = cleanQuestionLine(extractRawText(cellEl));
         }
       });
-      records.push(rec);
+      // Never emit empty or key-only rows as question items
+      if (getRecordPertanyaanText(rec)) {
+        records.push(rec);
+      }
     });
   }
 
-  return { records, meta };
+  return records;
 }
 
 function normalizeTipeSoalValue(
@@ -1292,14 +1461,49 @@ export async function parseDocxToSoalRecords(
   const meta: DocxParseMeta = {};
   const wacanaHtmlMap = new Map<string, string[]>();
 
-  // Pre-extract metadata from any metadata tables at top of document
-  const legacyTableResult = parseLegacyTableRecordsFromHtml(doc, knownMapelList);
-  Object.assign(meta, legacyTableResult.meta);
+  // =========================================================================
+  // STAGE 0: PARTITION DOCUMENT INTO QUESTION NODES vs ANSWER KEY NODES
+  // Answer-key headings and multi-column KUNCI JAWABAN tables are strictly
+  // isolated so they can NEVER be parsed as question rows.
+  // =========================================================================
+  const mainNodes: HTMLElement[] = [];
+  const answerKeyNodes: HTMLElement[] = [];
+  let inAnswerKeySection = false;
+
+  for (const node of bodyNodes) {
+    const tag = node.tagName.toLowerCase();
+    if (!inAnswerKeySection) {
+      if (tag === 'table') {
+        if (isAnswerKeyTable(node)) {
+          inAnswerKeySection = true;
+          answerKeyNodes.push(node);
+          continue;
+        }
+      } else if (tag !== 'ol' && tag !== 'ul') {
+        const text = cleanText(node.textContent || '');
+        if (isAnswerKeyHeading(text)) {
+          inAnswerKeySection = true;
+          answerKeyNodes.push(node);
+          continue;
+        }
+      }
+      mainNodes.push(node);
+    } else {
+      answerKeyNodes.push(node);
+    }
+  }
+
+  // Extract metadata ONLY from tables in the question section
+  const questionTables = mainNodes.filter((n) => n.tagName.toLowerCase() === 'table');
+  Object.assign(meta, extractMetadataFromTables(questionTables, knownMapelList));
+
+  // STAGE B (prepared early, ONLY used as dictionary to populate kunciJawaban)
+  const keyMap = parseAnswerKeyNodes(answerKeyNodes);
 
   // =========================================================================
   // CHECK 1: LEGACY TEMPLATE BLOK ("SOAL ... | TIPE: ... | BOBOT: ...")
   // =========================================================================
-  const hasLegacyBlockHeaders = bodyNodes.some((node) => {
+  const hasLegacyBlockHeaders = mainNodes.some((node) => {
     const tag = node.tagName.toLowerCase();
     if (tag === 'table' || tag === 'ol' || tag === 'ul') return false;
     return parseSoalHeaderLine(cleanText(node.textContent || '')).matched;
@@ -1452,7 +1656,7 @@ export async function parseDocxToSoalRecords(
       }
     };
 
-    for (const node of bodyNodes) {
+    for (const node of mainNodes) {
       const tag = node.tagName.toLowerCase();
 
       if (tag === 'table') {
@@ -1580,7 +1784,8 @@ export async function parseDocxToSoalRecords(
     const reviewNotes: DocxSoalReviewNote[] = [];
     let kunciMappedCount = 0;
 
-    const records = drafts.map((d, idx) => {
+    const validLegacyDrafts = drafts.filter((d) => d.pertanyaanLines.join('\n').trim() !== '');
+    const records = validLegacyDrafts.map((d, idx) => {
       const qNo = idx + 1;
       const reasons: string[] = [];
 
@@ -1608,7 +1813,10 @@ export async function parseDocxToSoalRecords(
         reasons.push('Merujuk gambar — silakan unggah gambar pendukung');
       }
 
-      const kunciRaw = (d.kunciJawaban || '').trim();
+      const secKey =
+        tipeSoal === 'PG' ? `PG:${qNo}` : tipeSoal === 'Isian Singkat' ? `ISIAN:${qNo}` : `URAIAN:${qNo}`;
+      const fallbackKey = keyMap.bySectionAndNo.get(secKey) || keyMap.byNo.get(qNo);
+      const kunciRaw = (d.kunciJawaban || fallbackKey?.kunci || '').trim();
       const kunciJawaban = tipeSoal === 'PG' ? normalizeKunciForPg(kunciRaw) : kunciRaw;
       if (kunciJawaban) kunciMappedCount += 1;
       else reasons.push('Kunci jawaban belum terpetakan');
@@ -1655,48 +1863,24 @@ export async function parseDocxToSoalRecords(
       });
     });
 
-    return {
-      records,
-      meta,
-      formatDetected: 'template-blok',
-      wacanaCount: wacanaHtmlMap.size,
-      kunciMappedCount,
-      kunciTotalCount: records.length,
-      reviewNotes,
-      warnings,
-    };
+    if (records.length > 0) {
+      return {
+        records,
+        meta,
+        formatDetected: 'template-blok',
+        wacanaCount: wacanaHtmlMap.size,
+        kunciMappedCount,
+        kunciTotalCount: Math.max(records.length, keyMap.totalFound),
+        reviewNotes,
+        warnings,
+      };
+    }
   }
 
   // =========================================================================
   // CHECK 2: FORMAT NASKAH UJIAN STANDAR GURU (tanpa header SOAL | TIPE)
+  // Uses mainNodes partitioned in Stage 0 (answerKeyNodes strictly excluded).
   // =========================================================================
-  // Split body into exam body nodes vs answer key nodes
-  const mainNodes: HTMLElement[] = [];
-  const answerKeyNodes: HTMLElement[] = [];
-  let inAnswerKeySection = false;
-
-  for (const node of bodyNodes) {
-    const tag = node.tagName.toLowerCase();
-    if (!inAnswerKeySection) {
-      if (tag === 'table') {
-        if (isAnswerKeyTable(node)) {
-          inAnswerKeySection = true;
-          answerKeyNodes.push(node);
-          continue;
-        }
-      } else if (tag !== 'ol' && tag !== 'ul') {
-        const text = cleanText(node.textContent || '');
-        if (isAnswerKeyHeading(text)) {
-          inAnswerKeySection = true;
-          answerKeyNodes.push(node);
-          continue;
-        }
-      }
-      mainNodes.push(node);
-    } else {
-      answerKeyNodes.push(node);
-    }
-  }
 
   interface ContextBlock {
     targetNumbers: number[]; // empty array means "attach to next question"
@@ -2124,9 +2308,11 @@ export async function parseDocxToSoalRecords(
   commitActiveContext();
   flushTeacherDraft();
 
-  // If teacher exam script parser found numbered questions, map answer keys & contexts!
-  if (drafts.length > 0) {
-    const keyMap = parseAnswerKeyNodes(answerKeyNodes);
+  // Stage A filter: keep only drafts with non-empty pertanyaan
+  const validDrafts = drafts.filter((d) => d.pertanyaanLines.join('\n').trim() !== '');
+
+  // If teacher exam script parser found real questions, map answer keys & contexts!
+  if (validDrafts.length > 0) {
     const docCtx = resolveDocContext(meta, options);
     const reviewNotes: DocxSoalReviewNote[] = [];
     let kunciMappedCount = 0;
@@ -2140,7 +2326,7 @@ export async function parseDocxToSoalRecords(
       });
     });
 
-    const records = drafts.map((d, idx) => {
+    const records = validDrafts.map((d, idx) => {
       const displayNo = d.nomor > 0 ? d.nomor : idx + 1;
       const globalNo = idx + 1;
       const reasons: string[] = [];
@@ -2269,13 +2455,16 @@ export async function parseDocxToSoalRecords(
 
   // =========================================================================
   // CHECK 3: FALLBACK LEGACY WORD TABLE FORMAT
+  // Strictly scans tables inside mainNodes ONLY (answerKeyNodes excluded) and
+  // never emits rows without a non-empty pertanyaan.
   // =========================================================================
-  if (legacyTableResult.records.length > 0) {
+  const legacyTableRecords = parseLegacyTableRecordsFromTables(questionTables);
+  if (legacyTableRecords.length > 0) {
     const docCtx = resolveDocContext(meta, options);
     const reviewNotes: DocxSoalReviewNote[] = [];
     let kunciMappedCount = 0;
 
-    const records = legacyTableResult.records.map((rec, idx) => {
+    const records = legacyTableRecords.map((rec, idx) => {
       const enriched: Record<string, unknown> = { ...rec };
       if (!enriched.mapel && !enriched.Mapel && docCtx.mapel) enriched.mapel = docCtx.mapel;
       if (!enriched.semester && !enriched.Semester && docCtx.semester) {
@@ -2295,13 +2484,23 @@ export async function parseDocxToSoalRecords(
         enriched.teksBacaan = sanitizeWacanaHtml((wacanaHtmlMap.get(wRef) || []).join(''));
       }
 
-      const rawKunci = String(
+      const rowNo = getRecordNomorValue(enriched) ?? idx + 1;
+      let rawKunci = String(
         enriched.kunciJawaban ?? enriched.kunci ?? enriched.Kunci_Jawaban ?? enriched.Kunci ?? ''
       ).trim();
+
+      if (!rawKunci && keyMap.totalFound > 0) {
+        const mapped = keyMap.byNo.get(rowNo);
+        if (mapped?.kunci) {
+          rawKunci = mapped.kunci;
+          enriched.kunciJawaban = rawKunci;
+        }
+      }
+
       if (rawKunci) kunciMappedCount += 1;
       else {
         reviewNotes.push({
-          nomor: idx + 1,
+          nomor: rowNo,
           idSoal: String(enriched.idSoal || enriched.ID_Soal || ''),
           reasons: ['Kunci jawaban belum terpetakan'],
         });
@@ -2315,10 +2514,22 @@ export async function parseDocxToSoalRecords(
       formatDetected: 'tabel',
       wacanaCount: wacanaHtmlMap.size,
       kunciMappedCount,
-      kunciTotalCount: records.length,
+      kunciTotalCount: Math.max(records.length, keyMap.totalFound),
       reviewNotes,
       warnings,
     };
+  }
+
+  // Empty question guard: if 0 questions with pertanyaan exist while answer keys were detected,
+  // report an explicit parse failure instead of returning answer-key rows as questions.
+  if (keyMap.totalFound > 0 || answerKeyNodes.length > 0) {
+    warnings.unshift(
+      `Gagal membaca naskah soal (0 pertanyaan terdeteksi), tetapi ditemukan ${keyMap.totalFound} kunci jawaban. Tabel KUNCI JAWABAN tidak dimasukkan sebagai soal — periksa format penomoran dan teks pertanyaan pada file Word.`
+    );
+  } else if (warnings.length === 0) {
+    warnings.push(
+      'Tidak ada butir soal dengan teks pertanyaan yang terdeteksi di file Word. Pastikan format penomoran soal (1. ..., A–D) atau tabel soal sesuai.'
+    );
   }
 
   return {
@@ -2327,7 +2538,7 @@ export async function parseDocxToSoalRecords(
     formatDetected: 'kosong',
     wacanaCount: wacanaHtmlMap.size,
     kunciMappedCount: 0,
-    kunciTotalCount: 0,
+    kunciTotalCount: keyMap.totalFound,
     reviewNotes: [],
     warnings,
   };

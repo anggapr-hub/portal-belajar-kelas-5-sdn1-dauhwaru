@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -179,6 +179,14 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
     warnings: string[];
   } | null>(null);
   const [importing, setImporting] = useState(false);
+  const isImportingRef = useRef(false);
+  const [duplicateMode, setDuplicateMode] = useState<'skip' | 'upsert'>('skip');
+  const [lastImportSummary, setLastImportSummary] = useState<{
+    inserted: number;
+    updated: number;
+    skipped: number;
+    mode: 'skip' | 'upsert';
+  } | null>(null);
   const [progressText, setProgressText] = useState('');
 
   useEffect(() => {
@@ -225,9 +233,14 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
   if (!isOpen) return null;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isImportingRef.current || importing) {
+      e.target.value = '';
+      return;
+    }
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setLastImportSummary(null);
 
     if (file.size > 10 * 1024 * 1024) {
       onNotify('warning', 'Berkas terlalu besar', 'Maksimal ukuran berkas impor adalah 10 MB.');
@@ -256,6 +269,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           knownMapelList: mapelSelectOptions,
         });
         if (res.records.length === 0) {
+          setRawInput('');
           setDocxInfo({
             fileName: file.name,
             meta: res.meta,
@@ -263,13 +277,15 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
             totalSoal: 0,
             wacanaCount: res.wacanaCount,
             kunciMappedCount: 0,
-            kunciTotalCount: 0,
+            kunciTotalCount: res.kunciTotalCount,
             reviewNotes: [],
             warnings: res.warnings,
           });
           onNotify(
             'warning',
-            'Tidak ada butir soal terdeteksi di file Word',
+            res.kunciTotalCount > 0
+              ? 'Naskah soal gagal terbaca (0 pertanyaan terdeteksi)'
+              : 'Tidak ada butir soal terdeteksi di file Word',
             res.warnings[0] || 'Pastikan format penomoran soal atau tabel sesuai template Word.'
           );
           return;
@@ -458,6 +474,9 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
   };
 
   const handleSaveBulk = async () => {
+    // Synchronous guard so rapid double-clicks can never trigger duplicate requests
+    if (isImportingRef.current || importing) return;
+
     if (parsed.parseError || parsed.rows.length === 0) {
       onNotify(
         'warning',
@@ -475,26 +494,77 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
       return;
     }
 
-    // Catat nomor soal yang memiliki gambar tertanam/placeholder agar teks tetap tersimpan dulu
+    // Pisahkan soal baru vs duplikat sesuai mode Lewati (skip) / Timpa (upsert)
     const deferredImageNumbers: number[] = [];
-    const itemsToSave: SoalItem[] = parsed.rows.map((r) => {
+    const seenResolvedIds = new Set<string>();
+    const itemsToSave: SoalItem[] = [];
+    let plannedNewCount = 0;
+    let plannedUpdateCount = 0;
+    let plannedSkipCount = 0;
+
+    parsed.rows.forEach((r) => {
+      const isDuplicate = Boolean(r.duplicateOfId);
+      if (isDuplicate && duplicateMode === 'skip') {
+        plannedSkipCount += 1;
+        return;
+      }
+
+      const resolvedId =
+        isDuplicate && duplicateMode === 'upsert' && r.duplicateOfId
+          ? r.duplicateOfId
+          : r.item.ID_Soal;
+      const resolvedKey = resolvedId.trim().toLowerCase();
+
+      // Hindari mengirim ID ganda di dalam batch yang sama
+      if (seenResolvedIds.has(resolvedKey)) {
+        plannedSkipCount += 1;
+        return;
+      }
+      seenResolvedIds.add(resolvedKey);
+
       const rawImg = String(r.item.Gambar_URL || '').trim();
       const needsSeparateUpload = isGambarPlaceholderUrl(rawImg) || isEmbeddedImageUrl(rawImg);
       if (needsSeparateUpload) {
         deferredImageNumbers.push(r.rowIndex);
       }
-      return {
+
+      if (isDuplicate) plannedUpdateCount += 1;
+      else plannedNewCount += 1;
+
+      itemsToSave.push({
         ...r.item,
+        ID_Soal: resolvedId,
         Gambar_URL: needsSeparateUpload ? '' : rawImg,
         Status: autoActivateImported ? 'Aktif' : r.item.Status || 'Aktif',
-      };
+      });
     });
 
+    if (itemsToSave.length === 0) {
+      setLastImportSummary({
+        inserted: 0,
+        updated: 0,
+        skipped: plannedSkipCount,
+        mode: duplicateMode,
+      });
+      onNotify(
+        'info',
+        'Tidak ada soal baru untuk disimpan',
+        `${plannedSkipCount} soal duplikat dilewati. Ubah ke mode "Timpa data lama" jika ingin memperbarui soal yang sudah ada.`
+      );
+      return;
+    }
+
+    isImportingRef.current = true;
     setImporting(true);
+    setLastImportSummary(null);
     setProgressText(`Menyimpan ${itemsToSave.length} butir soal...`);
 
     const savedItemsFromServer: Array<Record<string, unknown>> = [];
     let savedSoFarCount = 0;
+    let serverInsertedTotal = 0;
+    let serverUpdatedTotal = 0;
+    let serverSkippedTotal = 0;
+    let hasServerBreakdown = false;
 
     try {
       const payloads = itemsToSave.map(buildServerSoalPayload);
@@ -527,14 +597,28 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           try {
             const res = await postWithSingleBackoff<{
               items?: Array<Record<string, unknown>>;
+              insertedCount?: number;
+              updatedCount?: number;
+              skippedCount?: number;
             }>('bulkUpsertSoal', {
               items: batch,
               skipDriveUpload: true,
+              duplicateMode,
             });
             if (Array.isArray(res.data?.items)) {
               savedItemsFromServer.push(...res.data.items);
             } else {
               batch.forEach((b) => savedItemsFromServer.push(b));
+            }
+            if (
+              typeof res.data?.insertedCount === 'number' ||
+              typeof res.data?.updatedCount === 'number' ||
+              typeof res.data?.skippedCount === 'number'
+            ) {
+              hasServerBreakdown = true;
+              serverInsertedTotal += Number(res.data?.insertedCount || 0);
+              serverUpdatedTotal += Number(res.data?.updatedCount || 0);
+              serverSkippedTotal += Number(res.data?.skippedCount || 0);
             }
             savedSoFarCount += batch.length;
             if (i + BATCH_SIZE < payloads.length) {
@@ -568,19 +652,39 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         }
       }
 
-      const finalSavedList: SoalItem[] = itemsToSave.map((item, idx) => {
-        const srv = savedItemsFromServer[idx];
-        const finalId = srv
-          ? String(srv.ID_Soal ?? item.ID_Soal).trim() || item.ID_Soal
-          : item.ID_Soal;
-        return {
-          ...item,
-          ID_Soal: finalId,
-          Gambar_URL: '',
-          ...(item.Gambar_URL ? { Gambar_URL: item.Gambar_URL } : {}),
-          Status: autoActivateImported ? 'Aktif' : item.Status,
-        };
+      const serverById = new Map<string, Record<string, unknown>>();
+      savedItemsFromServer.forEach((srv) => {
+        const sid = String(srv?.ID_Soal ?? srv?.id ?? '').trim().toLowerCase();
+        if (sid) serverById.set(sid, srv);
       });
+
+      const finalSavedList: SoalItem[] = hasServerBreakdown
+        ? itemsToSave
+            .filter((item) => serverById.has(item.ID_Soal.trim().toLowerCase()))
+            .map((item) => {
+              const srv = serverById.get(item.ID_Soal.trim().toLowerCase())!;
+              const finalId = String(srv.ID_Soal ?? item.ID_Soal).trim() || item.ID_Soal;
+              return {
+                ...item,
+                ID_Soal: finalId,
+                Gambar_URL: '',
+                ...(item.Gambar_URL ? { Gambar_URL: item.Gambar_URL } : {}),
+                Status: autoActivateImported ? 'Aktif' : item.Status,
+              };
+            })
+        : itemsToSave.map((item, idx) => {
+            const srv = savedItemsFromServer[idx];
+            const finalId = srv
+              ? String(srv.ID_Soal ?? item.ID_Soal).trim() || item.ID_Soal
+              : item.ID_Soal;
+            return {
+              ...item,
+              ID_Soal: finalId,
+              Gambar_URL: '',
+              ...(item.Gambar_URL ? { Gambar_URL: item.Gambar_URL } : {}),
+              Status: autoActivateImported ? 'Aktif' : item.Status,
+            };
+          });
 
       // Simpan cache wacana lokal & kirim fallback server CUKUP 1x per mapel (bukan per soal)
       const wacanaByMapel = new Map<string, Array<{ id: string; text: string }>>();
@@ -588,7 +692,9 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         const cleanWacana = item.Teks_Bacaan || '';
         saveSoalWacana(item.ID_Soal, cleanWacana);
         recordPendingSavedSoal(item, true);
-        const srv = savedItemsFromServer[idx];
+        const srv = hasServerBreakdown
+          ? serverById.get(item.ID_Soal.trim().toLowerCase())
+          : savedItemsFromServer[idx];
         const srvWacana = srv ? resolveSoalTeksBacaan(srv) : '';
         if (cleanWacana && cleanWacana !== srvWacana) {
           const mapelKey = normalizeMapelCode(item.Mapel);
@@ -670,6 +776,18 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         return Array.from(byId.values());
       });
 
+      const finalInserted = hasServerBreakdown ? serverInsertedTotal : plannedNewCount;
+      const finalUpdated = hasServerBreakdown ? serverUpdatedTotal : plannedUpdateCount;
+      const finalSkipped = hasServerBreakdown
+        ? plannedSkipCount + serverSkippedTotal
+        : plannedSkipCount;
+
+      const summaryParts: string[] = [];
+      summaryParts.push(`${finalInserted} soal baru`);
+      if (finalUpdated > 0) summaryParts.push(`${finalUpdated} ditimpa`);
+      if (finalSkipped > 0) summaryParts.push(`${finalSkipped} duplikat dilewati`);
+      const summaryLine = summaryParts.join(' · ');
+
       const imageNotice =
         deferredImageNumbers.length > 0
           ? ` Gambar perlu diunggah terpisah untuk: ${deferredImageNumbers
@@ -679,13 +797,19 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
 
       onNotify(
         deferredImageNumbers.length > 0 ? 'warning' : 'success',
-        `${finalSavedList.length} butir soal berhasil diimpor`,
+        `Impor selesai: ${summaryLine}`,
         `${
           autoActivateImported
-            ? 'Teks soal sudah tersimpan berstatus Aktif & tampil di Evaluasi siswa.'
-            : 'Teks soal sudah tersimpan di Bank Soal.'
+            ? 'Status soal disetel Aktif & tidak membuat baris ganda.'
+            : 'Tersimpan di Bank Soal tanpa membuat baris ganda.'
         }${imageNotice}`
       );
+      setLastImportSummary({
+        inserted: finalInserted,
+        updated: finalUpdated,
+        skipped: finalSkipped,
+        mode: duplicateMode,
+      });
       setRawInput('');
       setDocxInfo(null);
       await onImportComplete(finalSavedList);
@@ -704,6 +828,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         `${serverMsg}${partialNote}${driveHint}`
       );
     } finally {
+      isImportingRef.current = false;
       setImporting(false);
       setProgressText('');
     }
@@ -747,9 +872,20 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           {/* Action / Template Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-violet-700 border border-violet-600 hover:bg-violet-800 cursor-pointer">
+              <label
+                aria-disabled={parsingFile || importing}
+                className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-violet-700 border border-violet-600 hover:bg-violet-800 ${
+                  parsingFile || importing ? 'opacity-50 pointer-events-none cursor-not-allowed' : 'cursor-pointer'
+                }`}
+              >
                 <Upload className="w-3.5 h-3.5" />
-                <span>{parsingFile ? 'Membaca .DOCX...' : 'Unggah .DOCX / .JSON / .CSV'}</span>
+                <span>
+                  {importing
+                    ? 'Mengimpor...'
+                    : parsingFile
+                    ? 'Membaca .DOCX...'
+                    : 'Unggah .DOCX / .JSON / .CSV'}
+                </span>
                 <input
                   type="file"
                   accept=".docx,.json,.csv,.tsv,.txt"
@@ -760,30 +896,35 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               </label>
               <button
                 type="button"
+                disabled={parsingFile || importing}
                 onClick={() => {
                   setDocxInfo(null);
+                  setLastImportSummary(null);
                   setRawInput(buildSampleBulkJson(targetMapel, targetSemester));
                 }}
-                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50"
+                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-violet-700" />
                 <span>Isi Contoh JSON</span>
               </button>
               <button
                 type="button"
+                disabled={parsingFile || importing}
                 onClick={() => {
                   setDocxInfo(null);
+                  setLastImportSummary(null);
                   setRawInput(buildSampleBulkCsv(targetMapel, targetSemester));
                 }}
-                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50"
+                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
                 <span>Isi Contoh CSV</span>
               </button>
               <button
                 type="button"
+                disabled={parsingFile || importing}
                 onClick={handleDownloadCsvTemplate}
-                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50"
+                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
               >
                 <Download className="w-3.5 h-3.5 text-sky-700" />
                 <span>Unduh Template CSV</span>
@@ -794,6 +935,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
                 <input
                   type="checkbox"
+                  disabled={importing}
                   checked={useDefaultsForMissing}
                   onChange={(e) => setUseDefaultsForMissing(e.target.checked)}
                   className="rounded border-slate-300 text-violet-700 focus:ring-violet-600"
@@ -805,12 +947,39 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800 cursor-pointer select-none">
                 <input
                   type="checkbox"
+                  disabled={importing}
                   checked={autoActivateImported}
                   onChange={(e) => setAutoActivateImported(e.target.checked)}
                   className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
                 />
                 <span>Aktifkan paket otomatis</span>
               </label>
+              <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => setDuplicateMode('skip')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors disabled:opacity-50 ${
+                    duplicateMode === 'skip'
+                      ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Lewati Duplikat
+                </button>
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => setDuplicateMode('upsert')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors disabled:opacity-50 ${
+                    duplicateMode === 'upsert'
+                      ? 'bg-amber-100 text-amber-900 shadow-xs border border-amber-300'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Timpa Data Lama
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1061,13 +1230,15 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
             <textarea
               id="bulk-import-textarea"
               rows={7}
+              disabled={importing}
               value={rawInput}
               onChange={(e) => {
                 setRawInput(e.target.value);
                 if (docxInfo) setDocxInfo(null);
+                if (lastImportSummary) setLastImportSummary(null);
               }}
               placeholder="Klik 'Unggah .DOCX / .JSON / .CSV' di atas atau tempel array JSON [...] / tabel CSV ber-header di sini..."
-              className="w-full px-3.5 py-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
+              className="w-full px-3.5 py-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white disabled:opacity-60"
             />
           </div>
 
@@ -1088,8 +1259,17 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                       </span>
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 tabular-nums">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{parsed.validCount} Valid</span>
+                        <span>{parsed.newCount} Soal Baru</span>
                       </span>
+                      {parsed.duplicateCount > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200 tabular-nums">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          <span>
+                            {parsed.duplicateCount} Duplikat (
+                            {duplicateMode === 'skip' ? 'akan dilewati' : 'akan ditimpa'})
+                          </span>
+                        </span>
+                      )}
                       {parsed.errorCount > 0 && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200 tabular-nums">
                           <AlertTriangle className="w-3.5 h-3.5" />
@@ -1101,14 +1281,23 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                     {parsed.errorCount > 0 && parsed.validCount > 0 && (
                       <button
                         type="button"
+                        disabled={importing}
                         onClick={handleRemoveErrorRows}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Hapus Baris Error</span>
                       </button>
                     )}
                   </div>
+
+                  {lastImportSummary && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs text-indigo-900 font-semibold">
+                      Ringkasan terakhir: {lastImportSummary.inserted} soal baru ·{' '}
+                      {lastImportSummary.updated} ditimpa · {lastImportSummary.skipped} duplikat
+                      dilewati.
+                    </div>
+                  )}
 
                   <div className="border border-slate-200 rounded-xl overflow-hidden max-h-64 overflow-y-auto">
                     <table className="w-full text-left border-collapse text-xs">
@@ -1195,11 +1384,27 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                       <li key={i}>• {err}</li>
                                     ))}
                                   </ul>
+                                ) : r.duplicateOfId ? (
+                                  <div className="space-y-0.5">
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800">
+                                      <AlertTriangle className="w-3.5 h-3.5" />
+                                      Duplikat · {duplicateMode === 'skip' ? 'Lewati' : 'Timpa'}
+                                    </span>
+                                    <p className="text-[10px] font-semibold text-amber-700">
+                                      Cocok dengan {r.duplicateOfId} (
+                                      {r.duplicateReason === 'id'
+                                        ? 'ID sama'
+                                        : r.duplicateReason === 'slot'
+                                        ? 'slot nomor sama'
+                                        : 'pertanyaan sama'}
+                                      )
+                                    </p>
+                                  </div>
                                 ) : (
                                   <div className="space-y-0.5">
                                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
                                       <CheckCircle2 className="w-3.5 h-3.5" />
-                                      Siap Impor
+                                      Soal Baru
                                     </span>
                                     {r.warnings
                                       .filter((w) => !w.includes('ID Soal dibuat otomatis'))
@@ -1230,7 +1435,9 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         <div className="px-5 sm:px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-slate-600">
             {progressText ||
-              'Data diimpor ke tab mata pelajaran & semester masing-masing tanpa menimpa soal lama.'}
+              (duplicateMode === 'skip'
+                ? 'Mode Lewati: soal yang sudah ada tidak akan disimpan ulang (0 baris ganda).'
+                : 'Mode Timpa: soal yang cocok diperbarui di baris lama tanpa membuat baris ganda.')}
           </p>
           <div className="flex items-center gap-2">
             <button
@@ -1248,7 +1455,8 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 parsingFile ||
                 Boolean(parsed.parseError) ||
                 parsed.validCount === 0 ||
-                parsed.errorCount > 0
+                parsed.errorCount > 0 ||
+                (duplicateMode === 'skip' && parsed.newCount === 0)
               }
               onClick={handleSaveBulk}
               className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-violet-700 hover:bg-violet-800 border border-violet-600 rounded-xl disabled:opacity-50"
@@ -1257,6 +1465,12 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
               <span>
                 {importing
                   ? 'Mengimpor...'
+                  : duplicateMode === 'skip'
+                  ? parsed.validCount > 0 && parsed.newCount === 0
+                    ? 'Semua Duplikat (0 Baru)'
+                    : `Simpan ${parsed.newCount > 0 ? parsed.newCount : ''} Soal Baru`
+                  : parsed.duplicateCount > 0
+                  ? `Simpan ${parsed.validCount} Soal (${parsed.duplicateCount} Timpa)`
                   : `Simpan ${parsed.validCount > 0 ? parsed.validCount : ''} Soal`}
               </span>
             </button>
