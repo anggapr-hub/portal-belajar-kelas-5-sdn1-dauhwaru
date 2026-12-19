@@ -7,7 +7,17 @@ import {
   resolveStrictMapelCode,
   resolveStrictSemester,
 } from '../services/gasApi';
+import {
+  AtomicSoalType,
+  encodeBsStatements,
+  encodeMatchingData,
+  normalizeBsKey,
+  normalizeMatchingKey,
+  normalizePgkKey,
+} from './soalTypes';
 import { sanitizeWacanaHtml } from './wacanaFormat';
+
+type DocxSection = 'PG' | 'PGK' | 'BS' | 'MENJODOHKAN' | 'ISIAN' | 'URAIAN';
 
 export interface DocxParseMeta {
   mapel?: string;
@@ -536,39 +546,39 @@ function detectWacanaHeaderCode(text: string): { code: string; inlineBody: strin
 }
 
 /**
- * Splits a raw line (preserving tabs & multiple spaces) into PG options A–D.
+ * Splits a raw line (preserving tabs & multiple spaces) into PG/PGK options A–H.
  * Handles:
- * - single option: "a. Jakarta"
+ * - single option: "a. Jakarta" or "e. Surabaya"
  * - 2-column / tab-separated: "a. Jakarta\t\tb. Bandung" or "a. 1/2    c. 3/4"
- * - all 4 on one line: "a. 1   b. 2   c. 3   d. 4"
+ * - all 4+ on one line: "a. 1   b. 2   c. 3   d. 4"
  * - inline monotonic options with single space: "a. Ya b. Tidak"
  */
 function parseOptionsFromRawLine(
   rawLine: string
-): Array<{ letter: 'A' | 'B' | 'C' | 'D'; text: string }> | null {
+): Array<{ letter: string; text: string }> | null {
   const normalized = rawLine.replace(/\u00a0/g, ' ').replace(/\r?\n/g, ' ').trim();
   if (!normalized) return null;
 
-  // Must start with an option marker: a. / A. / a) / (a) / (A)
-  if (!/^(?:\([A-Da-d]\)|[A-Da-d][.)])\s*\S/.test(normalized)) {
+  // Must start with an option marker: a. / A. / a) / (a) / (A) up to H
+  if (!/^(?:\([A-Ha-h]\)|[A-Ha-h][.)])\s*\S/.test(normalized)) {
     return null;
   }
 
-  // Guard against Indonesian abbreviations like "a.n." or "d.a." or "s.d."
-  if (/^(?:a\.n\.|d\.a\.|s\.d\.|d\.l\.l\.|d\.s\.b\.)/i.test(normalized)) {
+  // Guard against Indonesian/English abbreviations like "a.n.", "d.a.", "s.d.", "e.g."
+  if (/^(?:a\.n\.|d\.a\.|s\.d\.|d\.l\.l\.|d\.s\.b\.|e\.g\.)/i.test(normalized)) {
     return null;
   }
 
   // Pass 1: split on tab or 2+ spaces right before an option marker
-  const markerRe = /(?:\t+| {2,})(?=(?:\([A-Da-d]\)|[A-Da-d][.)])\s+)/g;
+  const markerRe = /(?:\t+| {2,})(?=(?:\([A-Ha-h]\)|[A-Ha-h][.)])\s+)/g;
   const roughParts = normalized
     .split(markerRe)
     .map((p) => p.trim())
     .filter(Boolean);
 
-  const parsed: Array<{ letter: 'A' | 'B' | 'C' | 'D'; text: string }> = [];
+  const parsed: Array<{ letter: string; text: string }> = [];
   for (const part of roughParts) {
-    const m = part.match(/^(?:\(([A-Da-d])\)|([A-Da-d])[.)])\s+([\s\S]+)$/);
+    const m = part.match(/^(?:\(([A-Ha-h])\)|([A-Ha-h])[.)])\s+([\s\S]+)$/);
     if (!m) {
       // If a part after split doesn't start with option marker, append to previous option
       if (parsed.length > 0) {
@@ -577,7 +587,7 @@ function parseOptionsFromRawLine(
       }
       return null;
     }
-    const letter = (m[1] || m[2]).toUpperCase() as 'A' | 'B' | 'C' | 'D';
+    const letter = (m[1] || m[2]).toUpperCase();
     const body = m[3].trim();
     parsed.push({ letter, text: body });
   }
@@ -586,20 +596,20 @@ function parseOptionsFromRawLine(
   // e.g. "a. Rp 10.000 b. Rp 20.000" or "a. 1/2 b. 1/3 c. 1/4 d. 1/5"
   if (parsed.length === 1) {
     const first = parsed[0];
-    const order = ['A', 'B', 'C', 'D'];
+    const order = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
     const firstIdx = order.indexOf(first.letter);
     const body = first.text;
-    const inlineMatches: Array<{ index: number; end: number; letter: 'A' | 'B' | 'C' | 'D' }> = [];
-    const inlineRe = /(?<=\s)(?:\(([A-Da-d])\)|([A-Da-d])[.)])\s+/g;
+    const inlineMatches: Array<{ index: number; end: number; letter: string }> = [];
+    const inlineRe = /(?<=\s)(?:\(([A-Ha-h])\)|([A-Ha-h])[.)])\s+/g;
     let mm: RegExpExecArray | null;
     let prevIdx = firstIdx;
     while ((mm = inlineRe.exec(body)) !== null) {
-      const candidateLetter = (mm[1] || mm[2]).toUpperCase() as 'A' | 'B' | 'C' | 'D';
+      const candidateLetter = (mm[1] || mm[2]).toUpperCase();
       const candIdx = order.indexOf(candidateLetter);
       const beforeChar = body.slice(Math.max(0, mm.index - 2), mm.index);
       const afterSlice = body.slice(mm.index, mm.index + 6);
       // Skip abbreviations like "s.d. ", "d.l.l."
-      if (/s\.$/i.test(beforeChar) || /^[A-Da-d]\.[A-Za-z]\./.test(afterSlice)) {
+      if (/s\.$/i.test(beforeChar) || /^[A-Ha-h]\.[A-Za-z]\./.test(afterSlice)) {
         continue;
       }
       if (candIdx > prevIdx) {
@@ -612,9 +622,9 @@ function parseOptionsFromRawLine(
       }
     }
     if (inlineMatches.length > 0) {
-      const rebuilt: Array<{ letter: 'A' | 'B' | 'C' | 'D'; text: string }> = [];
+      const rebuilt: Array<{ letter: string; text: string }> = [];
       let cursor = 0;
-      let curLetter: 'A' | 'B' | 'C' | 'D' = first.letter;
+      let curLetter: string = first.letter;
       for (const hit of inlineMatches) {
         rebuilt.push({ letter: curLetter, text: body.slice(cursor, hit.index).trim() });
         curLetter = hit.letter;
@@ -629,13 +639,35 @@ function parseOptionsFromRawLine(
 }
 
 function isOptionsTable(table: HTMLElement): boolean {
+  if (isAnswerKeyTable(table)) return false;
+  // Reject BS and Menjodohkan tables (e.g., right column starting with "A.", "B.", "C.")
+  const firstRow = table.querySelector('tr');
+  if (firstRow) {
+    const headerTokens = Array.from(firstRow.querySelectorAll('th,td')).map((c) =>
+      normalizeHeaderToken(c.textContent || '')
+    );
+    if (
+      headerTokens.some(
+        (h) =>
+          h.includes('kolom kiri') ||
+          h.includes('kolom kanan') ||
+          h.includes('kolom a') ||
+          h.includes('kolom b') ||
+          h.includes('premis') ||
+          h.includes('pernyataan') ||
+          h.includes('pasangan')
+      )
+    ) {
+      return false;
+    }
+  }
   const cells = Array.from(table.querySelectorAll('td,th'));
-  if (cells.length < 2 || cells.length > 8) return false;
+  if (cells.length < 2 || cells.length > 16) return false;
   let optionCells = 0;
   for (const cell of cells) {
     const t = cleanText(extractRawText(cell));
     if (!t) continue;
-    if (/^(?:\([A-Da-d]\)|[A-Da-d][.)])\s*\S/.test(t)) {
+    if (/^(?:\([A-Ha-h]\)|[A-Ha-h][.)])\s*\S/.test(t)) {
       optionCells += 1;
     }
   }
@@ -643,10 +675,10 @@ function isOptionsTable(table: HTMLElement): boolean {
 }
 
 function extractOptionsFromTable(table: HTMLElement): {
-  options: Array<{ letter: 'A' | 'B' | 'C' | 'D'; text: string }>;
+  options: Array<{ letter: string; text: string }>;
   imgSrc: string;
 } {
-  const options: Array<{ letter: 'A' | 'B' | 'C' | 'D'; text: string }> = [];
+  const options: Array<{ letter: string; text: string }> = [];
   let imgSrc = '';
   const cells = Array.from(table.querySelectorAll('td,th'));
   for (const cell of cells) {
@@ -663,10 +695,151 @@ function extractOptionsFromTable(table: HTMLElement): {
   return { options, imgSrc };
 }
 
-function detectSectionHeading(text: string): 'PG' | 'ISIAN' | 'URAIAN' | null {
+function assignOptionLetter(
+  target: { opsiA?: string; opsiB?: string; opsiC?: string; opsiD?: string; extraOptions?: Record<string, string> },
+  letter: string,
+  text: string
+) {
+  const up = letter.toUpperCase();
+  if (up === 'A') target.opsiA = text;
+  else if (up === 'B') target.opsiB = text;
+  else if (up === 'C') target.opsiC = text;
+  else if (up === 'D') target.opsiD = text;
+  else if (up === 'E' || up === 'F' || up === 'G' || up === 'H') {
+    if (!target.extraOptions) target.extraOptions = {};
+    target.extraOptions[up] = text;
+  }
+}
+
+function getOrderedPgkOptions(
+  target: { opsiA?: string; opsiB?: string; opsiC?: string; opsiD?: string; extraOptions?: Record<string, string> }
+): string[] {
+  const out: string[] = [];
+  (['A', 'B', 'C', 'D'] as const).forEach((lt) => {
+    const val = target[`opsi${lt}` as 'opsiA' | 'opsiB' | 'opsiC' | 'opsiD'];
+    if (val) out.push(val);
+  });
+  (['E', 'F', 'G', 'H'] as const).forEach((lt) => {
+    const val = target.extraOptions?.[lt];
+    if (val) out.push(val);
+  });
+  return out;
+}
+
+function extractBsStatementsFromTable(table: HTMLElement): string[] | null {
+  if (isAnswerKeyTable(table)) return null;
+  const rows = Array.from(table.querySelectorAll('tr'));
+  if (rows.length < 2) return null;
+  const headerTokens = Array.from(rows[0].querySelectorAll('th,td')).map((c) =>
+    normalizeHeaderToken(c.textContent || '')
+  );
+  const stmtIdx = headerTokens.findIndex(
+    (h) => h.includes('pernyataan') || h.includes('kalimat') || h.includes('soal')
+  );
+  const hasBsCols = headerTokens.some(
+    (h) =>
+      h === 'b' ||
+      h === 's' ||
+      h === 'b s' ||
+      h === 'b/s' ||
+      h.includes('benar') ||
+      h.includes('salah')
+  );
+  if (stmtIdx < 0 || !hasBsCols) return null;
+  const statements: string[] = [];
+  for (const tr of rows.slice(1)) {
+    const cells = Array.from(tr.querySelectorAll('th,td'));
+    const txt = cleanQuestionLine(extractRawText(cells[stmtIdx] || tr));
+    if (txt) statements.push(txt);
+  }
+  return statements.length > 0 ? statements : null;
+}
+
+function extractMatchingPairsFromTable(
+  table: HTMLElement,
+  allowTwoColumnNoHeader = false
+): { left: string[]; right: string[] } | null {
+  if (isAnswerKeyTable(table)) return null;
+  const rows = Array.from(table.querySelectorAll('tr'));
+  if (rows.length < 2) return null;
+  const headerTokens = Array.from(rows[0].querySelectorAll('th,td')).map((c) =>
+    normalizeHeaderToken(c.textContent || '')
+  );
+  const leftIdx = headerTokens.findIndex(
+    (h) =>
+      h.includes('kiri') ||
+      h.includes('premis') ||
+      h.includes('pernyataan') ||
+      h.includes('kolom a') ||
+      h.includes('pertanyaan') ||
+      h.includes('soal')
+  );
+  const rightIdx = headerTokens.findIndex(
+    (h) =>
+      h.includes('kanan') ||
+      h.includes('pasangan') ||
+      h.includes('jawaban') ||
+      h.includes('kolom b') ||
+      h.includes('pilihan') ||
+      h.includes('respon')
+  );
+
+  let dataRows = rows.slice(1);
+  let effLeft = leftIdx;
+  let effRight = rightIdx;
+
+  if (effLeft < 0 || effRight < 0 || effLeft === effRight) {
+    // Allow headerless 2-column or 3-column [No | Left | Right] matching table ONLY inside Menjodohkan section
+    if (!allowTwoColumnNoHeader) return null;
+    const firstCells = Array.from(rows[0].querySelectorAll('th,td')).map((c) =>
+      cleanText(c.textContent || '')
+    );
+    if (firstCells.length === 2) {
+      effLeft = 0;
+      effRight = 1;
+      dataRows = rows;
+    } else if (firstCells.length === 3 && /^\d{1,2}[.)]?$/.test(firstCells[0])) {
+      effLeft = 1;
+      effRight = 2;
+      dataRows = rows;
+    } else {
+      return null;
+    }
+  }
+
+  const left: string[] = [];
+  const right: string[] = [];
+  for (const tr of dataRows) {
+    const cells = Array.from(tr.querySelectorAll('th,td'));
+    if (effLeft >= cells.length && effRight >= cells.length) continue;
+    const rawL = cells[effLeft] ? cleanText(extractRawText(cells[effLeft])) : '';
+    const rawR = cells[effRight] ? cleanText(extractRawText(cells[effRight])) : '';
+    const lTxt = rawL.replace(/^\d{1,2}\s*[.)]\s*/, '').trim();
+    const rTxt = rawR.replace(/^[A-Za-z]\s*[.)]\s*/, '').trim();
+    if (lTxt) left.push(lTxt);
+    if (rTxt) right.push(rTxt);
+  }
+  return left.length > 0 && right.length > 0 ? { left, right } : null;
+}
+
+function sectionToLookupPrefix(tipe: AtomicSoalType): DocxSection {
+  if (tipe === 'PGK') return 'PGK';
+  if (tipe === 'BS') return 'BS';
+  if (tipe === 'Menjodohkan') return 'MENJODOHKAN';
+  if (tipe === 'Jawaban Singkat') return 'ISIAN';
+  if (tipe === 'Uraian') return 'URAIAN';
+  return 'PG';
+}
+
+function detectSectionHeading(text: string): DocxSection | null {
   const trimmed = cleanText(text);
-  if (!trimmed || trimmed.length > 85 || trimmed.includes('?')) return null;
-  if (/^\d+[.)]\s+/.test(trimmed) && !/^\d+[.)]\s*(?:pilihan\s*ganda|isian|jawaban\s*singkat|uraian|essay|esai)\b/i.test(trimmed)) {
+  if (!trimmed || trimmed.length > 95 || trimmed.includes('?')) return null;
+  if (
+    /^\d+[.)]\s+/.test(trimmed) &&
+    !/^\d+[.)]\s*(?:pilihan\s*ganda|pgk|benar\s*\/?\s*salah|menjodohkan|isian|jawaban\s*singkat|uraian|essay|esai)\b/i.test(
+      trimmed
+    )
+  ) {
     return null;
   }
   // Ignore lines that are generic instructions mentioning "pilihan ganda"
@@ -675,6 +848,23 @@ function detectSectionHeading(text: string): 'PG' | 'ISIAN' | 'URAIAN' | null {
   }
 
   const prefix = /^(?:(?:bagian|romawi)\s+)?(?:[A-Z]|[IVX]+|\d+)?\s*[.):-]?\s*/i;
+  // Check PGK BEFORE PG
+  if (
+    new RegExp(
+      `${prefix.source}(?:pilihan\\s*ganda\\s*kompleks|pgk|pg\\s*kompleks|lebih\\s*dari\\s*satu\\s*jawaban)\\b`,
+      'i'
+    ).test(trimmed)
+  ) {
+    return 'PGK';
+  }
+  if (
+    new RegExp(`${prefix.source}(?:benar\\s*[\\/\\-]?\\s*salah|b\\s*\\/\\s*s)\\b`, 'i').test(trimmed)
+  ) {
+    return 'BS';
+  }
+  if (new RegExp(`${prefix.source}(?:menjodohkan|pasangkan|jodohkan)\\b`, 'i').test(trimmed)) {
+    return 'MENJODOHKAN';
+  }
   if (new RegExp(`${prefix.source}pilihan\\s*ganda\\b`, 'i').test(trimmed)) {
     return 'PG';
   }
@@ -870,6 +1060,75 @@ function isMetadataTable(table: HTMLElement): boolean {
   return metaRows >= 1 && (metaRows >= Math.ceil(rows.length / 2) || rows.length <= 4);
 }
 
+function isInstructionGuideTable(table: HTMLElement): boolean {
+  const firstRowText = cleanText(
+    Array.from(table.querySelectorAll('tr')[0]?.querySelectorAll('th,td') || [])
+      .map((c) => c.textContent || '')
+      .join(' ')
+  );
+  return /^(?:petunjuk\s+(?:singkat|penggunaan|penulisan|master)|panduan\s+(?:penulisan|impor)|catatan\s+guru)\b/i.test(
+    firstRowText
+  );
+}
+
+function extractInlineMarkers(rawText: string): {
+  tipeRaw?: string;
+  bobot?: number;
+  cleanedText: string;
+} {
+  let tipeRaw: string | undefined;
+  let bobot: number | undefined;
+  let cleaned = rawText;
+
+  // Match [TIPE: PGK] or [TIPE SOAL: Benar/Salah]
+  cleaned = cleaned.replace(/\[\s*tipe(?:\s*soal)?\s*[:=]\s*([^\]]+?)\s*\]/gi, (_m, val: string) => {
+    const v = val.trim();
+    if (v && !tipeRaw) tipeRaw = v;
+    return ' ';
+  });
+
+  // Match [BOBOT: 2] or [SKOR: 3] or [POIN: 4]
+  cleaned = cleaned.replace(
+    /\[\s*(?:bobot|skor|poin)\s*[:=]\s*(\d+(?:\.\d+)?)\s*\]/gi,
+    (_m, numStr: string) => {
+      const n = Number(numStr);
+      if (Number.isFinite(n) && n > 0 && bobot === undefined) bobot = n;
+      return ' ';
+    }
+  );
+
+  // Normalize horizontal spaces created by tag removal without collapsing newlines
+  cleaned = cleaned
+    .split('\n')
+    .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
+    .join('\n')
+    .trim();
+
+  return { tipeRaw, bobot, cleanedText: cleaned };
+}
+
+function tipeTokenToDocxSection(raw?: string): DocxSection | null {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return null;
+  if (s === 'pgk' || s.includes('kompleks') || s.includes('lebih dari satu')) return 'PGK';
+  if (
+    s === 'bs' ||
+    s === 'b/s' ||
+    s.includes('benar/salah') ||
+    s.includes('benar / salah') ||
+    s.includes('benar salah')
+  ) {
+    return 'BS';
+  }
+  if (s.includes('menjodohkan') || s.includes('jodoh') || s.includes('pasangkan')) {
+    return 'MENJODOHKAN';
+  }
+  if (s.includes('isian') || s.includes('singkat')) return 'ISIAN';
+  if (s.includes('uraian') || s.includes('essay') || s.includes('esai')) return 'URAIAN';
+  if (s === 'pg' || s.includes('pilihan ganda') || s.includes('pilihan')) return 'PG';
+  return null;
+}
+
 function isLegacyQuestionTable(table: HTMLElement): boolean {
   const rows = Array.from(table.querySelectorAll('tr'));
   if (rows.length < 2) return false;
@@ -1003,12 +1262,12 @@ function parseAnswerKeyNodes(nodes: HTMLElement[]): ParsedAnswerKeyMap {
   const byNo = new Map<number, { kunci: string; bobot?: number }>();
   let totalFound = 0;
 
-  let currentSection: 'ALL' | 'PG' | 'ISIAN' | 'URAIAN' = 'ALL';
+  let currentSection: 'ALL' | DocxSection = 'ALL';
   let lastKeyNo: number | null = null;
-  let lastKeySection: 'ALL' | 'PG' | 'ISIAN' | 'URAIAN' = 'ALL';
+  let lastKeySection: 'ALL' | DocxSection = 'ALL';
 
   const saveKey = (
-    sec: 'ALL' | 'PG' | 'ISIAN' | 'URAIAN',
+    sec: 'ALL' | DocxSection,
     no: number,
     rawKunci: string,
     bobot?: number
@@ -1043,7 +1302,12 @@ function parseAnswerKeyNodes(nodes: HTMLElement[]): ParsedAnswerKeyMap {
 
     if (tag === 'table') {
       const rows = Array.from(node.querySelectorAll('tr'));
-      let columnPairs: Array<{ noIdx: number; keyIdx: number; bobotIdx?: number }> = [];
+      let columnPairs: Array<{
+        noIdx: number;
+        keyIdx: number;
+        bobotIdx?: number;
+        tipeIdx?: number;
+      }> = [];
 
       for (const tr of rows) {
         const cellEls = Array.from(tr.querySelectorAll('th,td'));
@@ -1061,16 +1325,26 @@ function parseAnswerKeyNodes(nodes: HTMLElement[]): ParsedAnswerKeyMap {
           }
         }
 
-        // Check if this row is a header row defining multi-column pairs (No | Kunci | No | Kunci | ...)
+        // Check if this row is a header row defining multi-column pairs (No | [Tipe] | Kunci | [Bobot] | ...)
         const lowerCells = cells.map((c) => normalizeHeaderToken(c));
-        const detectedPairs: Array<{ noIdx: number; keyIdx: number; bobotIdx?: number }> = [];
+        const detectedPairs: Array<{
+          noIdx: number;
+          keyIdx: number;
+          bobotIdx?: number;
+          tipeIdx?: number;
+        }> = [];
         for (let i = 0; i < lowerCells.length; i++) {
           const h = lowerCells[i];
           if (isNoHeaderToken(h)) {
-            // Look ahead for matching key column
+            let tipeIdx: number | undefined;
+            // Look ahead for matching optional Tipe & Kunci column
             for (let j = i + 1; j < Math.min(lowerCells.length, i + 4); j++) {
               const hj = lowerCells[j];
               if (isNoHeaderToken(hj)) break;
+              if (hj === 'tipe' || hj === 'tipe soal' || hj === 'jenis' || hj === 'jenis soal') {
+                tipeIdx = j;
+                continue;
+              }
               if (isKeyHeaderToken(hj)) {
                 let bobotIdx: number | undefined;
                 if (
@@ -1081,7 +1355,7 @@ function parseAnswerKeyNodes(nodes: HTMLElement[]): ParsedAnswerKeyMap {
                 ) {
                   bobotIdx = j + 1;
                 }
-                detectedPairs.push({ noIdx: i, keyIdx: j, bobotIdx });
+                detectedPairs.push({ noIdx: i, keyIdx: j, bobotIdx, tipeIdx });
                 break;
               }
             }
@@ -1105,9 +1379,12 @@ function parseAnswerKeyNodes(nodes: HTMLElement[]): ParsedAnswerKeyMap {
             const keyStr = (cells[pair.keyIdx] || '').trim();
             const bobotStr =
               pair.bobotIdx !== undefined ? (cells[pair.bobotIdx] || '').trim() : '';
+            const rowTipeStr =
+              pair.tipeIdx !== undefined ? (cells[pair.tipeIdx] || '').trim() : '';
+            const rowSection = tipeTokenToDocxSection(rowTipeStr) || currentSection;
             if (/^\d{1,3}$/.test(noStr) && keyStr) {
               const b = /^\d+(?:\.\d+)?$/.test(bobotStr) ? Number(bobotStr) : undefined;
-              saveKey(currentSection, Number(noStr), keyStr, b);
+              saveKey(rowSection, Number(noStr), keyStr, b);
             }
           }
           continue;
@@ -1225,7 +1502,7 @@ function formatJsonRecord(params: {
   jenisTes: string;
   paket: string;
   babTopik?: string;
-  tipeSoal: 'PG' | 'Isian Singkat' | 'Uraian';
+  tipeSoal: AtomicSoalType;
   bobot: number;
   indikator?: string;
   teksBacaan?: string;
@@ -1235,11 +1512,25 @@ function formatJsonRecord(params: {
   opsiB?: string;
   opsiC?: string;
   opsiD?: string;
+  extraOptions?: Record<string, string>;
   kunciJawaban: string;
   agamaKepercayaan?: string;
   status?: string;
 }): Record<string, unknown> {
-  const isPg = params.tipeSoal === 'PG';
+  const isChoiceObj = params.tipeSoal === 'PG' || params.tipeSoal === 'PGK';
+  const isStructuredJsonObj = params.tipeSoal === 'BS' || params.tipeSoal === 'Menjodohkan';
+  const opsiObj: Record<string, string> = {
+    a: params.opsiA || '',
+    b: params.opsiB || '',
+    c: params.opsiC || '',
+    d: params.opsiD || '',
+  };
+  if (params.tipeSoal === 'PGK' && params.extraOptions) {
+    (['E', 'F', 'G', 'H'] as const).forEach((lt) => {
+      const val = params.extraOptions?.[lt];
+      if (val) opsiObj[lt.toLowerCase()] = val;
+    });
+  }
   const record: Record<string, unknown> = {
     ...(params.idSoal ? { idSoal: params.idSoal } : {}),
     mapel: params.mapel,
@@ -1253,14 +1544,14 @@ function formatJsonRecord(params: {
     teksBacaan: params.teksBacaan || '',
     gambarUrl: params.gambarUrl || '',
     pertanyaan: params.pertanyaan,
-    ...(isPg
+    ...(isChoiceObj
+      ? { opsi: opsiObj }
+      : isStructuredJsonObj
       ? {
-          opsi: {
-            a: params.opsiA || '',
-            b: params.opsiB || '',
-            c: params.opsiC || '',
-            d: params.opsiD || '',
-          },
+          opsiA: params.opsiA || '',
+          opsiB: params.opsiB || '',
+          opsiC: params.opsiC || '',
+          opsiD: params.opsiD || '',
         }
       : {}),
     kunciJawaban: params.kunciJawaban,
@@ -1402,18 +1693,91 @@ function parseLegacyTableRecordsFromTables(
 function normalizeTipeSoalValue(
   rawTipe: string | undefined,
   hasOptions: boolean,
-  sectionFallback: 'PG' | 'ISIAN' | 'URAIAN' | 'AUTO'
-): 'PG' | 'Isian Singkat' | 'Uraian' {
+  sectionFallback: DocxSection | 'AUTO',
+  questionText?: string,
+  rawKunci?: string
+): AtomicSoalType {
   if (rawTipe) {
     const s = rawTipe.toLowerCase();
+    if (s === 'pgk' || s.includes('kompleks') || s.includes('lebih dari satu')) return 'PGK';
+    if (
+      s === 'bs' ||
+      s === 'b/s' ||
+      s.includes('benar/salah') ||
+      s.includes('benar / salah') ||
+      s.includes('benar salah') ||
+      s.includes('true/false')
+    ) {
+      return 'BS';
+    }
+    if (s.includes('menjodohkan') || s.includes('jodoh') || s.includes('pasangkan')) {
+      return 'Menjodohkan';
+    }
     if (s.includes('pg') || s.includes('pilihan')) return 'PG';
-    if (s.includes('isian') || s.includes('singkat')) return 'Isian Singkat';
+    if (s.includes('isian') || s.includes('singkat')) return 'Jawaban Singkat';
     if (s.includes('uraian') || s.includes('essay') || s.includes('esai')) return 'Uraian';
   }
-  if (hasOptions) return 'PG';
-  if (sectionFallback === 'ISIAN') return 'Isian Singkat';
+
+  const qLower = String(questionText || '').toLowerCase();
+  const kTrim = String(rawKunci || '').trim();
+  const isMultiLetterKey =
+    /^[A-H]\s*(?:,|;|\/|\bdan\b)\s*[A-H](?:\s*(?:,|;|\/|\bdan\b)\s*[A-H])*$/i.test(kTrim);
+
+  if (sectionFallback === 'PGK') return 'PGK';
+  if (sectionFallback === 'BS') return 'BS';
+  if (sectionFallback === 'MENJODOHKAN') return 'Menjodohkan';
+  if (sectionFallback === 'ISIAN') return 'Jawaban Singkat';
   if (sectionFallback === 'URAIAN') return 'Uraian';
+
+  if (
+    hasOptions &&
+    (isMultiLetterKey ||
+      /\b(?:lebih\s+dari\s+satu\s+jawaban|pilih\s+lebih\s+dari\s+satu|jawaban\s+lebih\s+dari\s+satu|pilihan\s+ganda\s+kompleks|pg\s+kompleks|\(pgk\)|\[pgk\])\b/i.test(
+        qLower
+      ))
+  ) {
+    return 'PGK';
+  }
+  if (
+    !hasOptions &&
+    /\b(?:benar\s*\/\s*salah|benar\s+atau\s+salah|\(b\/s\)|\[b\/s\]|\[bs\])\b/i.test(qLower)
+  ) {
+    return 'BS';
+  }
+  if (
+    !hasOptions &&
+    /\b(?:menjodohkan|jodohkanlah?|pasangkanlah?|\(menjodohkan\)|\[menjodohkan\])\b/i.test(qLower)
+  ) {
+    return 'Menjodohkan';
+  }
+  if (!hasOptions && /\b(?:\(isian\)|\[isian\]|\(jawaban\s+singkat\)|\[jawaban\s+singkat\])\b/i.test(qLower)) {
+    return 'Jawaban Singkat';
+  }
+  if (!hasOptions && /\b(?:\(uraian\)|\[uraian\]|\(essay\)|\[essay\])\b/i.test(qLower)) {
+    return 'Uraian';
+  }
+  if (hasOptions) return 'PG';
   return 'Uraian';
+}
+
+function normalizeMappedKunci(
+  tipeSoal: AtomicSoalType,
+  rawKunci: string,
+  bsLen?: number
+): string {
+  const cleaned = rawKunci.trim();
+  if (!cleaned) return '';
+  if (tipeSoal === 'PG') return normalizeKunciForPg(cleaned);
+  if (tipeSoal === 'PGK') return normalizePgkKey(cleaned) || cleaned;
+  if (tipeSoal === 'BS') return normalizeBsKey(cleaned, bsLen) || cleaned;
+  if (tipeSoal === 'Menjodohkan') return normalizeMatchingKey(cleaned) || cleaned;
+  return cleaned;
+}
+
+function getDefaultBobotForTipe(tipeSoal: AtomicSoalType): number {
+  if (tipeSoal === 'PG') return 1;
+  if (tipeSoal === 'Uraian') return 3;
+  return 2;
 }
 
 function normalizeKunciForPg(raw: string): string {
@@ -1528,6 +1892,9 @@ export async function parseDocxToSoalRecords(
       opsiB?: string;
       opsiC?: string;
       opsiD?: string;
+      extraOptions?: Record<string, string>;
+      bsStatements?: string[];
+      matchingData?: { left: string[]; right: string[] };
       kunciJawaban?: string;
       status?: string;
       agamaKepercayaan?: string;
@@ -1552,15 +1919,12 @@ export async function parseDocxToSoalRecords(
       }
       if (!text) return;
 
-      // Support single and 2-col/tab-separated options inside legacy format too
+      // Support single and 2-col/tab-separated options A-H inside legacy format too
       if (draft.activeField !== 'wacana' && draft.activeField !== 'kunci') {
         const optPairs = parseOptionsFromRawLine(rawText);
         if (optPairs && optPairs.length > 0) {
           optPairs.forEach((op) => {
-            if (op.letter === 'A') draft.opsiA = op.text;
-            else if (op.letter === 'B') draft.opsiB = op.text;
-            else if (op.letter === 'C') draft.opsiC = op.text;
-            else if (op.letter === 'D') draft.opsiD = op.text;
+            assignOptionLetter(draft, op.letter, op.text);
           });
           draft.activeField = 'none';
           return;
@@ -1651,8 +2015,13 @@ export async function parseDocxToSoalRecords(
       } else if (draft.activeField === 'indikator' && !draft.indikator) {
         draft.indikator = text;
       } else {
-        draft.pertanyaanLines.push(cleanQuestionLine(rawText));
-        draft.activeField = 'pertanyaan';
+        const markerInfo = extractInlineMarkers(rawText);
+        if (markerInfo.tipeRaw && !draft.tipeSoal) draft.tipeSoal = markerInfo.tipeRaw;
+        if (markerInfo.bobot && !draft.bobot) draft.bobot = String(markerInfo.bobot);
+        if (markerInfo.cleanedText) {
+          draft.pertanyaanLines.push(cleanQuestionLine(markerInfo.cleanedText));
+          draft.activeField = 'pertanyaan';
+        }
       }
     };
 
@@ -1660,21 +2029,31 @@ export async function parseDocxToSoalRecords(
       const tag = node.tagName.toLowerCase();
 
       if (tag === 'table') {
-        if (currentDraft && isOptionsTable(node)) {
-          const tblOpts = extractOptionsFromTable(node);
-          tblOpts.options.forEach((op) => {
-            if (op.letter === 'A') currentDraft!.opsiA = op.text;
-            else if (op.letter === 'B') currentDraft!.opsiB = op.text;
-            else if (op.letter === 'C') currentDraft!.opsiC = op.text;
-            else if (op.letter === 'D') currentDraft!.opsiD = op.text;
-          });
-          if (tblOpts.imgSrc && !currentDraft.gambarUrl) currentDraft.gambarUrl = tblOpts.imgSrc;
+        if (currentDraft) {
+          const bsRows = extractBsStatementsFromTable(node);
+          const matchData = extractMatchingPairsFromTable(
+            node,
+            /jodoh|pasangkan/i.test(currentDraft.tipeSoal || '')
+          );
+          if (bsRows) {
+            currentDraft.bsStatements = bsRows;
+            if (!currentDraft.tipeSoal) currentDraft.tipeSoal = 'BS';
+          } else if (matchData) {
+            currentDraft.matchingData = matchData;
+            if (!currentDraft.tipeSoal) currentDraft.tipeSoal = 'Menjodohkan';
+          } else if (isOptionsTable(node)) {
+            const tblOpts = extractOptionsFromTable(node);
+            tblOpts.options.forEach((op) => {
+              assignOptionLetter(currentDraft!, op.letter, op.text);
+            });
+            if (tblOpts.imgSrc && !currentDraft.gambarUrl) currentDraft.gambarUrl = tblOpts.imgSrc;
+          } else if (currentDraft.activeField === 'wacana') {
+            currentDraft.inlineWacanaHtml.push(tableToWacanaHtml(node));
+          }
         } else if (activeWacanaCode) {
           const list = wacanaHtmlMap.get(activeWacanaCode) || [];
           list.push(tableToWacanaHtml(node));
           wacanaHtmlMap.set(activeWacanaCode, list);
-        } else if (currentDraft && currentDraft.activeField === 'wacana') {
-          currentDraft.inlineWacanaHtml.push(tableToWacanaHtml(node));
         }
         continue;
       }
@@ -1685,20 +2064,22 @@ export async function parseDocxToSoalRecords(
           if (currentDraft.activeField === 'wacana') {
             currentDraft.inlineWacanaHtml.push(normalizeMammothHtmlForWacana(node));
           } else if (
+            /benar\s*\/?\s*salah|b\/s|\bbs\b/i.test(currentDraft.tipeSoal || '') &&
+            liItems.length >= 1
+          ) {
+            currentDraft.bsStatements = liItems
+              .map((li) => cleanQuestionLine(extractRawText(li)))
+              .filter(Boolean);
+          } else if (
             liItems.length >= 2 &&
-            liItems.length <= 4 &&
+            liItems.length <= 8 &&
             !currentDraft.opsiA &&
             !currentDraft.opsiB
           ) {
-            const letters: Array<'opsiA' | 'opsiB' | 'opsiC' | 'opsiD'> = [
-              'opsiA',
-              'opsiB',
-              'opsiC',
-              'opsiD',
-            ];
+            const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
             liItems.forEach((li, i) => {
               const val = cleanQuestionLine(extractRawText(li));
-              if (letters[i] && val) currentDraft![letters[i]] = val;
+              if (letters[i] && val) assignOptionLetter(currentDraft!, letters[i], val);
             });
           } else {
             liItems.forEach((li) => {
@@ -1796,9 +2177,24 @@ export async function parseDocxToSoalRecords(
         teksBacaan = sanitizeWacanaHtml(d.inlineWacanaHtml.join(''));
       }
 
-      const hasOpts = Boolean(d.opsiA || d.opsiB || d.opsiC || d.opsiD);
-      const tipeSoal = normalizeTipeSoalValue(d.tipeSoal, hasOpts, 'AUTO');
+      const hasOpts = Boolean(
+        d.opsiA || d.opsiB || d.opsiC || d.opsiD || (d.extraOptions && Object.keys(d.extraOptions).length > 0)
+      );
       const pertanyaan = d.pertanyaanLines.join('\n').trim();
+      const roughTipe = d.bsStatements
+        ? 'BS'
+        : d.matchingData
+        ? 'Menjodohkan'
+        : normalizeTipeSoalValue(d.tipeSoal, hasOpts, 'AUTO', pertanyaan, d.kunciJawaban);
+      const fallbackKey =
+        keyMap.bySectionAndNo.get(`${sectionToLookupPrefix(roughTipe)}:${qNo}`) ||
+        keyMap.byNo.get(qNo);
+      const kunciRaw = (d.kunciJawaban || fallbackKey?.kunci || '').trim();
+      const tipeSoal = d.bsStatements
+        ? 'BS'
+        : d.matchingData
+        ? 'Menjodohkan'
+        : normalizeTipeSoalValue(d.tipeSoal, hasOpts, 'AUTO', pertanyaan, kunciRaw);
       const rowMapel = d.mapel ? resolveStrictMapelCode(d.mapel, knownMapelList) || d.mapel : docCtx.mapel;
       const rowSem = d.semester ? resolveStrictSemester(d.semester) || d.semester : docCtx.semester;
       const rowJenis = d.jenisTes ? resolveStrictJenisTes(d.jenisTes) || d.jenisTes : docCtx.jenisTes;
@@ -1813,17 +2209,31 @@ export async function parseDocxToSoalRecords(
         reasons.push('Merujuk gambar — silakan unggah gambar pendukung');
       }
 
-      const secKey =
-        tipeSoal === 'PG' ? `PG:${qNo}` : tipeSoal === 'Isian Singkat' ? `ISIAN:${qNo}` : `URAIAN:${qNo}`;
-      const fallbackKey = keyMap.bySectionAndNo.get(secKey) || keyMap.byNo.get(qNo);
-      const kunciRaw = (d.kunciJawaban || fallbackKey?.kunci || '').trim();
-      const kunciJawaban = tipeSoal === 'PG' ? normalizeKunciForPg(kunciRaw) : kunciRaw;
+      let outOpsiA = d.opsiA;
+      let outOpsiB = d.opsiB;
+      let outOpsiC = d.opsiC;
+      let outOpsiD = d.opsiD;
+      if (tipeSoal === 'BS' && d.bsStatements?.length) {
+        const enc = encodeBsStatements(d.bsStatements);
+        outOpsiA = enc.Opsi_A;
+        outOpsiB = enc.Opsi_B;
+        outOpsiC = enc.Opsi_C;
+        outOpsiD = enc.Opsi_D;
+      } else if (tipeSoal === 'Menjodohkan' && d.matchingData) {
+        const enc = encodeMatchingData(d.matchingData.left, d.matchingData.right);
+        outOpsiA = enc.Opsi_A;
+        outOpsiB = enc.Opsi_B;
+        outOpsiC = enc.Opsi_C;
+        outOpsiD = enc.Opsi_D;
+      }
+
+      const kunciJawaban = normalizeMappedKunci(tipeSoal, kunciRaw, d.bsStatements?.length);
       if (kunciJawaban) kunciMappedCount += 1;
       else reasons.push('Kunci jawaban belum terpetakan');
 
-      if (tipeSoal === 'PG') {
-        const filled = [d.opsiA, d.opsiB, d.opsiC, d.opsiD].filter(Boolean).length;
-        if (filled < 4) reasons.push(`Opsi PG terisi ${filled}/4`);
+      if (tipeSoal === 'PG' || tipeSoal === 'PGK') {
+        const filled = getOrderedPgkOptions(d).length;
+        if (filled < 4) reasons.push(`Opsi ${tipeSoal} terisi ${filled}/4`);
       }
 
       if (FORMULA_SUSPECT_RE.test(`${pertanyaan} ${d.opsiA || ''} ${d.opsiB || ''} ${d.opsiC || ''} ${d.opsiD || ''}`)) {
@@ -1837,7 +2247,7 @@ export async function parseDocxToSoalRecords(
         reviewNotes.push({ nomor: qNo, idSoal, reasons });
       }
 
-      const defaultBobot = tipeSoal === 'PG' ? 1 : tipeSoal === 'Isian Singkat' ? 2 : 3;
+      const defaultBobot = getDefaultBobotForTipe(tipeSoal);
       const bobotNum = Number(d.bobot || 0);
 
       return formatJsonRecord({
@@ -1853,10 +2263,11 @@ export async function parseDocxToSoalRecords(
         teksBacaan,
         gambarUrl,
         pertanyaan,
-        opsiA: d.opsiA,
-        opsiB: d.opsiB,
-        opsiC: d.opsiC,
-        opsiD: d.opsiD,
+        opsiA: outOpsiA,
+        opsiB: outOpsiB,
+        opsiC: outOpsiC,
+        opsiD: outOpsiD,
+        extraOptions: d.extraOptions,
         kunciJawaban,
         agamaKepercayaan: rowAgama || undefined,
         status: d.status || 'Aktif',
@@ -1893,7 +2304,9 @@ export async function parseDocxToSoalRecords(
   interface TeacherDraft {
     nomor: number; // local section number (or continuous exam number)
     globalOrder: number;
-    section: 'PG' | 'ISIAN' | 'URAIAN' | 'AUTO';
+    section: DocxSection | 'AUTO';
+    explicitTipe?: string;
+    explicitBobot?: number;
     pertanyaanLines: string[];
     inlineWacanaHtml: string[];
     gambarUrl?: string;
@@ -1901,6 +2314,9 @@ export async function parseDocxToSoalRecords(
     opsiB?: string;
     opsiC?: string;
     opsiD?: string;
+    extraOptions?: Record<string, string>;
+    bsStatements?: string[];
+    matchingData?: { left: string[]; right: string[] };
     hasEmbeddedImg: boolean;
     attachedContexts: ContextBlock[];
   }
@@ -1908,11 +2324,13 @@ export async function parseDocxToSoalRecords(
   const drafts: TeacherDraft[] = [];
   const contextBlocks: ContextBlock[] = [];
   let activeContext: ContextBlock | null = null;
-  let currentSection: 'PG' | 'ISIAN' | 'URAIAN' | 'AUTO' = 'AUTO';
+  let currentSection: DocxSection | 'AUTO' = 'AUTO';
   let currentDraft: TeacherDraft | null = null;
   let expectedNextNo = 1;
   let hasEnteredQuestions = false;
   let pendingGenericContext: ContextBlock | null = null;
+  let pendingTipeRaw: string | undefined;
+  let pendingBobot: number | undefined;
 
   const commitActiveContext = () => {
     if (!activeContext) return;
@@ -1937,10 +2355,18 @@ export async function parseDocxToSoalRecords(
     commitActiveContext();
     flushTeacherDraft();
     hasEnteredQuestions = true;
+    const inlineMeta = extractInlineMarkers(firstLine);
+    const resolvedExplicitTipe = inlineMeta.tipeRaw || pendingTipeRaw;
+    const resolvedExplicitBobot = inlineMeta.bobot ?? pendingBobot;
+    pendingTipeRaw = undefined;
+    pendingBobot = undefined;
+
     const newDraft: TeacherDraft = {
       nomor: num,
       globalOrder: drafts.length + 1,
       section: currentSection,
+      ...(resolvedExplicitTipe ? { explicitTipe: resolvedExplicitTipe } : {}),
+      ...(resolvedExplicitBobot ? { explicitBobot: resolvedExplicitBobot } : {}),
       pertanyaanLines: [],
       inlineWacanaHtml: [],
       gambarUrl: nodeImg || undefined,
@@ -1955,8 +2381,8 @@ export async function parseDocxToSoalRecords(
       }
       pendingGenericContext = null;
     }
-    if (firstLine) {
-      newDraft.pertanyaanLines.push(cleanQuestionLine(firstLine));
+    if (inlineMeta.cleanedText) {
+      newDraft.pertanyaanLines.push(cleanQuestionLine(inlineMeta.cleanedText));
     }
     currentDraft = newDraft;
     expectedNextNo = num + 1;
@@ -1972,22 +2398,29 @@ export async function parseDocxToSoalRecords(
     const optPairs = parseOptionsFromRawLine(rawText);
     if (optPairs && optPairs.length > 0) {
       optPairs.forEach((op) => {
-        if (op.letter === 'A') draft.opsiA = op.text;
-        else if (op.letter === 'B') draft.opsiB = op.text;
-        else if (op.letter === 'C') draft.opsiC = op.text;
-        else if (op.letter === 'D') draft.opsiD = op.text;
+        assignOptionLetter(draft, op.letter, op.text);
       });
       return;
     }
 
+    const inlineMeta = extractInlineMarkers(rawText);
+    if (inlineMeta.tipeRaw && !draft.explicitTipe) draft.explicitTipe = inlineMeta.tipeRaw;
+    if (inlineMeta.bobot && draft.explicitBobot === undefined) draft.explicitBobot = inlineMeta.bobot;
+
     // If options have started and text is a short orphan continuation (no new question marker),
     // append it to the last filled option if it looks like a wrapped line; otherwise keep in question
-    const cleanedLine = cleanQuestionLine(rawText);
+    const cleanedLine = cleanQuestionLine(inlineMeta.cleanedText);
     if (!cleanedLine) return;
 
-    const hasAnyOpt = Boolean(draft.opsiA || draft.opsiB || draft.opsiC || draft.opsiD);
+    const hasAnyOpt = Boolean(
+      draft.opsiA || draft.opsiB || draft.opsiC || draft.opsiD || (draft.extraOptions && Object.keys(draft.extraOptions).length > 0)
+    );
     if (hasAnyOpt) {
-      if (draft.opsiD) draft.opsiD = `${draft.opsiD} ${cleanedLine}`.trim();
+      if (draft.extraOptions?.H) draft.extraOptions.H = `${draft.extraOptions.H} ${cleanedLine}`.trim();
+      else if (draft.extraOptions?.G) draft.extraOptions.G = `${draft.extraOptions.G} ${cleanedLine}`.trim();
+      else if (draft.extraOptions?.F) draft.extraOptions.F = `${draft.extraOptions.F} ${cleanedLine}`.trim();
+      else if (draft.extraOptions?.E) draft.extraOptions.E = `${draft.extraOptions.E} ${cleanedLine}`.trim();
+      else if (draft.opsiD) draft.opsiD = `${draft.opsiD} ${cleanedLine}`.trim();
       else if (draft.opsiC) draft.opsiC = `${draft.opsiC} ${cleanedLine}`.trim();
       else if (draft.opsiB) draft.opsiB = `${draft.opsiB} ${cleanedLine}`.trim();
       else if (draft.opsiA) draft.opsiA = `${draft.opsiA} ${cleanedLine}`.trim();
@@ -2035,24 +2468,33 @@ export async function parseDocxToSoalRecords(
       return;
     }
 
-    // Case 2: Nested/lettered option list inside an active question
+    // Case 2: Statement list inside an active Benar/Salah question
+    const draftExplicitSec = tipeTokenToDocxSection(currentDraft?.explicitTipe);
+    if (
+      currentDraft &&
+      (draftExplicitSec === 'BS' || (!draftExplicitSec && currentDraft.section === 'BS')) &&
+      !currentDraft.bsStatements
+    ) {
+      currentDraft.bsStatements = lis
+        .map((li) => cleanQuestionLine(extractRawText(li)))
+        .filter(Boolean);
+      return;
+    }
+
+    // Case 2b: Nested/lettered option list inside an active question (A–H)
     if (
       currentDraft &&
       (listType === 'a' ||
         (!currentDraft.opsiA &&
           !currentDraft.opsiB &&
           lis.length >= 2 &&
-          lis.length <= 4 &&
+          lis.length <=
+            ((draftExplicitSec || currentDraft.section) === 'PGK' ? 8 : 4) &&
           listTag === 'ol' &&
           !isLikelyStatementSubItem(1, currentDraft) &&
           currentDraft.pertanyaanLines.join(' ').includes('?')))
     ) {
-      const letters: Array<'opsiA' | 'opsiB' | 'opsiC' | 'opsiD'> = [
-        'opsiA',
-        'opsiB',
-        'opsiC',
-        'opsiD',
-      ];
+      const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
       lis.forEach((li, i) => {
         const val = cleanQuestionLine(extractRawText(li));
         const img = extractInlineOrFirstImgSrc(li);
@@ -2060,7 +2502,7 @@ export async function parseDocxToSoalRecords(
           currentDraft!.gambarUrl = img;
           currentDraft!.hasEmbeddedImg = true;
         }
-        if (letters[i] && val) currentDraft![letters[i]] = val;
+        if (letters[i] && val) assignOptionLetter(currentDraft!, letters[i], val);
       });
       return;
     }
@@ -2106,15 +2548,10 @@ export async function parseDocxToSoalRecords(
 
         if (nestedList) {
           const optLis = Array.from(nestedList.querySelectorAll(':scope > li'));
-          const optLetters: Array<'opsiA' | 'opsiB' | 'opsiC' | 'opsiD'> = [
-            'opsiA',
-            'opsiB',
-            'opsiC',
-            'opsiD',
-          ];
-          optLis.slice(0, 4).forEach((optLi, oi) => {
+          const optLetters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+          optLis.slice(0, 8).forEach((optLi, oi) => {
             const ov = cleanQuestionLine(extractRawText(optLi));
-            if (ov) currentDraft![optLetters[oi]] = ov;
+            if (ov && optLetters[oi]) assignOptionLetter(currentDraft!, optLetters[oi], ov);
           });
         }
       });
@@ -2135,17 +2572,66 @@ export async function parseDocxToSoalRecords(
     const activeDraft = currentDraft as TeacherDraft | null;
 
     if (tag === 'table') {
-      if (!hasEnteredQuestions && isMetadataTable(node)) {
-        // Metadata already parsed, skip table
+      if (!hasEnteredQuestions && (isMetadataTable(node) || isInstructionGuideTable(node))) {
+        // Metadata or Petunjuk Singkat guide table, skip
+        continue;
+      }
+      const activeExplicitSec = tipeTokenToDocxSection(activeDraft?.explicitTipe);
+      const pendingExplicitSec = tipeTokenToDocxSection(pendingTipeRaw);
+      const isBsContext =
+        currentSection === 'BS' ||
+        activeExplicitSec === 'BS' ||
+        pendingExplicitSec === 'BS' ||
+        activeDraft?.section === 'BS';
+      const isMatchingContext =
+        currentSection === 'MENJODOHKAN' ||
+        activeExplicitSec === 'MENJODOHKAN' ||
+        pendingExplicitSec === 'MENJODOHKAN' ||
+        activeDraft?.section === 'MENJODOHKAN';
+
+      // Check BS & Menjodohkan tables BEFORE isOptionsTable (because Menjodohkan right column often starts with A./B./C.)
+      const bsRows = extractBsStatementsFromTable(node);
+      if (bsRows && (isBsContext || bsRows.length >= 2)) {
+        if (activeDraft) {
+          activeDraft.bsStatements = bsRows;
+          if (activeDraft.section === 'AUTO') activeDraft.section = 'BS';
+        } else {
+          startNewTeacherDraft(
+            expectedNextNo,
+            'Tentukan Benar (B) atau Salah (S) untuk setiap pernyataan berikut!',
+            extractInlineOrFirstImgSrc(node) || undefined
+          );
+          if (currentDraft) {
+            (currentDraft as TeacherDraft).section = 'BS';
+            (currentDraft as TeacherDraft).bsStatements = bsRows;
+          }
+          flushTeacherDraft();
+        }
+        continue;
+      }
+      const matchData = extractMatchingPairsFromTable(node, isMatchingContext);
+      if (matchData && isMatchingContext) {
+        if (activeDraft) {
+          activeDraft.matchingData = matchData;
+          if (activeDraft.section === 'AUTO') activeDraft.section = 'MENJODOHKAN';
+        } else {
+          startNewTeacherDraft(
+            expectedNextNo,
+            'Jodohkan pernyataan di Kolom Kiri dengan pasangan yang tepat di Kolom Kanan!',
+            extractInlineOrFirstImgSrc(node) || undefined
+          );
+          if (currentDraft) {
+            (currentDraft as TeacherDraft).section = 'MENJODOHKAN';
+            (currentDraft as TeacherDraft).matchingData = matchData;
+          }
+          flushTeacherDraft();
+        }
         continue;
       }
       if (activeDraft && isOptionsTable(node)) {
         const tblOpts = extractOptionsFromTable(node);
         tblOpts.options.forEach((op) => {
-          if (op.letter === 'A') activeDraft.opsiA = op.text;
-          else if (op.letter === 'B') activeDraft.opsiB = op.text;
-          else if (op.letter === 'C') activeDraft.opsiC = op.text;
-          else if (op.letter === 'D') activeDraft.opsiD = op.text;
+          assignOptionLetter(activeDraft, op.letter, op.text);
         });
         if (tblOpts.imgSrc && !activeDraft.gambarUrl) {
           activeDraft.gambarUrl = tblOpts.imgSrc;
@@ -2225,6 +2711,18 @@ export async function parseDocxToSoalRecords(
       flushTeacherDraft();
       currentSection = secHeading;
       pendingGenericContext = null;
+      pendingTipeRaw = undefined;
+      pendingBobot = undefined;
+      continue;
+    }
+
+    // 1b. Check standalone inline marker line like "[TIPE: PGK]" or "[TIPE: B/S] [BOBOT: 3]"
+    const standaloneMarker = extractInlineMarkers(text);
+    if ((standaloneMarker.tipeRaw || standaloneMarker.bobot !== undefined) && !standaloneMarker.cleanedText) {
+      commitActiveContext();
+      flushTeacherDraft();
+      if (standaloneMarker.tipeRaw) pendingTipeRaw = standaloneMarker.tipeRaw;
+      if (standaloneMarker.bobot !== undefined) pendingBobot = standaloneMarker.bobot;
       continue;
     }
 
@@ -2351,25 +2849,52 @@ export async function parseDocxToSoalRecords(
       }
 
       const teksBacaan = htmlParts.length > 0 ? sanitizeWacanaHtml(htmlParts.join('')) : '';
-      const hasOptions = Boolean(d.opsiA || d.opsiB || d.opsiC || d.opsiD);
-      const tipeSoal = normalizeTipeSoalValue(undefined, hasOptions, d.section);
-
+      const hasOptions = Boolean(
+        d.opsiA || d.opsiB || d.opsiC || d.opsiD || (d.extraOptions && Object.keys(d.extraOptions).length > 0)
+      );
       const pertanyaan = d.pertanyaanLines.join('\n').trim();
 
+      const roughTipe = d.explicitTipe
+        ? normalizeTipeSoalValue(d.explicitTipe, hasOptions, d.section, pertanyaan)
+        : d.bsStatements
+        ? 'BS'
+        : d.matchingData
+        ? 'Menjodohkan'
+        : normalizeTipeSoalValue(undefined, hasOptions, d.section, pertanyaan);
       // Answer key lookup: prioritize section-specific key, then global number match
-      const secLookupKey =
-        tipeSoal === 'PG'
-          ? `PG:${d.nomor}`
-          : tipeSoal === 'Isian Singkat'
-          ? `ISIAN:${d.nomor}`
-          : `URAIAN:${d.nomor}`;
       const matchedKey =
-        keyMap.bySectionAndNo.get(secLookupKey) ||
+        keyMap.bySectionAndNo.get(`${sectionToLookupPrefix(roughTipe)}:${d.nomor}`) ||
         keyMap.byNo.get(d.nomor) ||
         (d.nomor !== globalNo ? keyMap.byNo.get(globalNo) : undefined);
 
       const rawKunci = matchedKey?.kunci || '';
-      const kunciJawaban = tipeSoal === 'PG' ? normalizeKunciForPg(rawKunci) : rawKunci;
+      const tipeSoal = d.explicitTipe
+        ? normalizeTipeSoalValue(d.explicitTipe, hasOptions, d.section, pertanyaan, rawKunci)
+        : d.bsStatements
+        ? 'BS'
+        : d.matchingData
+        ? 'Menjodohkan'
+        : normalizeTipeSoalValue(undefined, hasOptions, d.section, pertanyaan, rawKunci);
+
+      let outOpsiA = d.opsiA;
+      let outOpsiB = d.opsiB;
+      let outOpsiC = d.opsiC;
+      let outOpsiD = d.opsiD;
+      if (tipeSoal === 'BS' && d.bsStatements?.length) {
+        const enc = encodeBsStatements(d.bsStatements);
+        outOpsiA = enc.Opsi_A;
+        outOpsiB = enc.Opsi_B;
+        outOpsiC = enc.Opsi_C;
+        outOpsiD = enc.Opsi_D;
+      } else if (tipeSoal === 'Menjodohkan' && d.matchingData) {
+        const enc = encodeMatchingData(d.matchingData.left, d.matchingData.right);
+        outOpsiA = enc.Opsi_A;
+        outOpsiB = enc.Opsi_B;
+        outOpsiC = enc.Opsi_C;
+        outOpsiD = enc.Opsi_D;
+      }
+
+      const kunciJawaban = normalizeMappedKunci(tipeSoal, rawKunci, d.bsStatements?.length);
 
       if (kunciJawaban) kunciMappedCount += 1;
       else reasons.push('Kunci jawaban belum terpetakan');
@@ -2383,10 +2908,10 @@ export async function parseDocxToSoalRecords(
         reasons.push('Merujuk gambar — silakan unggah gambar pendukung');
       }
 
-      if (tipeSoal === 'PG') {
-        const filledCount = [d.opsiA, d.opsiB, d.opsiC, d.opsiD].filter(Boolean).length;
+      if (tipeSoal === 'PG' || tipeSoal === 'PGK') {
+        const filledCount = getOrderedPgkOptions(d).length;
         if (filledCount < 4) {
-          reasons.push(`Opsi PG belum lengkap (${filledCount}/4)`);
+          reasons.push(`Opsi ${tipeSoal} belum lengkap (${filledCount}/4)`);
         }
       }
 
@@ -2410,8 +2935,13 @@ export async function parseDocxToSoalRecords(
         reviewNotes.push({ nomor: displayNo, idSoal, reasons });
       }
 
-      const defaultBobot = tipeSoal === 'PG' ? 1 : tipeSoal === 'Isian Singkat' ? 2 : 3;
-      const bobot = matchedKey?.bobot && matchedKey.bobot > 0 ? matchedKey.bobot : defaultBobot;
+      const defaultBobot = getDefaultBobotForTipe(tipeSoal);
+      const bobot =
+        d.explicitBobot && d.explicitBobot > 0
+          ? d.explicitBobot
+          : matchedKey?.bobot && matchedKey.bobot > 0
+          ? matchedKey.bobot
+          : defaultBobot;
 
       return formatJsonRecord({
         idSoal,
@@ -2426,10 +2956,11 @@ export async function parseDocxToSoalRecords(
         teksBacaan,
         gambarUrl,
         pertanyaan,
-        opsiA: d.opsiA,
-        opsiB: d.opsiB,
-        opsiC: d.opsiC,
-        opsiD: d.opsiD,
+        opsiA: outOpsiA,
+        opsiB: outOpsiB,
+        opsiC: outOpsiC,
+        opsiD: outOpsiD,
+        extraOptions: d.extraOptions,
         kunciJawaban,
         agamaKepercayaan: docCtx.agamaKepercayaan || undefined,
         status: 'Aktif',

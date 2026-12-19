@@ -59,15 +59,33 @@ import {
   exportRaportToExcel,
 } from './GuruAnalisisEvaluasiPanel';
 
+import {
+  formatReadableStudentAnswer,
+  getSoalTipeShortLabel,
+  isManualReviewSoalTipe,
+} from '../../utils/soalTypes';
+
+function isItemManualEditable(d: DetailJawabanItem): boolean {
+  return isManualReviewSoalTipe(d.tipe) || isNonPgTipe(d.tipe) || d.benar === null || d.benar === undefined;
+}
+
+function getAutoGradedItemScore(d: DetailJawabanItem, bobot: number): number {
+  if (d.skorItem !== undefined && d.skorItem !== null && Number.isFinite(Number(d.skorItem))) {
+    return Math.min(bobot, Math.max(0, Number(d.skorItem)));
+  }
+  return d.benar ? bobot : 0;
+}
+
 function isRowPendingEssay(row: LogEvaluasiItem): boolean {
   const statusStr = String(row.Status_Koreksi || '').trim().toLowerCase();
   if (statusStr.includes('sudah dikoreksi')) return false;
   const details = parseDetailJawaban(row.Detail_Jawaban);
-  const hasNonPg = details.some((d) => isNonPgTipe(d.tipe));
-  if (!hasNonPg) return statusStr.includes('menunggu');
-  return (
-    statusStr.includes('menunggu') ||
-    details.some((d) => isNonPgTipe(d.tipe) && (d.benar === null || d.benar === undefined))
+  if (details.length === 0) return statusStr.includes('menunggu');
+  return details.some(
+    (d) =>
+      d.benar === null ||
+      d.benar === undefined ||
+      (isManualReviewSoalTipe(d.tipe) && statusStr.includes('menunggu'))
   );
 }
 
@@ -286,11 +304,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     const initial: Record<string, number> = {};
     details.forEach((d, idx) => {
       const bobot = Number(d.bobot || 1);
-      initial[getDetailItemKey(d, idx)] = isNonPgTipe(d.tipe)
-        ? d.skorItem !== undefined && d.skorItem !== null
+      initial[getDetailItemKey(d, idx)] = isItemManualEditable(d)
+        ? d.skorItem !== undefined && d.skorItem !== null && Number.isFinite(Number(d.skorItem))
           ? Number(d.skorItem)
           : 0
-        : Number(d.benar ? bobot : 0);
+        : getAutoGradedItemScore(d, bobot);
     });
     setEssayScores(initial);
     setGradingCatatanGuru(String(row.Catatan_Guru || ''));
@@ -309,7 +327,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
     details.forEach((d, idx) => {
       const bobot = Number(d.bobot || 1);
-      if (isNonPgTipe(d.tipe)) {
+      if (isItemManualEditable(d)) {
         essayCount += 1;
         essayMax += bobot;
         const raw = Number(essayScores[getDetailItemKey(d, idx)] ?? d.skorItem ?? 0);
@@ -318,10 +336,12 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       } else {
         pgCount += 1;
         pgMax += bobot;
-        pgEarned += d.benar ? bobot : 0;
+        pgEarned += getAutoGradedItemScore(d, bobot);
       }
     });
 
+    pgEarned = Math.round(pgEarned * 100) / 100;
+    essayEarned = Math.round(essayEarned * 100) / 100;
     const totalMax = pgMax + essayMax;
     const totalEarned = pgEarned + essayEarned;
     const finalScore =
@@ -349,17 +369,17 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       const updatedDetails: DetailJawabanItem[] = details.map((d, idx) => {
         const bobot = Number(d.bobot || 1);
         totalBobot += bobot;
-        const nonPg = isNonPgTipe(d.tipe);
+        const manual = isItemManualEditable(d);
         const key = getDetailItemKey(d, idx);
         const rawVal = Number(essayScores[key] ?? d.skorItem ?? 0);
-        const skorItem = nonPg
+        const skorItem = manual
           ? Math.min(bobot, Math.max(0, Number.isFinite(rawVal) ? rawVal : 0))
-          : Number(d.benar ? bobot : 0);
+          : getAutoGradedItemScore(d, bobot);
         earned += skorItem;
         return {
           ...d,
           skorItem,
-          benar: nonPg ? skorItem >= bobot * 0.5 : d.benar,
+          benar: manual ? skorItem >= bobot * 0.5 : d.benar,
         };
       });
       const finalScore = totalBobot > 0 ? Math.round((earned / totalBobot) * 100) : gradingRow.Skor;
@@ -992,8 +1012,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {filteredEvaluasi.map((row) => {
                       const details = parseDetailJawaban(row.Detail_Jawaban);
-                      const hasEssay = details.some((d) => isNonPgTipe(d.tipe));
-                      const hasPg = details.some((d) => !isNonPgTipe(d.tipe));
+                      const hasEssay = details.some(isItemManualEditable);
+                      const hasPg = details.some((d) => !isItemManualEditable(d));
                       const isPending = isRowPendingEssay(row);
                       const tuntas = Number(row.Skor) >= kktp;
                       return (
@@ -1033,7 +1053,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                                 : 'text-amber-700'
                             }`}
                           >
-                            {isPending ? (hasPg ? `${row.Skor} (PG)` : '-') : row.Skor}
+                            {isPending ? (hasPg ? `${row.Skor} (Otomatis)` : '-') : row.Skor}
                           </td>
                           <td className="py-3 px-4 text-right no-print">
                             <div className="inline-flex items-center justify-end gap-1.5">
@@ -1520,7 +1540,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               <div className="flex flex-wrap items-center gap-3 text-slate-700 tabular-nums">
                 {gradingLiveSummary.pgCount > 0 && (
                   <span>
-                    Bagian PG: <strong>{gradingLiveSummary.pgEarned}</strong>/{gradingLiveSummary.pgMax}
+                    Bagian Otomatis (PG/PGK/B-S/Menjodohkan):{' '}
+                    <strong>{gradingLiveSummary.pgEarned}</strong>/{gradingLiveSummary.pgMax}
                   </span>
                 )}
                 {gradingLiveSummary.essayCount > 0 && (
@@ -1546,41 +1567,53 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
             <div className="p-6 overflow-y-auto space-y-4">
               {gradingLiveSummary.details.map((d, idx) => {
-                const nonPg = isNonPgTipe(d.tipe);
+                const manual = isItemManualEditable(d);
                 const bobot = Number(d.bobot || 1);
                 const itemKey = getDetailItemKey(d, idx);
-                const currentScore = nonPg
+                const currentScore = manual
                   ? Number(essayScores[itemKey] ?? d.skorItem ?? 0)
-                  : Number(d.benar ? bobot : 0);
+                  : getAutoGradedItemScore(d, bobot);
+                const isPartialAuto = !manual && currentScore > 0 && currentScore < bobot;
+                const isFullAuto = !manual && currentScore >= bobot;
+                const readableAnswer = formatReadableStudentAnswer(d.tipe, d.jawabanSiswa);
+                const readableKey = d.kunciJawaban
+                  ? formatReadableStudentAnswer(d.tipe, d.kunciJawaban)
+                  : '';
                 return (
                   <div
                     key={itemKey}
                     className={`p-4 rounded-xl border space-y-2 ${
-                      nonPg
+                      manual
                         ? 'border-amber-200 bg-amber-50/40'
-                        : d.benar
+                        : isFullAuto
                         ? 'border-emerald-200 bg-emerald-50/40'
+                        : isPartialAuto
+                        ? 'border-sky-200 bg-sky-50/40'
                         : 'border-slate-200 bg-slate-50/70'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-bold text-slate-600 tabular-nums">
-                        Butir {idx + 1} · {d.tipe} · Bobot Maks: {bobot}
+                        Butir {idx + 1} · {getSoalTipeShortLabel(d.tipe)} · Bobot Maks: {bobot}
                       </p>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
-                          nonPg
+                          manual
                             ? 'bg-amber-100 text-amber-900'
-                            : d.benar
+                            : isFullAuto
                             ? 'bg-emerald-100 text-emerald-800'
+                            : isPartialAuto
+                            ? 'bg-sky-100 text-sky-800'
                             : 'bg-rose-100 text-rose-800'
                         }`}
                       >
-                        {nonPg
+                        {manual
                           ? `Skor: ${currentScore}/${bobot}`
-                          : d.benar
-                          ? `Benar (${bobot}/${bobot})`
-                          : `Salah (0/${bobot})`}
+                          : isFullAuto
+                          ? `Benar (${currentScore}/${bobot})`
+                          : isPartialAuto
+                          ? `Sebagian (${currentScore}/${bobot})`
+                          : `Salah (${currentScore}/${bobot})`}
                       </span>
                     </div>
                     <p className="text-sm font-medium text-slate-900 whitespace-pre-line">
@@ -1590,14 +1623,14 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                       <span className="text-xs font-semibold text-slate-500 block mb-0.5">
                         Jawaban Siswa:
                       </span>
-                      {d.jawabanSiswa || '(Kosong)'}
+                      {readableAnswer}
                     </div>
-                    {d.kunciJawaban && (
+                    {readableKey && (
                       <p className="text-xs text-slate-600 whitespace-pre-line">
-                        <span className="font-semibold">Kunci / Pedoman:</span> {d.kunciJawaban}
+                        <span className="font-semibold">Kunci / Pedoman:</span> {readableKey}
                       </p>
                     )}
-                    {nonPg && (
+                    {manual && (
                       <div className="pt-2 flex flex-wrap items-center gap-3">
                         <label
                           htmlFor={`grade-score-${idx}`}

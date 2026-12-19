@@ -45,7 +45,15 @@ export interface SoalItem {
   Paket_Soal: string;
   Bab_Topik?: string;
   Status: string;
-  Tipe_Soal: 'PG' | 'Uraian' | 'Jawaban Singkat' | 'Isian Singkat' | string;
+  Tipe_Soal:
+    | 'PG'
+    | 'PGK'
+    | 'BS'
+    | 'Menjodohkan'
+    | 'Uraian'
+    | 'Jawaban Singkat'
+    | 'Isian Singkat'
+    | string;
   Teks_Bacaan?: string;
   Pertanyaan: string;
   Gambar_URL?: string;
@@ -63,7 +71,15 @@ export interface SoalItem {
 export interface DetailJawabanItem {
   idSoal: string;
   pertanyaan: string;
-  tipe: 'PG' | 'Uraian' | 'Jawaban Singkat' | 'Isian Singkat' | string;
+  tipe:
+    | 'PG'
+    | 'PGK'
+    | 'BS'
+    | 'Menjodohkan'
+    | 'Uraian'
+    | 'Jawaban Singkat'
+    | 'Isian Singkat'
+    | string;
   jawabanSiswa: string;
   kunciJawaban?: string;
   benar?: boolean | null;

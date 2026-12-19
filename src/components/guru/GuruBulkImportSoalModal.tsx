@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import mammoth from 'mammoth';
 import {
   AlertTriangle,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Download,
@@ -36,11 +38,53 @@ import {
   parseAndValidateBulkSoal,
 } from '../../utils/bulkSoalImport';
 import {
+  buildMasterDocxFileName,
+  DOCX_MASTER_TEMPLATE_OPTIONS,
+  DocxMasterTemplateKind,
+  generateMasterDocxBlob,
+} from '../../utils/docxMasterTemplate';
+import {
   DocxParseMeta,
   DocxSoalReviewNote,
   parseDocxToSoalRecords,
 } from '../../utils/docxSoalParser';
+import {
+  AtomicSoalType,
+  formatReadableStudentAnswer,
+  GABUNGAN_OBJEKTIF_TYPES,
+  getSoalTipeShortLabel,
+  normalizeAtomicSoalTipe,
+  SoalTipeDropdownValue,
+} from '../../utils/soalTypes';
+
+const MODE_TIPE_PAKET_OPTIONS: Array<{
+  value: SoalTipeDropdownValue;
+  label: string;
+  isPackageMode?: boolean;
+}> = [
+  { value: 'Gabungan', label: 'Gabungan (PG + Isian + Uraian)', isPackageMode: true },
+  {
+    value: 'Gabungan Objektif',
+    label: 'Gabungan Objektif (PG + PGK + B/S + Menjodohkan)',
+    isPackageMode: true,
+  },
+  { value: 'PG', label: 'Pilihan Ganda (PG)' },
+  { value: 'PGK', label: 'Pilihan Ganda Kompleks (PGK)' },
+  { value: 'BS', label: 'Benar / Salah (B/S)' },
+  { value: 'Menjodohkan', label: 'Menjodohkan' },
+  { value: 'Jawaban Singkat', label: 'Jawaban Singkat' },
+  { value: 'Uraian', label: 'Uraian' },
+];
 import { isWacanaEmpty } from '../../utils/wacanaFormat';
+
+const TIPE_BADGE_CLASS: Record<AtomicSoalType, string> = {
+  PG: 'bg-blue-50 text-blue-800 border-blue-200',
+  PGK: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  BS: 'bg-teal-50 text-teal-800 border-teal-200',
+  Menjodohkan: 'bg-purple-50 text-purple-800 border-purple-200',
+  'Jawaban Singkat': 'bg-amber-50 text-amber-900 border-amber-200',
+  Uraian: 'bg-rose-50 text-rose-800 border-rose-200',
+};
 
 interface GuruBulkImportSoalModalProps {
   isOpen: boolean;
@@ -164,6 +208,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
   const [targetSemester, setTargetSemester] = useState<'Semester 1' | 'Semester 2'>(activeSemester);
   const [targetJenisTes, setTargetJenisTes] = useState<'UH' | 'STS' | 'SAS' | 'SAT'>('UH');
   const [targetPaket, setTargetPaket] = useState('Paket 1');
+  const [targetModePaket, setTargetModePaket] = useState<SoalTipeDropdownValue>('Gabungan');
   const [targetAgama, setTargetAgama] = useState('Hindu');
   const [copiedJson, setCopiedJson] = useState(false);
   const [parsingFile, setParsingFile] = useState(false);
@@ -175,6 +220,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
     wacanaCount: number;
     kunciMappedCount: number;
     kunciTotalCount: number;
+    hasExplicitTipeMarkers?: boolean;
     reviewNotes: DocxSoalReviewNote[];
     warnings: string[];
   } | null>(null);
@@ -188,13 +234,28 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
     mode: 'skip' | 'upsert';
   } | null>(null);
   const [progressText, setProgressText] = useState('');
+  const [masterMenuOpen, setMasterMenuOpen] = useState(false);
+  const [downloadingMaster, setDownloadingMaster] = useState(false);
+  const masterMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setTargetMapel(activeMapel);
       setTargetSemester(activeSemester);
+      setMasterMenuOpen(false);
     }
   }, [isOpen, activeMapel, activeSemester]);
+
+  useEffect(() => {
+    if (!masterMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (masterMenuRef.current && !masterMenuRef.current.contains(ev.target as Node)) {
+        setMasterMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [masterMenuOpen]);
 
   const mapelSelectOptions = useMemo(() => {
     const list = [...daftarMapel];
@@ -206,9 +267,61 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
 
   const showAgamaField = isAgamaMapelName(targetMapel);
 
+  const isSingleDefaultMode =
+    targetModePaket !== 'Gabungan' && targetModePaket !== 'Gabungan Objektif';
+
+  const effectiveRawInput = useMemo(() => {
+    const trimmed = rawInput.trim();
+    if (!trimmed || !isSingleDefaultMode) return rawInput;
+
+    // For uploaded .docx files that contain explicit [TIPE: ...] / | TIPE: markers, preserve parsed per-item types
+    if (docxInfo && docxInfo.hasExplicitTipeMarkers) return rawInput;
+
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        const data = JSON.parse(trimmed) as unknown;
+        const applyDefault = (arr: unknown[]): unknown[] =>
+          arr.map((entry) => {
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+            const obj = entry as Record<string, unknown>;
+            const rawTipeVal = String(
+              obj.tipeSoal ?? obj.Tipe_Soal ?? obj.tipe ?? obj.Tipe ?? obj.jenisSoal ?? ''
+            ).trim();
+            // For .docx without [TIPE: ...] markers, apply selected single type as default;
+            // for JSON with explicit tipeSoal per row, only fill missing tipeSoal
+            if (docxInfo && !docxInfo.hasExplicitTipeMarkers) {
+              return { ...obj, tipeSoal: targetModePaket };
+            }
+            if (!rawTipeVal) {
+              return { ...obj, tipeSoal: targetModePaket };
+            }
+            return obj;
+          });
+
+        if (Array.isArray(data)) {
+          return JSON.stringify(applyDefault(data));
+        }
+        if (data && typeof data === 'object') {
+          const rec = data as Record<string, unknown>;
+          for (const key of ['soal', 'items', 'data', 'rows']) {
+            if (Array.isArray(rec[key])) {
+              return JSON.stringify({ ...rec, [key]: applyDefault(rec[key] as unknown[]) });
+            }
+          }
+          const singleArr = applyDefault([rec]);
+          return JSON.stringify(singleArr[0]);
+        }
+      } catch {
+        return rawInput;
+      }
+    }
+
+    return rawInput;
+  }, [rawInput, isSingleDefaultMode, targetModePaket, docxInfo]);
+
   const parsed = useMemo(
     () =>
-      parseAndValidateBulkSoal(rawInput, existingSoal, mapelSelectOptions, {
+      parseAndValidateBulkSoal(effectiveRawInput, existingSoal, mapelSelectOptions, {
         useDefaultsForMissing,
         mapel: targetMapel,
         semester: targetSemester,
@@ -217,7 +330,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         agamaKepercayaan: showAgamaField ? targetAgama : undefined,
       }),
     [
-      rawInput,
+      effectiveRawInput,
       existingSoal,
       mapelSelectOptions,
       useDefaultsForMissing,
@@ -229,6 +342,29 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
       targetAgama,
     ]
   );
+
+  const tipeBreakdown = useMemo(() => {
+    const counts = new Map<AtomicSoalType, number>();
+    parsed.rows.forEach((r) => {
+      const t = normalizeAtomicSoalTipe(r.item.Tipe_Soal);
+      counts.set(t, (counts.get(t) || 0) + 1);
+    });
+    const order: AtomicSoalType[] = [
+      'PG',
+      'PGK',
+      'BS',
+      'Menjodohkan',
+      'Jawaban Singkat',
+      'Uraian',
+    ];
+    return order
+      .filter((t) => (counts.get(t) || 0) > 0)
+      .map((t) => ({ tipe: t, count: counts.get(t) || 0 }));
+  }, [parsed.rows]);
+
+  const hasNonObjectiveInObjektifMode =
+    targetModePaket === 'Gabungan Objektif' &&
+    tipeBreakdown.some((b) => !GABUNGAN_OBJEKTIF_TYPES.includes(b.tipe));
 
   if (!isOpen) return null;
 
@@ -290,6 +426,17 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           );
           return;
         }
+        let hasExplicitTipeMarkers = false;
+        try {
+          const arrBuf = await file.arrayBuffer();
+          const rawExtract = await mammoth.extractRawText({ arrayBuffer: arrBuf });
+          const rawDocText = rawExtract.value || '';
+          hasExplicitTipeMarkers =
+            /\[\s*tipe(?:\s*soal)?\s*[:=]/i.test(rawDocText) ||
+            /\|\s*tipe(?:\s*soal)?\s*[:=]/i.test(rawDocText);
+        } catch {
+          hasExplicitTipeMarkers = false;
+        }
         setDocxInfo({
           fileName: file.name,
           meta: res.meta,
@@ -298,6 +445,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           wacanaCount: res.wacanaCount,
           kunciMappedCount: res.kunciMappedCount,
           kunciTotalCount: res.kunciTotalCount,
+          hasExplicitTipeMarkers,
           reviewNotes: res.reviewNotes,
           warnings: res.warnings,
         });
@@ -350,14 +498,23 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           gambarUrl: it.Gambar_URL || '',
           pertanyaan: it.Pertanyaan,
           ...(!nonPg
-            ? {
-                opsi: {
-                  a: it.Opsi_A || '',
-                  b: it.Opsi_B || '',
-                  c: it.Opsi_C || '',
-                  d: it.Opsi_D || '',
-                },
-              }
+            ? it.Tipe_Soal === 'BS' ||
+              it.Tipe_Soal === 'Menjodohkan' ||
+              String(it.Opsi_A || '').trim().startsWith('{')
+              ? {
+                  opsiA: it.Opsi_A || '',
+                  opsiB: it.Opsi_B || '',
+                  opsiC: it.Opsi_C || '',
+                  opsiD: it.Opsi_D || '',
+                }
+              : {
+                  opsi: {
+                    a: it.Opsi_A || '',
+                    b: it.Opsi_B || '',
+                    c: it.Opsi_C || '',
+                    d: it.Opsi_D || '',
+                  },
+                }
             : {}),
           kunciJawaban: it.Kunci_Jawaban || '',
           ...(agamaVal ? { agamaKepercayaan: agamaVal } : {}),
@@ -431,6 +588,43 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadMasterDocx = async (kind: DocxMasterTemplateKind) => {
+    if (downloadingMaster) return;
+    setMasterMenuOpen(false);
+    setDownloadingMaster(true);
+    try {
+      const opts = {
+        kind,
+        mapel: targetMapel,
+        semester: targetSemester,
+        jenisTes: targetJenisTes,
+        paket: targetPaket || 'Paket 1',
+        agamaKepercayaan: showAgamaField ? targetAgama : undefined,
+      };
+      const blob = await generateMasterDocxBlob(opts);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = buildMasterDocxFileName(opts);
+      a.click();
+      URL.revokeObjectURL(url);
+      const metaOpt = DOCX_MASTER_TEMPLATE_OPTIONS.find((o) => o.kind === kind);
+      onNotify(
+        'success',
+        'Master Soal & Kunci (.docx) diunduh',
+        `${metaOpt?.label || kind} siap diisi di Word lalu diunggah kembali.`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal membuat file Master .docx',
+        err instanceof Error ? err.message : 'Silakan coba ulangi beberapa saat lagi.'
+      );
+    } finally {
+      setDownloadingMaster(false);
+    }
+  };
+
   const handleRemoveErrorRows = () => {
     if (parsed.validCount === 0) {
       setRawInput('');
@@ -455,14 +649,23 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           gambarUrl: it.Gambar_URL || '',
           pertanyaan: it.Pertanyaan,
           ...(!nonPg
-            ? {
-                opsi: {
-                  a: it.Opsi_A || '',
-                  b: it.Opsi_B || '',
-                  c: it.Opsi_C || '',
-                  d: it.Opsi_D || '',
-                },
-              }
+            ? it.Tipe_Soal === 'BS' ||
+              it.Tipe_Soal === 'Menjodohkan' ||
+              String(it.Opsi_A || '').trim().startsWith('{')
+              ? {
+                  opsiA: it.Opsi_A || '',
+                  opsiB: it.Opsi_B || '',
+                  opsiC: it.Opsi_C || '',
+                  opsiD: it.Opsi_D || '',
+                }
+              : {
+                  opsi: {
+                    a: it.Opsi_A || '',
+                    b: it.Opsi_B || '',
+                    c: it.Opsi_C || '',
+                    d: it.Opsi_D || '',
+                  },
+                }
             : {}),
           kunciJawaban: it.Kunci_Jawaban || '',
           ...(it.Agama_Kepercayaan ? { agamaKepercayaan: String(it.Agama_Kepercayaan) } : {}),
@@ -929,6 +1132,55 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 <Download className="w-3.5 h-3.5 text-sky-700" />
                 <span>Unduh Template CSV</span>
               </button>
+              <div ref={masterMenuRef} className="relative inline-flex items-stretch">
+                <button
+                  type="button"
+                  disabled={parsingFile || importing || downloadingMaster}
+                  onClick={() => setMasterMenuOpen((v) => !v)}
+                  className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-300 hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  <FileText className="w-3.5 h-3.5 text-indigo-700" />
+                  <span>
+                    {downloadingMaster
+                      ? 'Menyiapkan .DOCX...'
+                      : 'Unduh Master Soal & Kunci (.docx)'}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-indigo-700 transition-transform ${
+                      masterMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {masterMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 top-full mt-1.5 w-72 sm:w-80 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-40 max-h-80 overflow-y-auto"
+                  >
+                    <p className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 mb-1">
+                      Pilih Format Master Word (.docx)
+                    </p>
+                    {DOCX_MASTER_TEMPLATE_OPTIONS.map((opt, idx) => (
+                      <button
+                        key={opt.kind}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleDownloadMasterDocx(opt.kind)}
+                        className={`w-full text-left px-3 py-2 hover:bg-indigo-50/80 transition-colors ${
+                          idx === 0 ? 'bg-indigo-50/40 border-b border-slate-100 mb-1' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-900">{opt.label}</span>
+                          <Download className="w-3 h-3 text-indigo-600 shrink-0" />
+                        </div>
+                        <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
+                          {opt.description}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
@@ -984,8 +1236,8 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           </div>
 
           {/* Target Context Bar for Word / Missing Fields */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2">
-            <div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-12 gap-2.5">
+            <div className="col-span-2 sm:col-span-2 lg:col-span-4">
               <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
                 Mapel Aktif
               </label>
@@ -1002,7 +1254,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 ))}
               </select>
             </div>
-            <div>
+            <div className="col-span-1 sm:col-span-1 lg:col-span-3">
               <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
                 Semester
               </label>
@@ -1018,7 +1270,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 <option value="Semester 2">Semester 2</option>
               </select>
             </div>
-            <div>
+            <div className="col-span-1 sm:col-span-1 lg:col-span-2">
               <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
                 Jenis Tes
               </label>
@@ -1036,7 +1288,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 <option value="SAT">SAT</option>
               </select>
             </div>
-            <div>
+            <div className="col-span-2 sm:col-span-1 lg:col-span-3">
               <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
                 Paket Soal
               </label>
@@ -1049,8 +1301,26 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
               />
             </div>
-            {showAgamaField && (
-              <div>
+            <div className="col-span-2 sm:col-span-3 lg:col-span-6">
+              <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
+                Mode Tipe Paket
+              </label>
+              <select
+                value={targetModePaket}
+                onChange={(e) => setTargetModePaket(e.target.value as SoalTipeDropdownValue)}
+                disabled={importing || parsingFile}
+                title="Mode Gabungan mempertahankan tipe tiap butir; tipe tunggal menjadi default untuk file tanpa penanda [TIPE: ...]"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+              >
+                {MODE_TIPE_PAKET_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {showAgamaField ? (
+              <div className="col-span-2 sm:col-span-4 lg:col-span-6">
                 <label className="block text-[10px] font-bold uppercase tracking-wide text-slate-600 mb-1">
                   Agama / Kepercayaan
                 </label>
@@ -1066,6 +1336,14 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                     </option>
                   ))}
                 </select>
+              </div>
+            ) : (
+              <div className="col-span-2 sm:col-span-4 lg:col-span-6 flex items-end">
+                <p className="text-[11px] text-slate-500 leading-snug pb-1">
+                  {isSingleDefaultMode
+                    ? `Tipe "${targetModePaket}" dipakai sebagai default untuk file tanpa penanda [TIPE: ...].`
+                    : 'Mode gabungan mempertahankan tipe masing-masing butir sesuai hasil parser.'}
+                </p>
               </div>
             )}
           </div>
@@ -1170,27 +1448,17 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
 
           {/* Supported Schema Info */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11px] text-slate-600 leading-relaxed">
-            <span className="font-bold text-slate-800">Format yang didukung:</span> File Word{' '}
-            <code className="text-violet-800">.docx</code> (naskah ujian standar guru bernomor{' '}
-            <code className="text-violet-800">1. ...</code> dengan opsi 2 kolom/tab &amp; tabel{' '}
-            <code className="text-violet-800">KUNCI JAWABAN</code> multi-kolom, maupun template blok{' '}
-            <code className="text-violet-800">SOAL ... | TIPE: ... | BOBOT: ... | BAB: ...</code> +{' '}
-            <code className="text-violet-800">W-01</code>, atau tabel soal), serta JSON/CSV dengan properti:{' '}
-            <code className="text-violet-800">idSoal</code>,{' '}
-            <code className="text-violet-800">mapel</code>*,{' '}
-            <code className="text-violet-800">semester</code>*,{' '}
-            <code className="text-violet-800">jenisTes</code>*,{' '}
-            <code className="text-violet-800">paket</code>,{' '}
-            <code className="text-violet-800">babTopik</code>,{' '}
-            <code className="text-violet-800">tipeSoal</code>,{' '}
-            <code className="text-violet-800">bobot</code>,{' '}
-            <code className="text-violet-800">indikator</code>,{' '}
-            <code className="text-violet-800">teksBacaan</code>,{' '}
-            <code className="text-violet-800">gambarUrl</code>,{' '}
-            <code className="text-violet-800">pertanyaan</code>*,{' '}
-            <code className="text-violet-800">opsi</code>,{' '}
-            <code className="text-violet-800">kunciJawaban</code>*,{' '}
-            <code className="text-violet-800">agamaKepercayaan</code>.
+            <span className="font-bold text-slate-800">Format &amp; tipe soal yang didukung:</span>{' '}
+            File Word <code className="text-violet-800">.docx</code> campuran (mode{' '}
+            <strong>Gabungan</strong> / <strong>Gabungan Objektif</strong> — tiap butir mempertahankan
+            tipenya sendiri): <strong>PG</strong> (A–D), <strong>PGK</strong> (A–H, kunci multi-huruf{' '}
+            <code className="text-violet-800">A, C</code>), <strong>Benar/Salah</strong> (tabel
+            pernyataan, kunci <code className="text-violet-800">B, S, B</code>),{' '}
+            <strong>Menjodohkan</strong> (tabel 2 kolom, kunci{' '}
+            <code className="text-violet-800">1-C, 2-A</code>), <strong>Jawaban Singkat</strong>{' '}
+            (alternatif dipisah <code className="text-violet-800">|</code>), dan{' '}
+            <strong>Uraian</strong> (rubrik koreksi manual), dengan tabel{' '}
+            <code className="text-violet-800">KUNCI JAWABAN</code> dipetakan terpisah (2 tahap).
           </div>
 
           {/* Input Textarea */}
@@ -1291,6 +1559,31 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                     )}
                   </div>
 
+                  {tipeBreakdown.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                      <span className="text-slate-500 mr-1">Rincian tipe terdeteksi:</span>
+                      {tipeBreakdown.map(({ tipe, count }) => (
+                        <span
+                          key={tipe}
+                          className={`px-2 py-0.5 rounded-md border tabular-nums ${TIPE_BADGE_CLASS[tipe]}`}
+                        >
+                          {getSoalTipeShortLabel(tipe)}: {count}
+                        </span>
+                      ))}
+                      <span className="text-[11px] font-normal text-slate-500 ml-1">
+                        {isSingleDefaultMode
+                          ? `(Default ${getSoalTipeShortLabel(targetModePaket)} untuk soal tanpa penanda [TIPE: ...])`
+                          : `(Mode ${targetModePaket} · tipe tiap butir dipertahankan)`}
+                      </span>
+                    </div>
+                  )}
+
+                  {hasNonObjectiveInObjektifMode && (
+                    <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900">
+                      Ditemukan butir Jawaban Singkat / Uraian di dalam file. Tipe soal asli tiap butir tetap dipertahankan dan tidak ditimpa.
+                    </div>
+                  )}
+
                   {lastImportSummary && (
                     <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs text-indigo-900 font-semibold">
                       Ringkasan terakhir: {lastImportSummary.inserted} soal baru ·{' '}
@@ -1343,9 +1636,21 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                 <span className="font-semibold text-slate-800">
                                   {r.item.Jenis_Tes} · {r.item.Paket_Soal}
                                 </span>
-                                <span className="block text-[11px] text-slate-500">
-                                  {r.item.Tipe_Soal} (Bobot {r.item.Bobot || 1})
-                                </span>
+                                <div className="flex items-center gap-1.5 mt-1">
+                                  {(() => {
+                                    const normT = normalizeAtomicSoalTipe(r.item.Tipe_Soal);
+                                    return (
+                                      <span
+                                        className={`inline-block px-1.5 py-0.5 rounded border text-[10px] font-bold ${TIPE_BADGE_CLASS[normT]}`}
+                                      >
+                                        {getSoalTipeShortLabel(normT)}
+                                      </span>
+                                    );
+                                  })()}
+                                  <span className="text-[10px] text-slate-500 tabular-nums">
+                                    Bobot {r.item.Bobot || 1}
+                                  </span>
+                                </div>
                               </td>
                               <td className="py-2 px-3 max-w-xs">
                                 <p className="text-slate-900 line-clamp-2">{r.item.Pertanyaan || '-'}</p>
@@ -1374,8 +1679,13 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                   </div>
                                 )}
                               </td>
-                              <td className="py-2 px-3 font-mono font-semibold text-slate-800 max-w-[140px] truncate">
-                                {r.item.Kunci_Jawaban || '-'}
+                              <td className="py-2 px-3 font-mono font-semibold text-slate-800 max-w-[160px] truncate">
+                                {r.item.Kunci_Jawaban
+                                  ? formatReadableStudentAnswer(
+                                      r.item.Tipe_Soal,
+                                      r.item.Kunci_Jawaban
+                                    )
+                                  : '-'}
                               </td>
                               <td className="py-2 px-3">
                                 {hasErr ? (

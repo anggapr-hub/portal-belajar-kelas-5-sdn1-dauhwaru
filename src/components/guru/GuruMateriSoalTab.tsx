@@ -36,6 +36,30 @@ import {
 } from '../../services/gasApi';
 import { MateriItem, PengaturanData, SoalItem } from '../../types';
 import { isWacanaEmpty, sanitizeWacanaHtml, WacanaRichEditor } from '../../utils/wacanaFormat';
+import {
+  AtomicSoalType,
+  decodeBsStatements,
+  decodeMatchingData,
+  decodePgkOptions,
+  detectPackageModeLabel,
+  encodeBsStatements,
+  encodeMatchingData,
+  encodePgkOptions,
+  formatReadableStudentAnswer,
+  GABUNGAN_OBJEKTIF_TYPES,
+  GABUNGAN_TYPES,
+  getSoalTipeShortLabel,
+  isPackageFilterMatch,
+  normalizeAtomicSoalTipe,
+  normalizeBsKey,
+  normalizePgkKey,
+  OPTION_LETTERS,
+  parseMatchingPairs,
+  serializeMatchingPairs,
+  SOAL_TIPE_DROPDOWN_OPTIONS,
+  SoalPackageMode,
+  SoalTipeDropdownValue,
+} from '../../utils/soalTypes';
 import { DriveImage } from '../DriveImage';
 import { GuruBulkImportSoalModal } from './GuruBulkImportSoalModal';
 
@@ -94,6 +118,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [filterSemesterMateri, setFilterSemesterMateri] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
   const [filterSemesterSoal, setFilterSemesterSoal] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
   const [filterPaketKey, setFilterPaketKey] = useState<string>('ALL');
+  const [filterTipeSoal, setFilterTipeSoal] = useState<'ALL' | SoalTipeDropdownValue>('ALL');
   const [togglingPaketKey, setTogglingPaketKey] = useState<string | null>(null);
   const [togglingSoalId, setTogglingSoalId] = useState<string | null>(null);
   const [durasiDrafts, setDurasiDrafts] = useState<Record<string, string>>({});
@@ -140,6 +165,16 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   });
   const [soalImageFile, setSoalImageFile] = useState<File | null>(null);
   const [editingSoalId, setEditingSoalId] = useState<string | null>(null);
+  const [activePackageMode, setActivePackageMode] = useState<'' | SoalPackageMode>('');
+  const [pgkOptions, setPgkOptions] = useState<string[]>(['', '', '', '']);
+  const [pgkKeys, setPgkKeys] = useState<string[]>(['A']);
+  const [bsRows, setBsRows] = useState<Array<{ statement: string; key: 'B' | 'S' }>>([
+    { statement: '', key: 'B' },
+    { statement: '', key: 'S' },
+  ]);
+  const [matchLeft, setMatchLeft] = useState<string[]>(['', '']);
+  const [matchRight, setMatchRight] = useState<string[]>(['', '']);
+  const [matchKeys, setMatchKeys] = useState<Record<number, string>>({ 1: 'A', 2: 'B' });
   const [soalEditorSeq, setSoalEditorSeq] = useState(0);
   const [showKisiHelper, setShowKisiHelper] = useState(false);
   const [showBulkImportModal, setShowBulkImportModal] = useState(false);
@@ -303,13 +338,18 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   }, [filteredSoal]);
 
   const displayedSoal = useMemo(() => {
-    if (filterPaketKey === 'ALL') return filteredSoal;
     return filteredSoal.filter((item) => {
-      const jenis = (normalizeJenisTes(item.Jenis_Tes) || 'UH').toUpperCase();
-      const paket = normalizePaketSoal(item.Paket_Soal);
-      return `${jenis}::${paket}` === filterPaketKey;
+      if (filterPaketKey !== 'ALL') {
+        const jenis = (normalizeJenisTes(item.Jenis_Tes) || 'UH').toUpperCase();
+        const paket = normalizePaketSoal(item.Paket_Soal);
+        if (`${jenis}::${paket}` !== filterPaketKey) return false;
+      }
+      if (filterTipeSoal !== 'ALL' && !isPackageFilterMatch(item.Tipe_Soal, filterTipeSoal)) {
+        return false;
+      }
+      return true;
     });
-  }, [filteredSoal, filterPaketKey]);
+  }, [filteredSoal, filterPaketKey, filterTipeSoal]);
 
   const resetMateriForm = (overrideSemester?: 'Semester 1' | 'Semester 2') => {
     setEditingMateriId(null);
@@ -331,26 +371,42 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const resetSoalForm = (preserveContext = false) => {
     setEditingSoalId(null);
     setSoalEditorSeq((n) => n + 1);
-    setSoalForm((prev) => ({
-      ID_Soal: '',
-      Semester: preserveContext ? prev.Semester : filterSemesterSoal,
-      Jenis_Tes: preserveContext ? prev.Jenis_Tes : 'UH',
-      Paket_Soal: preserveContext ? prev.Paket_Soal : 'Paket 1',
-      Bab_Topik: preserveContext ? prev.Bab_Topik : '',
-      Status: 'Aktif',
-      Tipe_Soal: preserveContext ? prev.Tipe_Soal : 'PG',
-      Teks_Bacaan: '',
-      Pertanyaan: '',
-      Gambar_URL: '',
-      Opsi_A: '',
-      Opsi_B: '',
-      Opsi_C: '',
-      Opsi_D: '',
-      Kunci_Jawaban: preserveContext && isNonPgTipe(prev.Tipe_Soal) ? '' : 'A',
-      Kisi_Kisi: '',
-      Bobot: 1,
-      Durasi_Paket: preserveContext ? prev.Durasi_Paket : '',
-    }));
+    if (!preserveContext) {
+      setActivePackageMode('');
+    }
+    setPgkOptions(['', '', '', '']);
+    setPgkKeys(['A']);
+    setBsRows([
+      { statement: '', key: 'B' },
+      { statement: '', key: 'S' },
+    ]);
+    setMatchLeft(['', '']);
+    setMatchRight(['', '']);
+    setMatchKeys({ 1: 'A', 2: 'B' });
+    setSoalForm((prev) => {
+      const nextTipe = preserveContext ? prev.Tipe_Soal : 'PG';
+      const normTipe = normalizeAtomicSoalTipe(nextTipe);
+      return {
+        ID_Soal: '',
+        Semester: preserveContext ? prev.Semester : filterSemesterSoal,
+        Jenis_Tes: preserveContext ? prev.Jenis_Tes : 'UH',
+        Paket_Soal: preserveContext ? prev.Paket_Soal : 'Paket 1',
+        Bab_Topik: preserveContext ? prev.Bab_Topik : '',
+        Status: 'Aktif',
+        Tipe_Soal: normTipe,
+        Teks_Bacaan: '',
+        Pertanyaan: '',
+        Gambar_URL: '',
+        Opsi_A: '',
+        Opsi_B: '',
+        Opsi_C: '',
+        Opsi_D: '',
+        Kunci_Jawaban: normTipe === 'PG' ? 'A' : '',
+        Kisi_Kisi: '',
+        Bobot: normTipe === 'Uraian' ? 3 : normTipe === 'Jawaban Singkat' || normTipe === 'BS' || normTipe === 'Menjodohkan' ? 2 : 1,
+        Durasi_Paket: preserveContext ? prev.Durasi_Paket : '',
+      };
+    });
     setSoalImageFile(null);
   };
 
@@ -549,7 +605,74 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         : generateUniqueSoalId();
 
       const paketBersih = normalizePaketSoal(soalForm.Paket_Soal);
-      const nonPg = isNonPgTipe(soalForm.Tipe_Soal);
+      const atomicTipe: AtomicSoalType = normalizeAtomicSoalTipe(soalForm.Tipe_Soal);
+
+      let encodedOpsi = {
+        Opsi_A: '',
+        Opsi_B: '',
+        Opsi_C: '',
+        Opsi_D: '',
+      };
+      let encodedKunci = soalForm.Kunci_Jawaban.trim();
+
+      if (atomicTipe === 'PG') {
+        encodedOpsi = {
+          Opsi_A: soalForm.Opsi_A,
+          Opsi_B: soalForm.Opsi_B,
+          Opsi_C: soalForm.Opsi_C,
+          Opsi_D: soalForm.Opsi_D,
+        };
+        encodedKunci = (encodedKunci || 'A').toUpperCase().slice(0, 1);
+      } else if (atomicTipe === 'PGK') {
+        const cleanedOpts = pgkOptions.map((o) => o.trim());
+        const nonEmptyCount = cleanedOpts.filter(Boolean).length;
+        if (nonEmptyCount < 2) {
+          onNotify('warning', 'Opsi PGK minimal 2 pilihan', 'Isi minimal 2 opsi jawaban untuk soal Pilihan Ganda Kompleks.');
+          setSaving(false);
+          return;
+        }
+        const validKeys = pgkKeys
+          .filter((k) => {
+            const idx = OPTION_LETTERS.indexOf(k as (typeof OPTION_LETTERS)[number]);
+            return idx >= 0 && Boolean(cleanedOpts[idx]);
+          })
+          .sort();
+        if (validKeys.length === 0) {
+          onNotify('warning', 'Pilih minimal 1 kunci PGK', 'Centang satu atau lebih opsi benar pada soal PGK.');
+          setSaving(false);
+          return;
+        }
+        encodedOpsi = encodePgkOptions(cleanedOpts);
+        encodedKunci = validKeys.join(',');
+      } else if (atomicTipe === 'BS') {
+        const validRows = bsRows.filter((r) => r.statement.trim() !== '');
+        if (validRows.length === 0) {
+          onNotify('warning', 'Pernyataan B/S kosong', 'Tambahkan minimal 1 pernyataan untuk soal Benar / Salah.');
+          setSaving(false);
+          return;
+        }
+        encodedOpsi = encodeBsStatements(validRows.map((r) => r.statement.trim()));
+        encodedKunci = validRows.map((r) => r.key).join(',');
+      } else if (atomicTipe === 'Menjodohkan') {
+        const validLeft = matchLeft.map((s) => s.trim()).filter(Boolean);
+        const validRight = matchRight.map((s) => s.trim()).filter(Boolean);
+        if (validLeft.length < 2 || validRight.length < 2) {
+          onNotify(
+            'warning',
+            'Pasangan Menjodohkan belum lengkap',
+            'Isi minimal 2 premis di Kolom Kiri dan 2 jawaban di Kolom Kanan.'
+          );
+          setSaving(false);
+          return;
+        }
+        const cleanPairs: Record<number, string> = {};
+        validLeft.forEach((_, idx) => {
+          const picked = matchKeys[idx + 1] || OPTION_LETTERS[idx] || 'A';
+          cleanPairs[idx + 1] = picked;
+        });
+        encodedOpsi = encodeMatchingData(validLeft, validRight);
+        encodedKunci = serializeMatchingPairs(cleanPairs);
+      }
 
       let imageFields: Record<string, string> = {};
       if (soalImageFile) {
@@ -585,7 +708,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Paket: paketBersih,
         Bab_Topik: soalForm.Bab_Topik.trim(),
         bab_topik: soalForm.Bab_Topik.trim(),
-        Tipe_Soal: soalForm.Tipe_Soal,
+        Tipe_Soal: atomicTipe,
         Teks_Bacaan: cleanWacana,
         teks_bacaan: cleanWacana,
         teksBacaan: cleanWacana,
@@ -597,11 +720,11 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Teks_Wacana: cleanWacana,
         Stimulus: cleanWacana,
         Pertanyaan: soalForm.Pertanyaan.trim(),
-        Opsi_A: nonPg ? '' : soalForm.Opsi_A,
-        Opsi_B: nonPg ? '' : soalForm.Opsi_B,
-        Opsi_C: nonPg ? '' : soalForm.Opsi_C,
-        Opsi_D: nonPg ? '' : soalForm.Opsi_D,
-        Kunci_Jawaban: soalForm.Kunci_Jawaban.trim(),
+        Opsi_A: encodedOpsi.Opsi_A,
+        Opsi_B: encodedOpsi.Opsi_B,
+        Opsi_C: encodedOpsi.Opsi_C,
+        Opsi_D: encodedOpsi.Opsi_D,
+        Kunci_Jawaban: encodedKunci,
         Bobot: Number(soalForm.Bobot || 1),
         Gambar_URL: soalForm.Gambar_URL.trim(),
         Status: soalForm.Status,
@@ -633,15 +756,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Paket_Soal: paketBersih,
         Bab_Topik: soalForm.Bab_Topik.trim(),
         Status: soalForm.Status,
-        Tipe_Soal: soalForm.Tipe_Soal,
+        Tipe_Soal: atomicTipe,
         Teks_Bacaan: cleanWacana,
         Pertanyaan: soalForm.Pertanyaan.trim(),
         Gambar_URL: returnedImgUrl,
-        Opsi_A: nonPg ? '' : soalForm.Opsi_A,
-        Opsi_B: nonPg ? '' : soalForm.Opsi_B,
-        Opsi_C: nonPg ? '' : soalForm.Opsi_C,
-        Opsi_D: nonPg ? '' : soalForm.Opsi_D,
-        Kunci_Jawaban: soalForm.Kunci_Jawaban.trim(),
+        Opsi_A: encodedOpsi.Opsi_A,
+        Opsi_B: encodedOpsi.Opsi_B,
+        Opsi_C: encodedOpsi.Opsi_C,
+        Opsi_D: encodedOpsi.Opsi_D,
+        Kunci_Jawaban: encodedKunci,
         Kisi_Kisi: soalForm.Kisi_Kisi.trim(),
         Bobot: Number(soalForm.Bobot || 1),
       };
@@ -705,7 +828,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
   const buildSoalUpsertPayload = (item: SoalItem, nextStatus: 'Aktif' | 'Nonaktif') => {
     const targetMapel = normalizeMapelCode(item.Mapel || selectedMapel);
-    const nonPg = isNonPgTipe(item.Tipe_Soal);
+    const atomicTipe = normalizeAtomicSoalTipe(item.Tipe_Soal);
+    const clearOpts = atomicTipe === 'Jawaban Singkat' || atomicTipe === 'Uraian';
     const paketBersih = normalizePaketSoal(item.Paket_Soal);
     const jenisBersih = normalizeJenisTes(item.Jenis_Tes);
     const semBersih = normalizeSemester(item.Semester);
@@ -728,17 +852,17 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       Paket: paketBersih,
       Bab_Topik: item.Bab_Topik || '',
       bab_topik: item.Bab_Topik || '',
-      Tipe_Soal: item.Tipe_Soal || 'PG',
+      Tipe_Soal: atomicTipe,
       Teks_Bacaan: resolveSoalTeksBacaan(item),
       teks_bacaan: resolveSoalTeksBacaan(item),
       teksBacaan: resolveSoalTeksBacaan(item),
       Wacana: resolveSoalTeksBacaan(item),
       Bacaan: resolveSoalTeksBacaan(item),
       Pertanyaan: item.Pertanyaan,
-      Opsi_A: nonPg ? '' : item.Opsi_A || '',
-      Opsi_B: nonPg ? '' : item.Opsi_B || '',
-      Opsi_C: nonPg ? '' : item.Opsi_C || '',
-      Opsi_D: nonPg ? '' : item.Opsi_D || '',
+      Opsi_A: clearOpts ? '' : item.Opsi_A || '',
+      Opsi_B: clearOpts ? '' : item.Opsi_B || '',
+      Opsi_C: clearOpts ? '' : item.Opsi_C || '',
+      Opsi_D: clearOpts ? '' : item.Opsi_D || '',
       Kunci_Jawaban: item.Kunci_Jawaban || '',
       Bobot: Number(item.Bobot || 1),
       Gambar_URL: item.Gambar_URL || '',
@@ -1585,32 +1709,97 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               </div>
             </div>
 
-            <div>
+            <div className="space-y-2">
               <label className="block text-xs font-bold text-slate-800 mb-1">Tipe Soal</label>
               <select
-                value={isNonPgTipe(soalForm.Tipe_Soal) ? (soalForm.Tipe_Soal.toLowerCase().includes('uraian') || soalForm.Tipe_Soal.toLowerCase().includes('essay') ? 'Uraian' : 'Jawaban Singkat') : 'PG'}
+                value={activePackageMode || normalizeAtomicSoalTipe(soalForm.Tipe_Soal)}
                 onChange={(e) => {
-                  const nextTipe = e.target.value;
-                  const wasNonPg = isNonPgTipe(soalForm.Tipe_Soal);
-                  const nextIsNonPg = isNonPgTipe(nextTipe);
-                  setSoalForm({
-                    ...soalForm,
-                    Tipe_Soal: nextTipe,
-                    Kunci_Jawaban: nextIsNonPg
-                      ? !wasNonPg && ['A', 'B', 'C', 'D'].includes(soalForm.Kunci_Jawaban)
-                        ? ''
-                        : soalForm.Kunci_Jawaban
-                      : !['A', 'B', 'C', 'D'].includes(soalForm.Kunci_Jawaban)
-                      ? 'A'
-                      : soalForm.Kunci_Jawaban,
-                  });
+                  const picked = e.target.value as SoalTipeDropdownValue;
+                  if (picked === 'Gabungan' || picked === 'Gabungan Objektif') {
+                    setActivePackageMode(picked);
+                    const firstAllowed: AtomicSoalType =
+                      picked === 'Gabungan' ? 'PG' : 'PG';
+                    setSoalForm((prev) => ({
+                      ...prev,
+                      Tipe_Soal: firstAllowed,
+                      Kunci_Jawaban: firstAllowed === 'PG' ? 'A' : '',
+                    }));
+                    return;
+                  }
+                  setActivePackageMode('');
+                  const nextAtomic = normalizeAtomicSoalTipe(picked);
+                  setSoalForm((prev) => ({
+                    ...prev,
+                    Tipe_Soal: nextAtomic,
+                    Bobot:
+                      nextAtomic === 'Uraian'
+                        ? Math.max(prev.Bobot, 3)
+                        : nextAtomic === 'Jawaban Singkat' || nextAtomic === 'BS' || nextAtomic === 'Menjodohkan'
+                        ? Math.max(prev.Bobot, 2)
+                        : prev.Bobot || 1,
+                    Kunci_Jawaban:
+                      nextAtomic === 'PG'
+                        ? ['A', 'B', 'C', 'D'].includes(prev.Kunci_Jawaban)
+                          ? prev.Kunci_Jawaban
+                          : 'A'
+                        : nextAtomic === 'Jawaban Singkat' || nextAtomic === 'Uraian'
+                        ? prev.Tipe_Soal === nextAtomic
+                          ? prev.Kunci_Jawaban
+                          : ''
+                        : '',
+                  }));
                 }}
                 className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
               >
-                <option value="PG">Pilihan Ganda (PG)</option>
-                <option value="Jawaban Singkat">Jawaban Singkat</option>
-                <option value="Uraian">Uraian</option>
+                {SOAL_TIPE_DROPDOWN_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
+
+              {activePackageMode && (
+                <div className="rounded-xl bg-indigo-50/70 border border-indigo-200 p-2.5 space-y-2">
+                  <p className="text-[11px] font-bold text-indigo-900">
+                    Mode {activePackageMode}: pilih tipe butir yang sedang ditulis dalam{' '}
+                    {soalForm.Jenis_Tes} · {normalizePaketSoal(soalForm.Paket_Soal)}:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(activePackageMode === 'Gabungan'
+                      ? GABUNGAN_TYPES
+                      : GABUNGAN_OBJEKTIF_TYPES
+                    ).map((t) => {
+                      const active = normalizeAtomicSoalTipe(soalForm.Tipe_Soal) === t;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() =>
+                            setSoalForm((prev) => ({
+                              ...prev,
+                              Tipe_Soal: t,
+                              Kunci_Jawaban: t === 'PG' ? 'A' : '',
+                              Bobot:
+                                t === 'Uraian'
+                                  ? 3
+                                  : t === 'Jawaban Singkat' || t === 'BS' || t === 'Menjodohkan'
+                                  ? 2
+                                  : 1,
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ui-smooth ${
+                            active
+                              ? 'bg-indigo-700 text-white border-indigo-700'
+                              : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                          }`}
+                        >
+                          + {getSoalTipeShortLabel(t)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -1736,55 +1925,380 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               />
             </div>
 
-            {!isNonPgTipe(soalForm.Tipe_Soal) ? (
-              <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                <div className="grid grid-cols-1 gap-2">
-                  {(['A', 'B', 'C', 'D'] as const).map((letter) => {
-                    const key = `Opsi_${letter}` as 'Opsi_A' | 'Opsi_B' | 'Opsi_C' | 'Opsi_D';
-                    return (
-                      <div key={letter} className="flex items-center gap-2">
-                        <span className="w-7 h-7 rounded bg-slate-100 text-xs font-bold flex items-center justify-center shrink-0">
-                          {letter}
-                        </span>
-                        <input
-                          type="text"
-                          value={soalForm[key]}
-                          onChange={(e) => setSoalForm({ ...soalForm, [key]: e.target.value })}
-                          placeholder={`Pilihan ${letter}`}
-                          className="flex-1 px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-                        />
+            {(() => {
+              const currentAtomic = normalizeAtomicSoalTipe(soalForm.Tipe_Soal);
+              if (currentAtomic === 'PG') {
+                return (
+                  <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                    <div className="grid grid-cols-1 gap-2">
+                      {(['A', 'B', 'C', 'D'] as const).map((letter) => {
+                        const key = `Opsi_${letter}` as 'Opsi_A' | 'Opsi_B' | 'Opsi_C' | 'Opsi_D';
+                        return (
+                          <div key={letter} className="flex items-center gap-2">
+                            <span className="w-7 h-7 rounded bg-slate-100 text-xs font-bold flex items-center justify-center shrink-0">
+                              {letter}
+                            </span>
+                            <input
+                              type="text"
+                              value={soalForm[key]}
+                              onChange={(e) => setSoalForm({ ...soalForm, [key]: e.target.value })}
+                              placeholder={`Pilihan ${letter}`}
+                              className="flex-1 px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-800 mb-1">
+                        Kunci Jawaban (1 Opsi)
+                      </label>
+                      <select
+                        value={soalForm.Kunci_Jawaban}
+                        onChange={(e) => setSoalForm({ ...soalForm, Kunci_Jawaban: e.target.value })}
+                        className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                      >
+                        <option value="A">A</option>
+                        <option value="B">B</option>
+                        <option value="C">C</option>
+                        <option value="D">D</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (currentAtomic === 'PGK') {
+                return (
+                  <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-slate-800">
+                        Opsi PGK &amp; Kunci (Centang &gt;1 Jawaban Benar)
+                      </label>
+                      {pgkOptions.length < OPTION_LETTERS.length && (
+                        <button
+                          type="button"
+                          onClick={() => setPgkOptions((prev) => [...prev, ''])}
+                          className="text-[11px] font-bold text-violet-700 hover:underline"
+                        >
+                          + Tambah Opsi
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      {pgkOptions.map((val, idx) => {
+                        const letter = OPTION_LETTERS[idx] || String.fromCharCode(65 + idx);
+                        const checked = pgkKeys.includes(letter);
+                        return (
+                          <div key={letter} className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              title={`Tandai opsi ${letter} sebagai kunci benar`}
+                              onChange={() =>
+                                setPgkKeys((prev) =>
+                                  prev.includes(letter)
+                                    ? prev.filter((k) => k !== letter)
+                                    : [...prev, letter].sort()
+                                )
+                              }
+                              className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 shrink-0"
+                            />
+                            <span
+                              className={`w-7 h-7 rounded text-xs font-bold flex items-center justify-center shrink-0 ${
+                                checked ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {letter}
+                            </span>
+                            <input
+                              type="text"
+                              value={val}
+                              onChange={(e) =>
+                                setPgkOptions((prev) =>
+                                  prev.map((o, i) => (i === idx ? e.target.value : o))
+                                )
+                              }
+                              placeholder={`Pilihan ${letter}`}
+                              className="flex-1 px-3 py-1.5 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                            />
+                            {pgkOptions.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPgkOptions((prev) => prev.filter((_, i) => i !== idx));
+                                  setPgkKeys((prev) => prev.filter((k) => k !== letter));
+                                }}
+                                aria-label={`Hapus opsi ${letter}`}
+                                className="p-1.5 rounded text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] text-emerald-800 font-semibold">
+                      Kunci PGK terpilih: {pgkKeys.length > 0 ? pgkKeys.join(', ') : 'Belum dipilih'}
+                    </p>
+                  </div>
+                );
+              }
+
+              if (currentAtomic === 'BS') {
+                return (
+                  <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-slate-800">
+                        Daftar Pernyataan Benar / Salah
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setBsRows((prev) => [...prev, { statement: '', key: 'B' }])}
+                        className="text-[11px] font-bold text-violet-700 hover:underline"
+                      >
+                        + Tambah Pernyataan
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {bsRows.map((row, idx) => (
+                        <div
+                          key={idx}
+                          className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-slate-600 w-5">{idx + 1}.</span>
+                            <input
+                              type="text"
+                              value={row.statement}
+                              onChange={(e) =>
+                                setBsRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, statement: e.target.value } : r
+                                  )
+                                )
+                              }
+                              placeholder={`Pernyataan ${idx + 1}...`}
+                              className="flex-1 px-2.5 py-1.5 text-sm bg-white border border-slate-200 rounded-lg"
+                            />
+                            {bsRows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setBsRows((prev) => prev.filter((_, i) => i !== idx))}
+                                aria-label={`Hapus pernyataan ${idx + 1}`}
+                                className="p-1 text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 pl-7 text-xs">
+                            <span className="text-slate-600 font-semibold">Kunci:</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBsRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, key: 'B' } : r))
+                                )
+                              }
+                              className={`px-3 py-1 rounded-lg font-bold border ${
+                                row.key === 'B'
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-white text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              Benar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBsRows((prev) =>
+                                  prev.map((r, i) => (i === idx ? { ...r, key: 'S' } : r))
+                                )
+                              }
+                              className={`px-3 py-1 rounded-lg font-bold border ${
+                                row.key === 'S'
+                                  ? 'bg-rose-600 text-white border-rose-600'
+                                  : 'bg-white text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              Salah
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              }
+
+              if (currentAtomic === 'Menjodohkan') {
+                return (
+                  <div className="space-y-3 pt-2 border-t border-slate-100">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-slate-800">
+                            Kolom Kiri (Premis)
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setMatchLeft((prev) => [...prev, ''])}
+                            className="text-[11px] font-bold text-violet-700 hover:underline"
+                          >
+                            + Baris
+                          </button>
+                        </div>
+                        {matchLeft.map((val, idx) => (
+                          <div key={idx} className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-600 w-4">{idx + 1}.</span>
+                            <input
+                              type="text"
+                              value={val}
+                              onChange={(e) =>
+                                setMatchLeft((prev) =>
+                                  prev.map((s, i) => (i === idx ? e.target.value : s))
+                                )
+                              }
+                              placeholder={`Premis ${idx + 1}`}
+                              className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                            />
+                            {matchLeft.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => setMatchLeft((prev) => prev.filter((_, i) => i !== idx))}
+                                className="p-1 text-slate-400 hover:text-rose-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
                       </div>
-                    );
-                  })}
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">Kunci Jawaban</label>
-                  <select
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-slate-800">
+                            Kolom Kanan (Jawaban)
+                          </label>
+                          {matchRight.length < OPTION_LETTERS.length && (
+                            <button
+                              type="button"
+                              onClick={() => setMatchRight((prev) => [...prev, ''])}
+                              className="text-[11px] font-bold text-violet-700 hover:underline"
+                            >
+                              + Opsi
+                            </button>
+                          )}
+                        </div>
+                        {matchRight.map((val, idx) => {
+                          const letter = OPTION_LETTERS[idx] || String.fromCharCode(65 + idx);
+                          return (
+                            <div key={letter} className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold text-indigo-700 w-4">{letter}.</span>
+                              <input
+                                type="text"
+                                value={val}
+                                onChange={(e) =>
+                                  setMatchRight((prev) =>
+                                    prev.map((s, i) => (i === idx ? e.target.value : s))
+                                  )
+                                }
+                                placeholder={`Jawaban ${letter}`}
+                                className="flex-1 px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                              />
+                              {matchRight.length > 2 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setMatchRight((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="p-1 text-slate-400 hover:text-rose-600"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-1.5">
+                      <p className="text-xs font-bold text-indigo-900">Kunci Pasangan:</p>
+                      <div className="flex flex-wrap gap-2">
+                        {matchLeft.map((_, idx) => {
+                          const leftNo = idx + 1;
+                          return (
+                            <label
+                              key={leftNo}
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white border border-indigo-200 px-2 py-1 rounded-lg"
+                            >
+                              <span>{leftNo} →</span>
+                              <select
+                                value={matchKeys[leftNo] || OPTION_LETTERS[idx] || 'A'}
+                                onChange={(e) =>
+                                  setMatchKeys((prev) => ({
+                                    ...prev,
+                                    [leftNo]: e.target.value,
+                                  }))
+                                }
+                                className="font-mono font-bold text-indigo-800 bg-transparent focus:outline-none"
+                              >
+                                {matchRight.map((__, rIdx) => {
+                                  const l = OPTION_LETTERS[rIdx] || String.fromCharCode(65 + rIdx);
+                                  return (
+                                    <option key={l} value={l}>
+                                      {l}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (currentAtomic === 'Jawaban Singkat') {
+                return (
+                  <div className="pt-2 border-t border-slate-100">
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      Kunci Jawaban Singkat (Pisahkan alternatif dengan &quot;|&quot;)
+                    </label>
+                    <input
+                      type="text"
+                      value={soalForm.Kunci_Jawaban}
+                      onChange={(e) => setSoalForm({ ...soalForm, Kunci_Jawaban: e.target.value })}
+                      placeholder="Contoh: Denpasar|Kota Denpasar"
+                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Penilaian otomatis tidak sensitif huruf besar/kecil. Kosongkan jika ingin dikoreksi manual oleh guru.
+                    </p>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="pt-2 border-t border-slate-100">
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    Rubrik / Kata Kunci Acuan Uraian (Koreksi Manual Guru)
+                  </label>
+                  <textarea
+                    rows={3}
                     value={soalForm.Kunci_Jawaban}
                     onChange={(e) => setSoalForm({ ...soalForm, Kunci_Jawaban: e.target.value })}
+                    placeholder="Tuliskan kata kunci atau pedoman penskoran per poin..."
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-                  >
-                    <option value="A">A</option>
-                    <option value="B">B</option>
-                    <option value="C">C</option>
-                    <option value="D">D</option>
-                  </select>
+                  />
                 </div>
-              </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  Kunci Jawaban / Pedoman Penskoran ({soalForm.Tipe_Soal}, Opsional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={soalForm.Kunci_Jawaban}
-                  onChange={(e) => setSoalForm({ ...soalForm, Kunci_Jawaban: e.target.value })}
-                  placeholder="Kata kunci atau pedoman penskoran (opsional)..."
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-                />
-              </div>
-            )}
+              );
+            })()}
 
             <button
               type="submit"
@@ -1884,6 +2398,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
                                 {group.paketSoal}
                               </span>
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-800">
+                                {detectPackageModeLabel(group.items)}
+                              </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2 mt-1.5">
                               <span
@@ -1974,14 +2491,29 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 <h2 className="text-base font-bold text-slate-900">
                   Bank Soal &amp; Kisi-Kisi {getMapelLabel(selectedMapel)} · {filterSemesterSoal} ({displayedSoal.length})
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setShowBulkImportModal(true)}
-                  className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-xl"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Impor Soal (.DOCX / JSON / CSV)</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Filter tipe soal"
+                    value={filterTipeSoal}
+                    onChange={(e) => setFilterTipeSoal(e.target.value as 'ALL' | SoalTipeDropdownValue)}
+                    className="px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                  >
+                    <option value="ALL">Semua Tipe Soal</option>
+                    {SOAL_TIPE_DROPDOWN_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkImportModal(true)}
+                    className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-xl"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Impor Soal (.DOCX / JSON / CSV)</span>
+                  </button>
+                </div>
               </div>
 
               {displayedSoal.length === 0 ? (
@@ -2015,7 +2547,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               </>
                             )}
                             <span>·</span>
-                            <span>{item.Tipe_Soal}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-bold text-slate-700">
+                              {getSoalTipeShortLabel(item.Tipe_Soal)}
+                            </span>
                             {hasWacana && (
                               <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200/80 font-semibold">
                                 Wacana
@@ -2049,7 +2583,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           )}
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
                             <span>
-                              Kunci: <span className="font-mono font-semibold text-slate-700">{item.Kunci_Jawaban || '-'}</span>
+                              Kunci:{' '}
+                              <span className="font-mono font-semibold text-slate-700">
+                                {formatReadableStudentAnswer(item.Tipe_Soal, item.Kunci_Jawaban)}
+                              </span>
                             </span>
                             <span>Bobot: {item.Bobot || 1}</span>
                             {item.Kisi_Kisi && (
@@ -2066,13 +2603,42 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             onClick={() => {
                               setSoalImageFile(null);
                               setEditingSoalId(item.ID_Soal);
+                              setActivePackageMode('');
                               setSoalEditorSeq((n) => n + 1);
-                              const normalizedTipe = isNonPgTipe(item.Tipe_Soal)
-                                ? String(item.Tipe_Soal).toLowerCase().includes('uraian') ||
-                                  String(item.Tipe_Soal).toLowerCase().includes('essay')
-                                  ? 'Uraian'
-                                  : 'Jawaban Singkat'
-                                : 'PG';
+                              const normalizedTipe = normalizeAtomicSoalTipe(item.Tipe_Soal);
+                              if (normalizedTipe === 'PGK') {
+                                const decoded = decodePgkOptions(item);
+                                setPgkOptions(
+                                  decoded.length >= 2
+                                    ? decoded.map((d) => d.text)
+                                    : [item.Opsi_A || '', item.Opsi_B || '', item.Opsi_C || '', item.Opsi_D || '']
+                                );
+                                const kn = normalizePgkKey(item.Kunci_Jawaban);
+                                setPgkKeys(kn ? kn.split(',') : []);
+                              } else if (normalizedTipe === 'BS') {
+                                const stmts = decodeBsStatements(item);
+                                const kList = normalizeBsKey(item.Kunci_Jawaban, stmts.length).split(',');
+                                setBsRows(
+                                  stmts.length > 0
+                                    ? stmts.map((st, sIdx) => ({
+                                        statement: st,
+                                        key: kList[sIdx] === 'S' ? 'S' : 'B',
+                                      }))
+                                    : [{ statement: '', key: 'B' }]
+                                );
+                              } else if (normalizedTipe === 'Menjodohkan') {
+                                const md = decodeMatchingData(item);
+                                setMatchLeft(md.left.length >= 2 ? md.left : ['', '']);
+                                setMatchRight(
+                                  md.right.length >= 2 ? md.right.map((r) => r.text) : ['', '']
+                                );
+                                const parsedPairs = parseMatchingPairs(item.Kunci_Jawaban);
+                                const nextMap: Record<number, string> = {};
+                                parsedPairs.forEach((v, k) => {
+                                  nextMap[k] = v;
+                                });
+                                setMatchKeys(nextMap);
+                              }
                               const existingDurasi = getDurasiPaketMenit(
                                 pengaturan,
                                 item.Mapel || selectedMapel,
@@ -2095,7 +2661,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                 Opsi_B: item.Opsi_B || '',
                                 Opsi_C: item.Opsi_C || '',
                                 Opsi_D: item.Opsi_D || '',
-                                Kunci_Jawaban: item.Kunci_Jawaban || (isNonPgTipe(item.Tipe_Soal) ? '' : 'A'),
+                                Kunci_Jawaban:
+                                  item.Kunci_Jawaban || (normalizedTipe === 'PG' ? 'A' : ''),
                                 Kisi_Kisi: item.Kisi_Kisi || '',
                                 Bobot: Number(item.Bobot || 1),
                                 Durasi_Paket: existingDurasi > 0 ? String(existingDurasi) : '',

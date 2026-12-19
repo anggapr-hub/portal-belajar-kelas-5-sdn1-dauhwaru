@@ -8,6 +8,19 @@ import {
   resolveStrictSemester,
 } from '../services/gasApi';
 import { SoalItem } from '../types';
+import {
+  AtomicSoalType,
+  decodeBsStatements,
+  decodeMatchingData,
+  decodePgkOptions,
+  encodeBsStatements,
+  encodeMatchingData,
+  encodePgkOptions,
+  normalizeBsKey,
+  normalizeMatchingKey,
+  normalizePgkKey,
+  parseMatchingPairs,
+} from './soalTypes';
 import { isWacanaEmpty, sanitizeWacanaHtml } from './wacanaFormat';
 
 export interface ParsedBulkSoalRow {
@@ -108,6 +121,28 @@ const KEY_ALIASES: Record<string, string> = {
   opsid: 'opsiD',
   pilihand: 'opsiD',
   d: 'opsiD',
+  opsie: 'opsiE',
+  pilihane: 'opsiE',
+  e: 'opsiE',
+  opsif: 'opsiF',
+  pilihanf: 'opsiF',
+  f: 'opsiF',
+  opsig: 'opsiG',
+  pilihang: 'opsiG',
+  g: 'opsiG',
+  opsih: 'opsiH',
+  pilihanh: 'opsiH',
+  h: 'opsiH',
+  pernyataan: 'pernyataan',
+  statements: 'pernyataan',
+  kolomkiri: 'kolomKiri',
+  kiri: 'kolomKiri',
+  premis: 'kolomKiri',
+  left: 'kolomKiri',
+  kolomkanan: 'kolomKanan',
+  kanan: 'kolomKanan',
+  pasangan: 'kolomKanan',
+  right: 'kolomKanan',
   kuncijawaban: 'kunciJawaban',
   kunci: 'kunciJawaban',
   jawabanbenar: 'kunciJawaban',
@@ -288,20 +323,126 @@ function extractPgOptions(
 }
 
 function normalizeTipeSoalStrict(raw: unknown): {
-  value: 'PG' | 'Jawaban Singkat' | 'Uraian';
+  value: AtomicSoalType;
   valid: boolean;
 } {
   const s = String(raw ?? '').trim().toLowerCase();
   if (!s || s === 'pg' || s === 'pilihan ganda' || s === 'multiple choice') {
     return { value: 'PG', valid: true };
   }
-  if (s.includes('isian') || s.includes('singkat')) {
+  if (
+    s === 'pgk' ||
+    s.includes('kompleks') ||
+    s.includes('lebih dari satu') ||
+    s.includes('multiple answer')
+  ) {
+    return { value: 'PGK', valid: true };
+  }
+  if (
+    s === 'bs' ||
+    s === 'b/s' ||
+    s.includes('benar/salah') ||
+    s.includes('benar / salah') ||
+    s.includes('benar salah') ||
+    s.includes('true/false') ||
+    s.includes('true false')
+  ) {
+    return { value: 'BS', valid: true };
+  }
+  if (
+    s.includes('menjodohkan') ||
+    s.includes('jodoh') ||
+    s.includes('matching') ||
+    s.includes('pasangkan')
+  ) {
+    return { value: 'Menjodohkan', valid: true };
+  }
+  if (s.includes('isian') || s.includes('singkat') || s.includes('short answer')) {
     return { value: 'Jawaban Singkat', valid: true };
   }
   if (s.includes('uraian') || s.includes('essay') || s.includes('esai')) {
     return { value: 'Uraian', valid: true };
   }
   return { value: 'PG', valid: false };
+}
+
+function parseFlexibleStringList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((v) => String(v ?? '').trim()).filter(Boolean);
+  }
+  const s = String(raw ?? '').trim();
+  if (!s) return [];
+  if (s.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(s) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.map((v) => String(v ?? '').trim()).filter(Boolean);
+      }
+    } catch {
+      // Fallback to delimiter split
+    }
+  }
+  return s
+    .split(/\s*\|\s*|\n+/)
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+function extractExtendedPgkOptions(
+  rec: Record<string, unknown>,
+  fallbackSlots: { opsiA: string; opsiB: string; opsiC: string; opsiD: string }
+): string[] {
+  const rawA = String(rec.opsiA ?? fallbackSlots.opsiA ?? '').trim();
+  if (rawA.startsWith('{')) {
+    const decoded = decodePgkOptions({ Opsi_A: rawA });
+    if (decoded.length > 0) return decoded.map((d) => d.text);
+  }
+  let rawOpsi = rec.opsi;
+  if (typeof rawOpsi === 'string' && (rawOpsi.trim().startsWith('[') || rawOpsi.trim().startsWith('{'))) {
+    try {
+      rawOpsi = JSON.parse(rawOpsi.trim());
+    } catch {
+      // Ignore
+    }
+  }
+  if (Array.isArray(rawOpsi) && rawOpsi.length > 4) {
+    return rawOpsi
+      .map((entry) => {
+        if (typeof entry === 'string') return entry.trim();
+        if (entry && typeof entry === 'object') {
+          const obj = entry as Record<string, unknown>;
+          return String(obj.text ?? obj.teks ?? obj.isi ?? obj.value ?? obj.jawaban ?? '').trim();
+        }
+        return '';
+      })
+      .filter(Boolean);
+  }
+  if (rawOpsi && typeof rawOpsi === 'object' && !Array.isArray(rawOpsi)) {
+    const obj = rawOpsi as Record<string, unknown>;
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    const found: string[] = [];
+    letters.forEach((lt) => {
+      const val =
+        obj[lt] ??
+        obj[lt.toLowerCase()] ??
+        obj[`opsi_${lt}`] ??
+        obj[`opsi_${lt.toLowerCase()}`] ??
+        obj[`opsi${lt}`];
+      if (val !== undefined && val !== null && String(val).trim() !== '') {
+        found.push(String(val).trim());
+      }
+    });
+    if (found.length > 4) return found;
+  }
+  const extra = [rec.opsiE, rec.opsiF, rec.opsiG, rec.opsiH]
+    .map((v) => String(v ?? '').trim())
+    .filter(Boolean);
+  if (extra.length > 0) {
+    return [fallbackSlots.opsiA, fallbackSlots.opsiB, fallbackSlots.opsiC, fallbackSlots.opsiD, ...extra].filter(
+      Boolean
+    );
+  }
+  return [fallbackSlots.opsiA, fallbackSlots.opsiB, fallbackSlots.opsiC, fallbackSlots.opsiD];
 }
 
 function resolvePgAnswerLetterStrict(
@@ -583,39 +724,129 @@ export function parseAndValidateBulkSoal(
     const extractedOpts = extractPgOptions(rec);
     const rawKunci = String(rec.kunciJawaban ?? '').trim();
     let kunciJawaban = rawKunci;
+    let finalOpsiA = nonPg ? '' : extractedOpts.opsiA;
+    let finalOpsiB = nonPg ? '' : extractedOpts.opsiB;
+    let finalOpsiC = nonPg ? '' : extractedOpts.opsiC;
+    let finalOpsiD = nonPg ? '' : extractedOpts.opsiD;
 
-    if (!rawKunci) {
-      errors.push('Kunci jawaban wajib diisi');
-    } else if (!nonPg) {
-      const filledOpts = [
-        extractedOpts.opsiA,
-        extractedOpts.opsiB,
-        extractedOpts.opsiC,
-        extractedOpts.opsiD,
-      ].filter((o) => o !== '');
-      if (filledOpts.length < 2) {
-        errors.push('Soal PG minimal memiliki 2 pilihan jawaban (A–D)');
-      }
-      const resolvedLetter = resolvePgAnswerLetterStrict(
-        rawKunci,
-        extractedOpts,
-        extractedOpts.customIdToLetter
-      );
-      if (!resolvedLetter) {
-        errors.push(`Kunci PG "${rawKunci}" tidak cocok dengan opsi A/B/C/D`);
+    if (tipeSoal === 'PG') {
+      if (!rawKunci) {
+        errors.push('Kunci jawaban wajib diisi');
       } else {
-        const slotVal =
-          resolvedLetter === 'A'
-            ? extractedOpts.opsiA
-            : resolvedLetter === 'B'
-            ? extractedOpts.opsiB
-            : resolvedLetter === 'C'
-            ? extractedOpts.opsiC
-            : extractedOpts.opsiD;
-        if (!slotVal) {
-          errors.push(`Opsi ${resolvedLetter} yang dipilih sebagai kunci masih kosong`);
+        const filledOpts = [
+          extractedOpts.opsiA,
+          extractedOpts.opsiB,
+          extractedOpts.opsiC,
+          extractedOpts.opsiD,
+        ].filter((o) => o !== '');
+        if (filledOpts.length < 2) {
+          errors.push('Soal PG minimal memiliki 2 pilihan jawaban (A–D)');
         }
-        kunciJawaban = resolvedLetter;
+        const resolvedLetter = resolvePgAnswerLetterStrict(
+          rawKunci,
+          extractedOpts,
+          extractedOpts.customIdToLetter
+        );
+        if (!resolvedLetter) {
+          errors.push(`Kunci PG "${rawKunci}" tidak cocok dengan opsi A/B/C/D`);
+        } else {
+          const slotVal =
+            resolvedLetter === 'A'
+              ? extractedOpts.opsiA
+              : resolvedLetter === 'B'
+              ? extractedOpts.opsiB
+              : resolvedLetter === 'C'
+              ? extractedOpts.opsiC
+              : extractedOpts.opsiD;
+          if (!slotVal) {
+            errors.push(`Opsi ${resolvedLetter} yang dipilih sebagai kunci masih kosong`);
+          }
+          kunciJawaban = resolvedLetter;
+        }
+      }
+    } else if (tipeSoal === 'PGK') {
+      const pgkList = extractExtendedPgkOptions(rec, extractedOpts);
+      const nonEmptyPgk = pgkList.filter((o) => o.trim() !== '');
+      const encoded = encodePgkOptions(pgkList);
+      finalOpsiA = encoded.Opsi_A;
+      finalOpsiB = encoded.Opsi_B;
+      finalOpsiC = encoded.Opsi_C;
+      finalOpsiD = encoded.Opsi_D;
+      if (nonEmptyPgk.length < 2) {
+        errors.push('Soal PGK minimal memiliki 2 pilihan jawaban');
+      }
+      const normPgk = normalizePgkKey(rawKunci);
+      if (!rawKunci) {
+        errors.push('Kunci jawaban PGK wajib diisi (mis. A,C)');
+      } else if (!normPgk) {
+        errors.push(`Kunci PGK "${rawKunci}" tidak valid (gunakan huruf A,C dst.)`);
+      } else {
+        kunciJawaban = normPgk;
+      }
+    } else if (tipeSoal === 'BS') {
+      const fromField = parseFlexibleStringList(rec.pernyataan);
+      const fromOpsi = decodeBsStatements({
+        Opsi_A: extractedOpts.opsiA,
+        Opsi_B: extractedOpts.opsiB,
+        Opsi_C: extractedOpts.opsiC,
+        Opsi_D: extractedOpts.opsiD,
+      });
+      const stmts = fromField.length > 0 ? fromField : fromOpsi;
+      if (stmts.length > 0) {
+        const encoded = encodeBsStatements(stmts);
+        finalOpsiA = encoded.Opsi_A;
+        finalOpsiB = encoded.Opsi_B;
+        finalOpsiC = encoded.Opsi_C;
+        finalOpsiD = encoded.Opsi_D;
+      } else {
+        errors.push('Soal Benar/Salah minimal memiliki 1 pernyataan');
+      }
+      if (!rawKunci) {
+        errors.push('Kunci Benar/Salah wajib diisi (mis. B,S,B)');
+      } else {
+        const normBs = normalizeBsKey(rawKunci, stmts.length || undefined);
+        if (!normBs || !normBs.split(',').some((t) => t === 'B' || t === 'S')) {
+          errors.push(`Kunci Benar/Salah "${rawKunci}" tidak valid (gunakan B,S,...)`);
+        } else {
+          kunciJawaban = normBs;
+        }
+      }
+    } else if (tipeSoal === 'Menjodohkan') {
+      const fieldLeft = parseFlexibleStringList(rec.kolomKiri);
+      const fieldRight = parseFlexibleStringList(rec.kolomKanan);
+      const fromOpsi = decodeMatchingData({
+        Opsi_A: extractedOpts.opsiA,
+        Opsi_B: extractedOpts.opsiB,
+      });
+      const leftArr = fieldLeft.length > 0 ? fieldLeft : fromOpsi.left;
+      const rightArr = fieldRight.length > 0 ? fieldRight : fromOpsi.right.map((r) => r.text);
+      if (leftArr.length > 0 && rightArr.length > 0) {
+        const encoded = encodeMatchingData(leftArr, rightArr);
+        finalOpsiA = encoded.Opsi_A;
+        finalOpsiB = encoded.Opsi_B;
+        finalOpsiC = encoded.Opsi_C;
+        finalOpsiD = encoded.Opsi_D;
+      } else {
+        errors.push('Soal Menjodohkan membutuhkan Kolom Kiri dan Kolom Kanan');
+      }
+      if (!rawKunci) {
+        errors.push('Kunci pasangan Menjodohkan wajib diisi (mis. 1-B,2-A)');
+      } else {
+        const pairs = parseMatchingPairs(rawKunci);
+        if (pairs.size === 0) {
+          errors.push(`Kunci Menjodohkan "${rawKunci}" tidak valid (gunakan format 1-B,2-A)`);
+        } else {
+          kunciJawaban = normalizeMatchingKey(rawKunci);
+        }
+      }
+    } else if (tipeSoal === 'Jawaban Singkat') {
+      if (!rawKunci) {
+        warnings.push('Kunci kosong — akan dinilai manual oleh guru');
+      }
+    } else {
+      // Uraian
+      if (!rawKunci) {
+        warnings.push('Pedoman skor uraian kosong — disarankan dilengkapi untuk koreksi');
       }
     }
 
@@ -686,10 +917,10 @@ export function parseAndValidateBulkSoal(
       Teks_Bacaan: teksBacaan,
       Pertanyaan: pertanyaan,
       Gambar_URL: gambarUrl,
-      Opsi_A: nonPg ? '' : extractedOpts.opsiA,
-      Opsi_B: nonPg ? '' : extractedOpts.opsiB,
-      Opsi_C: nonPg ? '' : extractedOpts.opsiC,
-      Opsi_D: nonPg ? '' : extractedOpts.opsiD,
+      Opsi_A: finalOpsiA,
+      Opsi_B: finalOpsiB,
+      Opsi_C: finalOpsiC,
+      Opsi_D: finalOpsiD,
       Kunci_Jawaban: kunciJawaban,
       Kisi_Kisi: kisiKisi,
       Bobot: bobot,

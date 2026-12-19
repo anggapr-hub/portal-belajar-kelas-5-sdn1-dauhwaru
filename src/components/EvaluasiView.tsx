@@ -45,6 +45,20 @@ import {
 } from '../types';
 import { DriveImage } from './DriveImage';
 import { FormattedWacana, isWacanaEmpty } from '../utils/wacanaFormat';
+import {
+  decodeBsStatements,
+  decodeMatchingData,
+  decodePgkOptions,
+  formatReadableStudentAnswer,
+  getSoalTipeLabel,
+  gradeSoalItem,
+  normalizeAtomicSoalTipe,
+  normalizeBsKey,
+  normalizePgkKey,
+  OPTION_LETTERS,
+  parseMatchingPairs,
+  serializeMatchingPairs,
+} from '../utils/soalTypes';
 
 interface EvaluasiViewProps {
   soal: SoalItem[];
@@ -60,7 +74,7 @@ interface EvaluasiViewProps {
 }
 
 interface ShuffledOption {
-  originalKey: 'A' | 'B' | 'C' | 'D';
+  originalKey: string;
   displayLabel: string;
   text: string;
 }
@@ -368,55 +382,57 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         const currentAnswers = answersRef.current;
         const currentViolations = violationsRef.current;
 
-        let totalBobotPG = 0;
-        let earnedBobotPG = 0;
-        let benarPG = 0;
-        let totalPG = 0;
+        let totalBobotAuto = 0;
+        let earnedBobotAuto = 0;
+        let benarAuto = 0;
+        let totalAuto = 0;
         let totalNonPg = 0;
         let hasUraian = false;
 
         const detailJawaban: DetailJawabanItem[] = preparedQuestions.map(({ uid, soal: q }) => {
           const ans = (currentAnswers[uid] || '').trim();
-          const bobot = Number(q.Bobot || 1);
+          const graded = gradeSoalItem(
+            q,
+            ans,
+            normalizeAtomicSoalTipe(q.Tipe_Soal) === 'PG' ? resolvePgKunciLetter(q) : undefined
+          );
 
-          if (isNonPgTipe(q.Tipe_Soal)) {
+          if (graded.pendingManual) {
             hasUraian = true;
             totalNonPg += 1;
             return {
               idSoal: q.ID_Soal,
               pertanyaan: q.Pertanyaan,
-              tipe: q.Tipe_Soal || 'Uraian',
-              jawabanSiswa: ans,
-              kunciJawaban: q.Kunci_Jawaban || '',
+              tipe: graded.tipe,
+              jawabanSiswa: graded.normalizedAnswer,
+              kunciJawaban: graded.normalizedKey,
               benar: null,
-              bobot,
+              bobot: graded.bobot,
               skorItem: 0,
             };
           }
 
-          totalPG += 1;
-          totalBobotPG += bobot;
-          const kunci = resolvePgKunciLetter(q);
-          const isCorrect = ans.toUpperCase() === kunci && kunci !== '';
-          if (isCorrect) {
-            benarPG += 1;
-            earnedBobotPG += bobot;
-          }
+          totalAuto += 1;
+          totalBobotAuto += graded.bobot;
+          earnedBobotAuto += graded.skorItem;
+          if (graded.benar === true) benarAuto += 1;
 
           return {
             idSoal: q.ID_Soal,
             pertanyaan: q.Pertanyaan,
-            tipe: 'PG',
-            jawabanSiswa: ans,
-            kunciJawaban: kunci,
-            benar: isCorrect,
-            bobot,
-            skorItem: isCorrect ? bobot : 0,
+            tipe: graded.tipe,
+            jawabanSiswa: graded.normalizedAnswer,
+            kunciJawaban: graded.normalizedKey,
+            benar: graded.benar,
+            bobot: graded.bobot,
+            skorItem: graded.skorItem,
           };
         });
 
         const skorAkhir =
-          totalBobotPG > 0 ? Math.round((earnedBobotPG / totalBobotPG) * 100) : 0;
+          totalBobotAuto > 0 ? Math.round((earnedBobotAuto / totalBobotAuto) * 100) : 0;
+        const benarPG = benarAuto;
+        const totalPG = totalAuto;
 
         const idHasil = `EV-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
         const waktuIso = new Date().toISOString();
@@ -623,14 +639,29 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     const prepared: PreparedSoal[] = questionsToUse.map((q, qIdx) => {
       const uid = `${q.ID_Soal || 'SOAL'}__${qIdx}`;
       const teksBacaan = resolveSoalTeksBacaan(q);
-      if (isNonPgTipe(q.Tipe_Soal)) {
+      const atomic = normalizeAtomicSoalTipe(q.Tipe_Soal);
+      if (atomic === 'Uraian' || atomic === 'Jawaban Singkat' || atomic === 'BS' || atomic === 'Menjodohkan') {
         return { uid, soal: q, teksBacaan, options: [] };
       }
-      const rawOpts: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> = [
-        { key: 'A' as const, text: String(q.Opsi_A ?? '') },
-        { key: 'B' as const, text: String(q.Opsi_B ?? '') },
-        { key: 'C' as const, text: String(q.Opsi_C ?? '') },
-        { key: 'D' as const, text: String(q.Opsi_D ?? '') },
+      if (atomic === 'PGK') {
+        const rawOpts = decodePgkOptions(q);
+        const ordered = strictMode ? shuffleArray(rawOpts) : rawOpts;
+        return {
+          uid,
+          soal: q,
+          teksBacaan,
+          options: ordered.map((o, idx) => ({
+            originalKey: o.key,
+            displayLabel: OPTION_LETTERS[idx] || o.key,
+            text: o.text,
+          })),
+        };
+      }
+      const rawOpts: Array<{ key: string; text: string }> = [
+        { key: 'A', text: String(q.Opsi_A ?? '') },
+        { key: 'B', text: String(q.Opsi_B ?? '') },
+        { key: 'C', text: String(q.Opsi_C ?? '') },
+        { key: 'D', text: String(q.Opsi_D ?? '') },
       ].filter((o) => o.text.trim() !== '');
 
       const ordered = strictMode ? shuffleArray(rawOpts) : rawOpts;
@@ -869,7 +900,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3.5 border-b border-slate-100">
               <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-800 tabular-nums">
                 Soal {currentIdx + 1}/{preparedQuestions.length} ·{' '}
-                {isNonPgTipe(currentQ.Tipe_Soal) ? currentQ.Tipe_Soal : 'Pilihan Ganda'}
+                {getSoalTipeLabel(currentQ.Tipe_Soal)}
               </span>
               {currentQ.Kisi_Kisi && (
                 <span className="text-xs text-slate-500 truncate max-w-xs" title={currentQ.Kisi_Kisi}>
@@ -929,62 +960,268 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             </div>
           )}
 
-          {isNonPgTipe(currentQ.Tipe_Soal) ? (
-            <div>
-              <label
-                htmlFor="uraian-answer"
-                className="block text-xs font-semibold text-slate-700 mb-2"
-              >
-                Jawaban {currentQ.Tipe_Soal}:
-              </label>
-              <textarea
-                id="uraian-answer"
-                rows={
-                  currentQ.Tipe_Soal.toLowerCase().includes('isian') ||
-                  currentQ.Tipe_Soal.toLowerCase().includes('singkat')
-                    ? 2
-                    : 5
-                }
-                value={answers[currentUid] || ''}
-                onChange={(e) =>
-                  setAnswers((prev) => ({ ...prev, [currentUid]: e.target.value }))
-                }
-                placeholder={`Ketik jawaban ${currentQ.Tipe_Soal.toLowerCase()}...`}
-                className="w-full p-3.5 text-sm sm:text-base border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 bg-slate-50 focus:bg-white ui-smooth"
-              />
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {currentItem.options.map((opt) => {
-                const selected = answers[currentUid] === opt.originalKey;
-                return (
-                  <button
-                    key={opt.originalKey}
-                    type="button"
-                    onClick={() =>
-                      setAnswers((prev) => ({ ...prev, [currentUid]: opt.originalKey }))
-                    }
-                    className={`w-full text-left p-4 rounded-xl border ui-smooth flex items-start gap-3.5 ${
-                      selected
-                        ? 'border-blue-600 bg-blue-50/90 text-slate-900 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
-                        : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50 text-slate-800 shadow-xs'
-                    }`}
+          {(() => {
+            const atomic = normalizeAtomicSoalTipe(currentQ.Tipe_Soal);
+
+            if (atomic === 'Uraian') {
+              return (
+                <div>
+                  <label
+                    htmlFor="uraian-answer"
+                    className="block text-xs font-semibold text-slate-700 mb-2"
                   >
-                    <span
-                      className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ui-smooth ${
+                    Jawaban Uraian (dikoreksi manual oleh guru):
+                  </label>
+                  <textarea
+                    id="uraian-answer"
+                    rows={5}
+                    value={answers[currentUid] || ''}
+                    onChange={(e) =>
+                      setAnswers((prev) => ({ ...prev, [currentUid]: e.target.value }))
+                    }
+                    placeholder="Tuliskan penjelasan jawaban Anda dengan lengkap..."
+                    className="w-full p-3.5 text-sm sm:text-base border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 bg-slate-50 focus:bg-white ui-smooth"
+                  />
+                </div>
+              );
+            }
+
+            if (atomic === 'Jawaban Singkat') {
+              return (
+                <div>
+                  <label
+                    htmlFor="short-answer"
+                    className="block text-xs font-semibold text-slate-700 mb-2"
+                  >
+                    Jawaban Singkat:
+                  </label>
+                  <input
+                    id="short-answer"
+                    type="text"
+                    value={answers[currentUid] || ''}
+                    onChange={(e) =>
+                      setAnswers((prev) => ({ ...prev, [currentUid]: e.target.value }))
+                    }
+                    placeholder="Ketik jawaban singkat Anda..."
+                    className="w-full p-3.5 text-sm sm:text-base border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 bg-slate-50 focus:bg-white ui-smooth"
+                  />
+                </div>
+              );
+            }
+
+            if (atomic === 'PGK') {
+              const selectedSet = new Set(
+                normalizePgkKey(answers[currentUid] || '').split(',').filter(Boolean)
+              );
+              return (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2">
+                    Pilihan Ganda Kompleks: Anda dapat memilih lebih dari satu jawaban yang benar.
+                  </p>
+                  {currentItem.options.map((opt) => {
+                    const checked = selectedSet.has(opt.originalKey);
+                    return (
+                      <button
+                        key={opt.originalKey}
+                        type="button"
+                        onClick={() => {
+                          const next = new Set(selectedSet);
+                          if (next.has(opt.originalKey)) next.delete(opt.originalKey);
+                          else next.add(opt.originalKey);
+                          const serialized = Array.from(next).sort().join(',');
+                          setAnswers((prev) => ({ ...prev, [currentUid]: serialized }));
+                        }}
+                        className={`w-full text-left p-4 rounded-xl border ui-smooth flex items-start gap-3.5 ${
+                          checked
+                            ? 'border-blue-600 bg-blue-50/90 text-slate-900 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.25)]'
+                            : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50 text-slate-800 shadow-xs'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          readOnly
+                          tabIndex={-1}
+                          className="w-4 h-4 mt-1 rounded border-slate-300 text-blue-700 shrink-0 pointer-events-none"
+                        />
+                        <span
+                          className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ui-smooth ${
+                            checked ? 'bg-blue-700 text-white shadow-xs' : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {opt.displayLabel}
+                        </span>
+                        <span className="text-sm sm:text-base leading-relaxed">{opt.text}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            }
+
+            if (atomic === 'BS') {
+              const stmts = decodeBsStatements(currentQ);
+              const rawAns = normalizeBsKey(answers[currentUid] || '', stmts.length);
+              const ansArr = rawAns ? rawAns.split(',') : [];
+              const setRowVal = (rowIdx: number, val: 'B' | 'S') => {
+                const next = Array.from({ length: stmts.length }, (_, i) =>
+                  i === rowIdx ? val : ansArr[i] === 'B' || ansArr[i] === 'S' ? ansArr[i] : '-'
+                );
+                setAnswers((prev) => ({ ...prev, [currentUid]: next.join(',') }));
+              };
+              return (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2">
+                    Tentukan <strong>Benar</strong> atau <strong>Salah</strong> untuk setiap pernyataan berikut.
+                  </p>
+                  {stmts.map((stmt, idx) => {
+                    const picked = ansArr[idx] === 'B' ? 'B' : ansArr[idx] === 'S' ? 'S' : '';
+                    return (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="flex items-start gap-2.5 text-sm sm:text-base text-slate-900">
+                          <span className="font-bold text-slate-500 tabular-nums shrink-0">
+                            {idx + 1}.
+                          </span>
+                          <span>{stmt}</span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setRowVal(idx, 'B')}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold border ui-smooth ${
+                              picked === 'B'
+                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-400'
+                            }`}
+                          >
+                            Benar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRowVal(idx, 'S')}
+                            className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold border ui-smooth ${
+                              picked === 'S'
+                                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-400'
+                            }`}
+                          >
+                            Salah
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            }
+
+            if (atomic === 'Menjodohkan') {
+              const md = decodeMatchingData(currentQ);
+              const pairMap = parseMatchingPairs(answers[currentUid] || '');
+              const updatePair = (leftIdx: number, rightLetter: string) => {
+                const next = new Map(pairMap);
+                if (rightLetter) next.set(leftIdx, rightLetter);
+                else next.delete(leftIdx);
+                setAnswers((prev) => ({
+                  ...prev,
+                  [currentUid]: serializeMatchingPairs(next),
+                }));
+              };
+              return (
+                <div className="space-y-4">
+                  <p className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2">
+                    Pasangkan setiap pernyataan di <strong>Kolom Kiri</strong> dengan pilihan yang tepat di <strong>Kolom Kanan</strong>.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                    <div className="md:col-span-7 space-y-2.5">
+                      <p className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                        Kolom Kiri (Premis)
+                      </p>
+                      {md.left.map((leftText, idx) => {
+                        const leftNo = idx + 1;
+                        return (
+                          <div
+                            key={leftNo}
+                            className="p-3 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                          >
+                            <div className="flex items-start gap-2 text-sm text-slate-900">
+                              <span className="font-bold text-slate-500 tabular-nums">{leftNo}.</span>
+                              <span>{leftText}</span>
+                            </div>
+                            <select
+                              aria-label={`Pasangan untuk premis ${leftNo}`}
+                              value={pairMap.get(leftNo) || ''}
+                              onChange={(e) => updatePair(leftNo, e.target.value)}
+                              className="px-2.5 py-1.5 text-xs sm:text-sm font-semibold bg-slate-50 border border-indigo-200 rounded-lg text-indigo-900 shrink-0"
+                            >
+                              <option value="">Pilih pasangan...</option>
+                              {md.right.map((opt) => (
+                                <option key={opt.letter} value={opt.letter}>
+                                  {opt.letter}. {opt.text}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="md:col-span-5 space-y-2">
+                      <p className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                        Kolom Kanan (Pilihan Jawaban)
+                      </p>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                        {md.right.map((opt) => (
+                          <div key={opt.letter} className="flex items-start gap-2 text-sm text-slate-800">
+                            <span className="w-6 h-6 rounded bg-indigo-100 text-indigo-800 font-bold text-xs flex items-center justify-center shrink-0">
+                              {opt.letter}
+                            </span>
+                            <span className="leading-snug">{opt.text}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            // Default: PG (radio buttons)
+            return (
+              <div className="space-y-3">
+                {currentItem.options.map((opt) => {
+                  const selected = answers[currentUid] === opt.originalKey;
+                  return (
+                    <button
+                      key={opt.originalKey}
+                      type="button"
+                      onClick={() =>
+                        setAnswers((prev) => ({ ...prev, [currentUid]: opt.originalKey }))
+                      }
+                      className={`w-full text-left p-4 rounded-xl border ui-smooth flex items-start gap-3.5 ${
                         selected
-                          ? 'bg-blue-700 text-white shadow-xs'
-                          : 'bg-slate-100 text-slate-700'
+                          ? 'border-blue-600 bg-blue-50/90 text-slate-900 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
+                          : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50 text-slate-800 shadow-xs'
                       }`}
                     >
-                      {opt.displayLabel}
-                    </span>
-                    <span className="text-sm sm:text-base leading-relaxed">{opt.text}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                      <span
+                        className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ui-smooth ${
+                          selected
+                            ? 'bg-blue-700 text-white shadow-xs'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {opt.displayLabel}
+                      </span>
+                      <span className="text-sm sm:text-base leading-relaxed">{opt.text}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Question Navigator & Submit */}
@@ -1270,7 +1507,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </h2>
                         ) : (
                           <h2 className="text-xl font-bold text-slate-900">
-                            {lastResult.hasUraian ? 'Skor PG Sementara:' : 'Skor Akhir:'}{' '}
+                            {lastResult.hasUraian ? 'Skor Otomatis Sementara:' : 'Skor Akhir:'}{' '}
                             <span className="font-mono tabular-nums text-emerald-800">
                               {lastResult.skor}
                             </span>
@@ -1278,13 +1515,13 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         )}
                         {lastResult.totalPG > 0 && (
                           <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                            Benar {lastResult.benarPG} dari {lastResult.totalPG} PG · Tab{' '}
+                            {lastResult.benarPG}/{lastResult.totalPG} soal dinilai otomatis penuh · Tab{' '}
                             {lastResult.pelanggaran}/3
                           </span>
                         )}
                         {lastResult.hasUraian && (
                           <span className="text-xs font-semibold text-amber-800 tabular-nums">
-                            · {lastResult.totalNonPg} soal Jawaban Singkat / Uraian Menunggu Koreksi Guru
+                            · {lastResult.totalNonPg} soal Uraian / manual Menunggu Koreksi Guru
                           </span>
                         )}
                       </div>
@@ -1332,23 +1569,26 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {lastResult.detailJawaban.map((item, idx) => {
-                      const nonPg = isNonPgTipe(item.tipe);
-                      const ansOptText =
-                        !nonPg
-                          ? getOptionText(item.idSoal, item.jawabanSiswa, lastResult.mapel, lastResult.semester)
-                          : '';
-                      const keyOptText =
-                        !nonPg
-                          ? getOptionText(item.idSoal, item.kunciJawaban, lastResult.mapel, lastResult.semester)
-                          : '';
+                      const isPendingItem = item.benar === null || item.benar === undefined;
+                      const isSinglePg = normalizeAtomicSoalTipe(item.tipe) === 'PG';
+                      const ansOptText = isSinglePg
+                        ? getOptionText(item.idSoal, item.jawabanSiswa, lastResult.mapel, lastResult.semester)
+                        : '';
+                      const keyOptText = isSinglePg
+                        ? getOptionText(item.idSoal, item.kunciJawaban, lastResult.mapel, lastResult.semester)
+                        : '';
+                      const bobotVal = Number(item.bobot || 1);
+                      const skorVal = Number(item.skorItem ?? (item.benar ? bobotVal : 0));
                       return (
                         <div
                           key={`${item.idSoal}-${idx}`}
                           className={`rounded-xl border p-4 space-y-2 ${
-                            nonPg
+                            isPendingItem
                               ? 'bg-amber-50/50 border-amber-200'
                               : item.benar
                               ? 'bg-emerald-50/60 border-emerald-200'
+                              : skorVal > 0
+                              ? 'bg-sky-50/50 border-sky-200'
                               : 'bg-rose-50/50 border-rose-200'
                           }`}
                         >
@@ -1358,18 +1598,22 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             </span>
                             <span
                               className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                nonPg
+                                isPendingItem
                                   ? 'bg-amber-100 text-amber-800'
                                   : item.benar
                                   ? 'bg-emerald-100 text-emerald-800'
+                                  : skorVal > 0
+                                  ? 'bg-sky-100 text-sky-800'
                                   : 'bg-rose-100 text-rose-800'
                               }`}
                             >
-                              {nonPg
+                              {isPendingItem
                                 ? 'Menunggu Koreksi Guru'
                                 : item.benar
-                                ? 'Benar'
-                                : 'Kurang Tepat'}
+                                ? `Benar (${skorVal}/${bobotVal})`
+                                : skorVal > 0
+                                ? `Sebagian (${skorVal}/${bobotVal})`
+                                : `Salah (0/${bobotVal})`}
                             </span>
                           </div>
                           <p className="text-xs sm:text-sm font-medium text-slate-900 line-clamp-3">
@@ -1379,14 +1623,16 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             <p className="text-slate-700">
                               <span className="font-semibold">Jawaban Anda:</span>{' '}
                               <span className="font-mono font-bold">
-                                {item.jawabanSiswa || '-'}
+                                {formatReadableStudentAnswer(item.tipe, item.jawabanSiswa)}
                               </span>
                               {ansOptText ? ` (${ansOptText})` : ''}
                             </p>
                             <p className="text-indigo-900">
                               <span className="font-semibold">Kunci Jawaban:</span>{' '}
                               <span className="font-mono font-bold">
-                                {item.kunciJawaban || 'Belum dicantumkan'}
+                                {item.kunciJawaban
+                                  ? formatReadableStudentAnswer(item.tipe, item.kunciJawaban)
+                                  : 'Belum dicantumkan'}
                               </span>
                               {keyOptText ? ` (${keyOptText})` : ''}
                             </p>
@@ -1730,15 +1976,16 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       const detail = parseDetailJawaban(row.Detail_Jawaban);
                       const statusLower = String(row.Status_Koreksi || '').trim().toLowerCase();
                       const isGraded = statusLower.includes('sudah dikoreksi');
-                      const pgItems = detail.filter((d) => !isNonPgTipe(d.tipe));
-                      const pgCorrectCount = pgItems.filter((d) => d.benar === true).length;
-                      const hasPgItems = pgItems.length > 0;
-                      const hasNonPgItems = detail.some((d) => isNonPgTipe(d.tipe));
+                      const autoItems = detail.filter((d) => d.benar !== null && d.benar !== undefined);
+                      const autoCorrectCount = autoItems.filter((d) => d.benar === true).length;
+                      const hasAutoItems = autoItems.length > 0;
                       const hasPendingEssay =
                         !isGraded &&
                         (statusLower.includes('menunggu') ||
                           detail.some(
-                            (d) => isNonPgTipe(d.tipe) && (d.benar === null || d.benar === undefined)
+                            (d) =>
+                              (isNonPgTipe(d.tipe) || normalizeAtomicSoalTipe(d.tipe) === 'Uraian') &&
+                              (d.benar === null || d.benar === undefined)
                           ));
                       return (
                         <tr key={row.ID_Hasil} className="hover:bg-blue-50/40 ui-smooth">
@@ -1757,14 +2004,14 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-slate-900">
                             <div>
                               {hasPendingEssay
-                                ? hasPgItems
-                                  ? `${row.Skor} (PG)`
+                                ? hasAutoItems
+                                  ? `${row.Skor} (Sementara)`
                                   : '-'
                                 : row.Skor}
                             </div>
-                            {!hasPendingEssay && hasPgItems && !hasNonPgItems && (
+                            {!hasPendingEssay && hasAutoItems && autoItems.length === detail.length && (
                               <div className="text-[11px] font-sans font-medium text-slate-500 tabular-nums">
-                                {pgCorrectCount}/{pgItems.length} benar
+                                {autoCorrectCount}/{autoItems.length} tepat
                               </div>
                             )}
                           </td>
@@ -1858,26 +2105,28 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     </div>
                   )}
                   {parseDetailJawaban(reviewRow.Detail_Jawaban).map((item, idx) => {
-                    const nonPg = isNonPgTipe(item.tipe);
-                    const ansOptText =
-                      !nonPg
-                        ? getOptionText(item.idSoal, item.jawabanSiswa, reviewRow.Mapel, reviewRow.Semester)
-                        : '';
-                    const keyOptText =
-                      !nonPg
-                        ? getOptionText(item.idSoal, item.kunciJawaban, reviewRow.Mapel, reviewRow.Semester)
-                        : '';
+                    const isSinglePg = normalizeAtomicSoalTipe(item.tipe) === 'PG';
                     const isItemGraded =
                       String(reviewRow.Status_Koreksi || '').toLowerCase().includes('sudah dikoreksi') ||
                       (item.benar !== null && item.benar !== undefined);
+                    const ansOptText = isSinglePg
+                      ? getOptionText(item.idSoal, item.jawabanSiswa, reviewRow.Mapel, reviewRow.Semester)
+                      : '';
+                    const keyOptText = isSinglePg
+                      ? getOptionText(item.idSoal, item.kunciJawaban, reviewRow.Mapel, reviewRow.Semester)
+                      : '';
+                    const bobotVal = Number(item.bobot || 1);
+                    const skorVal = Number(item.skorItem ?? (item.benar ? bobotVal : 0));
                     return (
                       <div
                         key={`${item.idSoal}-${idx}`}
                         className={`rounded-xl border p-4 space-y-2 ${
-                          nonPg && !isItemGraded
+                          !isItemGraded
                             ? 'bg-amber-50/50 border-amber-200'
                             : item.benar
                             ? 'bg-emerald-50/60 border-emerald-200'
+                            : skorVal > 0
+                            ? 'bg-sky-50/50 border-sky-200'
                             : 'bg-rose-50/50 border-rose-200'
                         }`}
                       >
@@ -1887,20 +2136,18 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </span>
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              nonPg && !isItemGraded
+                              !isItemGraded
                                 ? 'bg-amber-100 text-amber-800'
                                 : item.benar
                                 ? 'bg-emerald-100 text-emerald-800'
+                                : skorVal > 0
+                                ? 'bg-sky-100 text-sky-800'
                                 : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {nonPg
-                              ? isItemGraded
-                                ? `Skor ${item.skorItem ?? 0}/${item.bobot || 1}`
-                                : 'Menunggu Koreksi Guru'
-                              : item.benar
-                              ? 'Benar'
-                              : 'Kurang Tepat'}
+                            {!isItemGraded
+                              ? 'Menunggu Koreksi Guru'
+                              : `Skor ${skorVal}/${bobotVal}`}
                           </span>
                         </div>
                         <p className="text-sm font-medium text-slate-900 whitespace-pre-line">
@@ -1910,7 +2157,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           <p className="text-slate-700">
                             <span className="font-semibold">Jawaban Siswa:</span>{' '}
                             <span className="font-mono font-bold">
-                              {item.jawabanSiswa || '-'}
+                              {formatReadableStudentAnswer(item.tipe, item.jawabanSiswa)}
                             </span>
                             {ansOptText ? ` (${ansOptText})` : ''}
                           </p>
