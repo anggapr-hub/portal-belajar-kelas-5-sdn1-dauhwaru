@@ -1268,7 +1268,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   if (materiForm.ID_Materi) resetMateriForm();
                   void onRefreshData();
                 }}
-                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-sky-600 focus:bg-white"
+                className={`w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:bg-white ${isGuruMapel ? 'focus:border-[#0F766E]' : 'focus:border-[#2563EB]'}`}
               >
                 {mapelOptions.map((code) => (
                   <option key={code} value={code}>
@@ -1296,7 +1296,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   }
                   void onRefreshData();
                 }}
-                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-sky-600 focus:bg-white"
+                className={`w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:bg-white ${isGuruMapel ? 'focus:border-[#0F766E]' : 'focus:border-[#2563EB]'}`}
               >
                 <option value="Semester 1">Semester 1</option>
                 <option value="Semester 2">Semester 2</option>
@@ -1306,8 +1306,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             <div
               className={`lg:col-span-3 flex items-center justify-between sm:justify-end gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold tabular-nums ${
                 isGuruMapel
-                  ? 'bg-orange-50/90 border-orange-200 text-orange-950'
-                  : 'bg-sky-50/80 border-sky-200 text-sky-900'
+                  ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                  : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
               }`}
             >
               <span>Total Materi: {filteredMateri.length}</span>
@@ -1323,7 +1323,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <p
                 className={`text-[11px] font-bold uppercase tracking-wider ${
-                  isGuruMapel ? 'text-[#134E4A]' : 'text-sky-800'
+                  isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                 }`}
               >
                 Rekap Materi per Mapel ({materiRecapByMapel.filter((r) => r.total > 0).length} mapel terisi)
@@ -1370,13 +1370,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     className={`shrink-0 sm:shrink text-left rounded-xl border px-3 py-1.5 transition-colors ${
                       isSelected
                         ? isGuruMapel
-                          ? 'bg-[#0D9488] text-white border-[#0F766E] shadow-xs'
-                          : 'bg-sky-700 text-white border-sky-700 shadow-xs'
+                          ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] shadow-xs'
+                          : 'bg-[#2563EB] text-[#FFFFFF] border-[#2563EB] shadow-xs'
                         : isGuruMapel
-                        ? 'bg-[#F4F7F6] text-[#134E4A] border-[#0D9488] hover:bg-[#CCFBF1]'
+                        ? 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                         : hasData
-                        ? 'bg-sky-50/80 text-slate-900 border-sky-200 hover:bg-sky-100/80 hover:border-sky-300'
-                        : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-700'
+                        ? 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                        : 'bg-[#FFFFFF] text-slate-500 border-[#CBD5E1] hover:bg-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 whitespace-nowrap">
@@ -1384,12 +1384,12 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       <span
                         className={`text-[11px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
                           isSelected
-                            ? 'bg-white/20 text-white'
+                            ? 'bg-white/20 text-[#FFFFFF]'
                             : isGuruMapel
-                            ? 'bg-[#99F6E4]/60 text-[#134E4A]'
+                            ? 'bg-[#ECFDF5] text-[#047857]'
                             : hasData
-                            ? 'bg-sky-200/75 text-sky-900'
-                            : 'bg-slate-200/70 text-slate-600'
+                            ? 'bg-[#EFF6FF] text-[#1E3A8A]'
+                            : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {rec.total}
@@ -1399,12 +1399,12 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       className={`text-[10px] font-semibold whitespace-nowrap mt-0.5 tabular-nums ${
                         isSelected
                           ? isGuruMapel
-                            ? 'text-[#CCFBF1]'
-                            : 'text-sky-100'
+                            ? 'text-white/90'
+                            : 'text-white/90'
                           : isGuruMapel
                           ? 'text-[#0F766E]'
                           : hasData
-                          ? 'text-sky-800'
+                          ? 'text-[#2563EB]'
                           : 'text-slate-400'
                       }`}
                     >
@@ -1435,7 +1435,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   if (editingSoalId || soalForm.ID_Soal) resetSoalForm();
                   void onRefreshData();
                 }}
-                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
+                className={`w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:bg-white ${isGuruMapel ? 'focus:border-[#0F766E]' : 'focus:border-[#2563EB]'}`}
               >
                 {mapelOptions.map((code) => (
                   <option key={code} value={code}>
@@ -1464,7 +1464,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   }
                   void onRefreshData();
                 }}
-                className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white"
+                className={`w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:bg-white ${isGuruMapel ? 'focus:border-[#0F766E]' : 'focus:border-[#2563EB]'}`}
               >
                 <option value="Semester 1">Semester 1</option>
                 <option value="Semester 2">Semester 2</option>
@@ -1474,8 +1474,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             <div
               className={`lg:col-span-3 flex items-center justify-between sm:justify-end gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold tabular-nums ${
                 isGuruMapel
-                  ? 'bg-amber-50/95 border-amber-300 text-amber-950'
-                  : 'bg-violet-50/80 border-violet-200 text-violet-900'
+                  ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                  : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
               }`}
             >
               <span>Total Paket: {paketSummaryList.length}</span>
@@ -1491,7 +1491,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <p
                 className={`text-[11px] font-bold uppercase tracking-wider ${
-                  isGuruMapel ? 'text-[#134E4A]' : 'text-violet-800'
+                  isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                 }`}
               >
                 Rekap Bank Soal per Mapel ({soalRecapByMapel.filter((r) => r.total > 0).length} mapel terisi)
@@ -1532,13 +1532,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     className={`shrink-0 sm:shrink text-left rounded-xl border px-3 py-1.5 transition-colors ${
                       isSelected
                         ? isGuruMapel
-                          ? 'bg-[#0D9488] text-white border-[#0F766E] shadow-xs'
-                          : 'bg-violet-700 text-white border-violet-700 shadow-xs'
+                          ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] shadow-xs'
+                          : 'bg-[#2563EB] text-[#FFFFFF] border-[#2563EB] shadow-xs'
                         : isGuruMapel
-                        ? 'bg-[#F4F7F6] text-[#134E4A] border-[#0D9488] hover:bg-[#CCFBF1]'
+                        ? 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                         : hasData
-                        ? 'bg-violet-50/80 text-slate-900 border-violet-200 hover:bg-violet-100/80 hover:border-violet-300'
-                        : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-700'
+                        ? 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                        : 'bg-[#FFFFFF] text-slate-500 border-[#CBD5E1] hover:bg-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 whitespace-nowrap">
@@ -1546,12 +1546,12 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       <span
                         className={`text-[11px] font-bold font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
                           isSelected
-                            ? 'bg-white/20 text-white'
+                            ? 'bg-white/20 text-[#FFFFFF]'
                             : isGuruMapel
-                            ? 'bg-[#99F6E4]/60 text-[#134E4A]'
+                            ? 'bg-[#ECFDF5] text-[#047857]'
                             : hasData
-                            ? 'bg-violet-200/75 text-violet-900'
-                            : 'bg-slate-200/70 text-slate-600'
+                            ? 'bg-[#EFF6FF] text-[#1E3A8A]'
+                            : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {rec.total}
@@ -1561,12 +1561,12 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       className={`text-[10px] font-semibold whitespace-nowrap mt-0.5 tabular-nums ${
                         isSelected
                           ? isGuruMapel
-                            ? 'text-[#CCFBF1]'
-                            : 'text-violet-100'
+                            ? 'text-white/90'
+                            : 'text-white/90'
                           : isGuruMapel
                           ? 'text-[#0F766E]'
                           : hasData
-                          ? 'text-violet-800'
+                          ? 'text-[#2563EB]'
                           : 'text-slate-400'
                       }`}
                     >
@@ -1601,8 +1601,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     title="Unduh file Word (.docx) master materi siap pakai"
                     className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border disabled:opacity-50 transition-colors ${
                       isGuruMapel
-                        ? 'bg-amber-100 text-amber-950 border-amber-300 hover:bg-amber-200'
-                        : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
+                        ? 'bg-[#FFFFFF] text-[#0F172A] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                        : 'bg-[#FFFFFF] text-[#0F172A] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                     }`}
                   >
                     <Download className="w-3 h-3" />
@@ -1616,7 +1616,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     type="button"
                     onClick={() => resetMateriForm()}
                     className={`text-xs font-medium hover:underline ${
-                      isGuruMapel ? 'text-[#0D9488]' : 'text-sky-700'
+                      isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                     }`}
                   >
                     Buat Baru
@@ -1628,15 +1628,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 aria-disabled={parsingMateriDocx || saving}
                 className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-bold border transition-colors ${
                   isGuruMapel
-                    ? 'text-orange-900 bg-orange-50 border-orange-300 hover:bg-orange-100'
-                    : 'text-indigo-800 bg-indigo-50 border-indigo-200 hover:bg-indigo-100'
+                    ? 'text-[#FFFFFF] bg-[#0F766E] border-transparent hover:bg-[#115E59]'
+                    : 'text-[#FFFFFF] bg-[#2563EB] border-transparent hover:bg-[#1D4ED8]'
                 } ${
                   parsingMateriDocx || saving
                     ? 'opacity-50 pointer-events-none cursor-not-allowed'
                     : 'cursor-pointer'
                 }`}
               >
-                <FileText className={`w-3.5 h-3.5 ${isGuruMapel ? 'text-[#0D9488]' : 'text-indigo-700'}`} />
+                <FileText className="w-3.5 h-3.5 text-[#FFFFFF]" />
                 <span>
                   {parsingMateriDocx ? 'Membaca file .DOCX...' : 'Unggah Materi'}
                 </span>
@@ -1653,35 +1653,35 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 <div
                   className={`rounded-xl border p-3 space-y-2.5 text-xs ${
                     isGuruMapel
-                      ? 'border-[#0D9488] bg-[#F4F7F6]'
-                      : 'border-indigo-200 bg-indigo-50/60'
+                      ? 'border-[#D8E2DF] bg-[#F4F7F6]'
+                      : 'border-[#CBD5E1] bg-[#F8FAFC]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p
                         className={`font-bold inline-flex items-center gap-1.5 ${
-                          isGuruMapel ? 'text-[#134E4A]' : 'text-indigo-950'
+                          isGuruMapel ? 'text-[#0F172A]' : 'text-[#0F172A]'
                         }`}
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#047857] shrink-0" />
                         <span className="truncate">Pratinjau: {materiDocxPreview.fileName}</span>
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 mt-1">
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold tabular-nums ${
                             isGuruMapel
-                              ? 'bg-[#FFFFFF] border-[#0D9488] text-[#134E4A]'
-                              : 'bg-white border-indigo-200 text-indigo-900'
+                              ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                              : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
                           }`}
                         >
                           <ImageIcon
-                            className={`w-3 h-3 ${isGuruMapel ? 'text-[#0D9488]' : 'text-indigo-600'}`}
+                            className={`w-3 h-3 ${isGuruMapel ? 'text-[#047857]' : 'text-[#2563EB]'}`}
                           />
                           {materiDocxPreview.imageCount} gambar terbaca
                         </span>
                         {materiDocxPreview.placeholderCount > 0 && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-900 tabular-nums">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFFBEB] border border-[#FDE68A] text-[10px] font-bold text-[#B45309] tabular-nums">
                             {materiDocxPreview.placeholderCount} penanda gambar
                           </span>
                         )}
@@ -1699,7 +1699,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
                   <div
                     className={`rounded-lg border px-2.5 py-2 space-y-1 text-[11px] text-slate-700 ${
-                      isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-indigo-100'
+                      isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-[#CBD5E1]'
                     }`}
                   >
                     <p>
@@ -1717,7 +1717,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   </div>
 
                   {materiDocxPreview.warnings.length > 0 && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-900 space-y-1">
+                    <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 text-[11px] text-[#B45309] space-y-1">
                       <p className="font-bold inline-flex items-center gap-1">
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                         <span>Perlu dicek sebelum menyimpan:</span>
@@ -1744,7 +1744,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           <h4
                             key={bIdx}
                             className={`text-xs font-bold pt-1 border-t border-slate-100 first:border-t-0 first:pt-0 ${
-                              isGuruMapel ? 'text-[#134E4A]' : 'text-indigo-900'
+                              isGuruMapel ? 'text-[#0F766E]' : 'text-[#0F172A]'
                             }`}
                           >
                             {blk.text}
@@ -1757,7 +1757,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             key={bIdx}
                             className={`rounded-lg border p-2 ${
                               blk.warning || blk.isPlaceholder
-                                ? 'border-amber-200 bg-amber-50/60'
+                                ? 'border-[#FDE68A] bg-[#FFFBEB]'
                                 : 'border-slate-200 bg-slate-50/70'
                             }`}
                           >
@@ -1768,8 +1768,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                 className="max-h-36 w-auto mx-auto rounded border border-slate-200 bg-white object-contain"
                               />
                             ) : (
-                              <div className="py-3 text-center text-[11px] font-semibold text-amber-800 flex flex-col items-center gap-1">
-                                <ImageIcon className="w-5 h-5 text-amber-600" />
+                              <div className="py-3 text-center text-[11px] font-semibold text-[#B45309] flex flex-col items-center gap-1">
+                                <ImageIcon className="w-5 h-5 text-[#B45309]" />
                                 <span>Gambar {blk.imageIndex} perlu diunggah terpisah</span>
                               </div>
                             )}
@@ -1915,7 +1915,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               <label className="block text-xs font-medium text-slate-700">
                 Dokumen Pendukung Drive (Opsional)
               </label>
-              <label className="flex items-center justify-center gap-2 px-3 py-2.5 border border-dashed border-sky-300 rounded-lg bg-sky-50/40 hover:bg-sky-50 cursor-pointer text-xs font-semibold text-sky-800">
+              <label className={`flex items-center justify-center gap-2 px-3 py-2.5 border border-dashed rounded-lg cursor-pointer text-xs font-semibold ${isGuruMapel ? 'border-[#0F766E]/50 bg-[#F4F7F6] hover:bg-[#ECFDF5] text-[#0F766E]' : 'border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] text-[#2563EB]'}`}>
                 <Upload className="w-3.5 h-3.5" />
                 <span className="truncate">
                   {materiFile ? materiFile.name : 'Unggah File Materi ke Drive (PDF/Word/PPT/Gambar)'}
@@ -1946,10 +1946,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white border rounded-xl disabled:opacity-50 ${
+              className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-[#FFFFFF] border border-transparent rounded-xl disabled:opacity-50 ${
                 isGuruMapel
-                  ? 'bg-orange-600 hover:bg-orange-700 border-[#0F766E]'
-                  : 'bg-sky-700 hover:bg-sky-800 border-sky-600'
+                  ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                  : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
               }`}
             >
               <Plus className="w-4 h-4" />
@@ -2048,7 +2048,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           }, 40);
                         }}
                         title="Edit materi"
-                        className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"
+                        className="p-2 rounded-lg text-slate-600 hover:text-[#2563EB] hover:bg-[#EFF6FF]"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
@@ -2057,7 +2057,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         onClick={() => handleDeleteMateri(item)}
                         disabled={saving}
                         title="Hapus materi"
-                        className="p-2 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50"
+                        className="p-2 rounded-lg text-slate-600 hover:text-[#B91C1C] hover:bg-[#FEF2F2]"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -2085,7 +2085,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   type="button"
                   onClick={() => resetSoalForm(false)}
                   className={`text-xs font-medium hover:underline ${
-                    isGuruMapel ? 'text-[#0D9488]' : 'text-sky-700'
+                    isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                   }`}
                 >
                   Buat Baru
@@ -2096,8 +2096,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   onClick={() => setShowBulkImportModal(true)}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border ${
                     isGuruMapel
-                      ? 'text-[#134E4A] bg-[#F4F7F6] border-[#0D9488] hover:bg-[#CCFBF1]'
-                      : 'text-violet-800 bg-violet-50 border-violet-200 hover:bg-violet-100'
+                      ? 'text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                      : 'text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5" />
@@ -2159,7 +2159,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-sky-50/70 border border-sky-200/80">
+            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1]">
               <div className="min-w-0">
                 <label
                   htmlFor="soal-form-durasi-paket"
@@ -2180,7 +2180,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   value={soalForm.Durasi_Paket}
                   onChange={(e) => setSoalForm({ ...soalForm, Durasi_Paket: e.target.value })}
                   placeholder="60"
-                  className="w-20 px-2.5 py-1.5 text-xs sm:text-sm font-mono font-bold text-right bg-white border border-sky-200 rounded-lg"
+                  className="w-20 px-2.5 py-1.5 text-xs sm:text-sm font-mono font-bold text-right bg-white border border-[#CBD5E1] rounded-lg"
                 />
                 <span className="text-[11px] font-semibold text-slate-600">mnt</span>
               </div>
@@ -2262,13 +2262,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 <div
                   className={`rounded-xl border p-2.5 space-y-2 ${
                     isGuruMapel
-                      ? 'bg-[#F4F7F6] border-[#0D9488]'
-                      : 'bg-indigo-50/70 border-indigo-200'
+                      ? 'bg-[#F4F7F6] border-[#D8E2DF]'
+                      : 'bg-[#F8FAFC] border-[#CBD5E1]'
                   }`}
                 >
                   <p
                     className={`text-[11px] font-bold ${
-                      isGuruMapel ? 'text-[#134E4A]' : 'text-indigo-900'
+                      isGuruMapel ? 'text-[#0F172A]' : 'text-[#0F172A]'
                     }`}
                   >
                     Mode {activePackageMode}: pilih tipe butir yang sedang ditulis dalam{' '}
@@ -2300,11 +2300,11 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ui-smooth ${
                             active
                               ? isGuruMapel
-                                ? 'bg-[#0D9488] text-white border-[#0F766E]'
-                                : 'bg-indigo-700 text-white border-indigo-700'
+                                ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E]'
+                                : 'bg-[#2563EB] text-[#FFFFFF] border-[#2563EB]'
                               : isGuruMapel
-                              ? 'bg-[#FFFFFF] text-[#134E4A] border-[#0D9488] hover:bg-[#CCFBF1]'
-                              : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+                              ? 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                              : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                           }`}
                         >
                           + {getSoalTipeShortLabel(t)}
@@ -2325,7 +2325,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   type="button"
                   onClick={() => setShowKisiHelper((v) => !v)}
                   className={`text-[11px] font-bold hover:underline ${
-                    isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
+                    isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                   }`}
                 >
                   {showKisiHelper ? 'Sembunyikan Format Terstruktur' : '+ Format Kisi-Kisi Terstruktur'}
@@ -2348,8 +2348,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   <div
                     className={`p-3 rounded-xl border grid grid-cols-1 sm:grid-cols-2 gap-2 ${
                       isGuruMapel
-                        ? 'bg-[#F4F7F6] border-[#0D9488]'
-                        : 'bg-violet-50/70 border-violet-200'
+                        ? 'bg-[#F4F7F6] border-[#D8E2DF]'
+                        : 'bg-[#F8FAFC] border-[#CBD5E1]'
                     }`}
                   >
                     <input
@@ -2358,7 +2358,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       onChange={(e) => updatePart('cp', e.target.value)}
                       placeholder="CP / Elemen"
                       className={`px-2.5 py-1.5 text-xs border rounded-lg ${
-                        isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-violet-200'
+                        isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-[#CBD5E1]'
                       }`}
                     />
                     <input
@@ -2367,7 +2367,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       onChange={(e) => updatePart('tp', e.target.value)}
                       placeholder="Tujuan Pembelajaran"
                       className={`px-2.5 py-1.5 text-xs border rounded-lg ${
-                        isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-violet-200'
+                        isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-[#CBD5E1]'
                       }`}
                     />
                     <input
@@ -2376,7 +2376,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       onChange={(e) => updatePart('indikator', e.target.value)}
                       placeholder="Indikator Soal"
                       className={`px-2.5 py-1.5 text-xs border rounded-lg ${
-                        isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-violet-200'
+                        isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-[#CBD5E1]'
                       }`}
                     />
                     <input
@@ -2385,7 +2385,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       onChange={(e) => updatePart('level', e.target.value)}
                       placeholder="Level Kognitif (L1/L2/L3)"
                       className={`px-2.5 py-1.5 text-xs border rounded-lg ${
-                        isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-violet-200'
+                        isGuruMapel ? 'bg-[#FFFFFF] border-[#D8E2DF]' : 'bg-white border-[#CBD5E1]'
                       }`}
                     />
                   </div>
@@ -2430,8 +2430,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               <label
                 className={`flex items-center justify-center gap-2 px-3 py-2 border border-dashed rounded-lg cursor-pointer text-xs font-semibold ${
                   isGuruMapel
-                    ? 'border-[#0D9488] bg-[#F4F7F6]/70 hover:bg-[#F4F7F6] text-[#134E4A]'
-                    : 'border-violet-300 bg-violet-50/40 hover:bg-violet-50 text-violet-800'
+                    ? 'border-[#0F766E]/50 bg-[#F4F7F6] hover:bg-[#ECFDF5] text-[#0F766E]'
+                    : 'border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] text-[#2563EB]'
                 }`}
               >
                 <ImageIcon className="w-3.5 h-3.5" />
@@ -2516,7 +2516,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           type="button"
                           onClick={() => setPgkOptions((prev) => [...prev, ''])}
                           className={`text-[11px] font-bold hover:underline ${
-                            isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
+                            isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                           }`}
                         >
                           + Tambah Opsi
@@ -2540,11 +2540,11 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                     : [...prev, letter].sort()
                                 )
                               }
-                              className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 shrink-0"
+                              className="w-4 h-4 rounded border-[#CBD5E1] text-[#047857] focus:ring-[#0F766E] shrink-0"
                             />
                             <span
                               className={`w-7 h-7 rounded text-xs font-bold flex items-center justify-center shrink-0 ${
-                                checked ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700'
+                                checked ? 'bg-[#047857] text-[#FFFFFF]' : 'bg-slate-100 text-slate-700'
                               }`}
                             >
                               {letter}
@@ -2568,7 +2568,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                   setPgkKeys((prev) => prev.filter((k) => k !== letter));
                                 }}
                                 aria-label={`Hapus opsi ${letter}`}
-                                className="p-1.5 rounded text-slate-400 hover:text-rose-600"
+                                className="p-1.5 rounded text-slate-400 hover:text-[#B91C1C]"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -2577,7 +2577,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         );
                       })}
                     </div>
-                    <p className="text-[11px] text-emerald-800 font-semibold">
+                    <p className="text-[11px] text-[#047857] font-semibold">
                       Kunci PGK terpilih: {pgkKeys.length > 0 ? pgkKeys.join(', ') : 'Belum dipilih'}
                     </p>
                   </div>
@@ -2595,7 +2595,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         type="button"
                         onClick={() => setBsRows((prev) => [...prev, { statement: '', key: 'B' }])}
                         className={`text-[11px] font-bold hover:underline ${
-                          isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
+                          isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                         }`}
                       >
                         + Tambah Pernyataan
@@ -2627,7 +2627,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                 type="button"
                                 onClick={() => setBsRows((prev) => prev.filter((_, i) => i !== idx))}
                                 aria-label={`Hapus pernyataan ${idx + 1}`}
-                                className="p-1 text-slate-400 hover:text-rose-600"
+                                className="p-1 text-slate-400 hover:text-[#B91C1C]"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -2644,8 +2644,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               }
                               className={`px-3 py-1 rounded-lg font-bold border ${
                                 row.key === 'B'
-                                  ? 'bg-emerald-600 text-white border-emerald-600'
-                                  : 'bg-white text-slate-600 border-slate-200'
+                                  ? 'bg-[#047857] text-[#FFFFFF] border-[#047857]'
+                                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1]'
                               }`}
                             >
                               Benar
@@ -2659,8 +2659,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               }
                               className={`px-3 py-1 rounded-lg font-bold border ${
                                 row.key === 'S'
-                                  ? 'bg-rose-600 text-white border-rose-600'
-                                  : 'bg-white text-slate-600 border-slate-200'
+                                  ? 'bg-[#B91C1C] text-[#FFFFFF] border-[#B91C1C]'
+                                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1]'
                               }`}
                             >
                               Salah
@@ -2686,7 +2686,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             type="button"
                             onClick={() => setMatchLeft((prev) => [...prev, ''])}
                             className={`text-[11px] font-bold hover:underline ${
-                              isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
+                              isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                             }`}
                           >
                             + Baris
@@ -2710,7 +2710,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setMatchLeft((prev) => prev.filter((_, i) => i !== idx))}
-                                className="p-1 text-slate-400 hover:text-rose-600"
+                                className="p-1 text-slate-400 hover:text-[#B91C1C]"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -2729,7 +2729,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               type="button"
                               onClick={() => setMatchRight((prev) => [...prev, ''])}
                               className={`text-[11px] font-bold hover:underline ${
-                                isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
+                                isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                               }`}
                             >
                               + Opsi
@@ -2742,7 +2742,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             <div key={letter} className="flex items-center gap-1.5">
                               <span
                                 className={`text-xs font-bold w-4 ${
-                                  isGuruMapel ? 'text-[#0D9488]' : 'text-indigo-700'
+                                  isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                                 }`}
                               >
                                 {letter}.
@@ -2764,7 +2764,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                   onClick={() =>
                                     setMatchRight((prev) => prev.filter((_, i) => i !== idx))
                                   }
-                                  className="p-1 text-slate-400 hover:text-rose-600"
+                                  className="p-1 text-slate-400 hover:text-[#B91C1C]"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -2778,13 +2778,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     <div
                       className={`p-2.5 rounded-xl border space-y-1.5 ${
                         isGuruMapel
-                          ? 'bg-[#F4F7F6] border-[#0D9488]'
-                          : 'bg-indigo-50/60 border-indigo-200'
+                          ? 'bg-[#F4F7F6] border-[#D8E2DF]'
+                          : 'bg-[#F8FAFC] border-[#CBD5E1]'
                       }`}
                     >
                       <p
                         className={`text-xs font-bold ${
-                          isGuruMapel ? 'text-[#134E4A]' : 'text-indigo-900'
+                          isGuruMapel ? 'text-[#0F172A]' : 'text-[#0F172A]'
                         }`}
                       >
                         Kunci Pasangan:
@@ -2798,7 +2798,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               className={`inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 border px-2 py-1 rounded-lg ${
                                 isGuruMapel
                                   ? 'bg-[#FFFFFF] border-[#D8E2DF]'
-                                  : 'bg-white border-indigo-200'
+                                  : 'bg-white border-[#CBD5E1]'
                               }`}
                             >
                               <span>{leftNo} →</span>
@@ -2811,7 +2811,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                   }))
                                 }
                                 className={`font-mono font-bold bg-transparent focus:outline-none ${
-                                  isGuruMapel ? 'text-[#0D9488]' : 'text-indigo-800'
+                                  isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                                 }`}
                               >
                                 {matchRight.map((__, rIdx) => {
@@ -2871,10 +2871,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white border rounded-xl disabled:opacity-50 ${
+              className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-[#FFFFFF] border border-transparent rounded-xl disabled:opacity-50 ${
                 isGuruMapel
-                  ? 'bg-gradient-to-r from-[#0D9488] to-[#0F766E] hover:from-[#0D9488] hover:to-[#B45309] border-[#0F766E]'
-                  : 'bg-violet-700 hover:bg-violet-800 border-violet-600'
+                  ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                  : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
               }`}
             >
               <Plus className="w-4 h-4" />
@@ -2906,7 +2906,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     type="button"
                     onClick={() => setFilterPaketKey('ALL')}
                     className={`text-xs font-bold hover:underline ${
-                      isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
+                      isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                     }`}
                   >
                     Tampilkan Semua Paket
@@ -2951,13 +2951,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         className={`rounded-xl border p-3 flex flex-col gap-2.5 ui-smooth ${
                           isSelectedFilter
                             ? isGuruMapel
-                              ? 'border-[#0D9488] bg-[#CCFBF1]/70'
-                              : 'border-violet-400 bg-violet-50/70'
+                              ? 'border-[#0F766E] bg-[#ECFDF5]/60'
+                              : 'border-[#2563EB] bg-[#EFF6FF]/60'
                             : isActive
-                            ? 'border-emerald-300 bg-emerald-50/70'
+                            ? 'border-[#A7F3D0] bg-[#ECFDF5]/40'
                             : isGuruMapel
                             ? 'border-[#D8E2DF] bg-[#FFFFFF]'
-                            : 'border-slate-200 bg-slate-50/70'
+                            : 'border-[#CBD5E1] bg-[#FFFFFF]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2.5">
@@ -2973,8 +2973,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               <span
                                 className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${
                                   isGuruMapel
-                                    ? 'bg-[#FFFFFF] border-[#0D9488] text-[#134E4A]'
-                                    : 'bg-white border-slate-200 text-slate-700'
+                                    ? 'bg-[#FFFFFF] border-[#CBD5E1] text-[#334155]'
+                                    : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#334155]'
                                 }`}
                               >
                                 {group.jenisTes}
@@ -2985,8 +2985,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               <span
                                 className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
                                   isGuruMapel
-                                    ? 'bg-[#F4F7F6] border-[#0D9488] text-[#134E4A]'
-                                    : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                                    ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                                    : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
                                 }`}
                               >
                                 {detectPackageModeLabel(group.items)}
@@ -2996,8 +2996,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
                                   isActive
-                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                    : 'bg-slate-200/80 text-slate-700 border-slate-300'
+                                    ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                    : 'bg-slate-100 text-slate-600 border-[#CBD5E1]'
                                 }`}
                               >
                                 {isActive ? (
@@ -3019,8 +3019,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             onClick={() => handleTogglePaketStatus(group)}
                             className={`btn-depth px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 disabled:opacity-50 ${
                               isActive
-                                ? 'bg-white text-slate-700 border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
-                                : 'bg-emerald-700 text-white border-emerald-600 hover:bg-emerald-800'
+                                ? 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#FEF2F2] hover:text-[#B91C1C] hover:border-[#FECACA]'
+                                : isGuruMapel
+                                ? 'bg-[#0F766E] text-[#FFFFFF] border-transparent hover:bg-[#115E59]'
+                                : 'bg-[#2563EB] text-[#FFFFFF] border-transparent hover:bg-[#1D4ED8]'
                             }`}
                           >
                             {isBusy
@@ -3038,7 +3040,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           >
                             <Clock
                               className={`w-3.5 h-3.5 shrink-0 ${
-                                isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
+                                isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                               }`}
                             />
                             <span>Durasi (menit):</span>
@@ -3060,8 +3062,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               title="Isi 0 atau kosongkan untuk tanpa batas waktu"
                               className={`w-20 px-2 py-1 text-xs font-mono font-bold tabular-nums border rounded-lg text-slate-900 focus:outline-none ${
                                 isGuruMapel
-                                  ? 'bg-[#FFFFFF] border-[#D8E2DF] focus:border-[#0D9488]'
-                                  : 'bg-white border-slate-300 focus:border-violet-600'
+                                  ? 'bg-[#FFFFFF] border-[#D8E2DF] focus:border-[#0F766E]'
+                                  : 'bg-[#FFFFFF] border-[#CBD5E1] focus:border-[#2563EB]'
                               }`}
                             />
                             <button
@@ -3072,8 +3074,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               }
                               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border disabled:opacity-50 ${
                                 isGuruMapel
-                                  ? 'text-[#134E4A] bg-[#F4F7F6] border-[#0D9488] hover:bg-[#CCFBF1]'
-                                  : 'text-violet-800 bg-white border-violet-300 hover:bg-violet-50'
+                                  ? 'text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                                  : 'text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                               }`}
                             >
                               {isSavingDurasi ? '...' : 'Simpan'}
@@ -3132,11 +3134,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowExportSoalModal(true)}
-                    className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl ${
-                      isGuruMapel
-                        ? 'text-white bg-[#0D9488] border-[#0F766E] hover:bg-[#0F766E]'
-                        : 'text-white bg-emerald-700 border-emerald-600 hover:bg-emerald-800'
-                    }`}
+                    className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Unduh Soal &amp; Kunci</span>
@@ -3144,11 +3142,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowBulkImportModal(true)}
-                    className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl ${
-                      isGuruMapel
-                        ? 'text-[#134E4A] bg-[#F4F7F6] border-[#0D9488] hover:bg-[#CCFBF1]'
-                        : 'text-violet-800 bg-violet-50 border-violet-200 hover:bg-violet-100'
-                    }`}
+                    className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>Impor Soal (.DOCX / JSON / CSV)</span>
@@ -3175,7 +3169,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                             <span
                               className={`font-bold tabular-nums ${
-                                isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
+                                isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                               }`}
                             >
                               #{idx + 1}
@@ -3200,8 +3194,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               <span
                                 className={`px-1.5 py-0.5 rounded border font-semibold ${
                                   isGuruMapel
-                                    ? 'bg-[#F4F7F6] text-[#134E4A] border-[#0D9488]'
-                                    : 'bg-indigo-50 text-indigo-700 border-indigo-200/80'
+                                    ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                    : 'bg-[#EFF6FF] text-[#1E3A8A] border-[#BFDBFE]'
                                 }`}
                               >
                                 Wacana
@@ -3214,8 +3208,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               title="Klik untuk mengubah status Aktif / Nonaktif butir soal ini"
                               className={`ml-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold border ui-smooth disabled:opacity-50 ${
                                 soalAktif
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200 hover:bg-emerald-200/70'
-                                  : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
+                                  ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0] hover:bg-[#D1FAE5]'
+                                  : 'bg-slate-100 text-slate-600 border-[#CBD5E1] hover:bg-slate-200'
                               }`}
                             >
                               {isItemToggling ? '...' : soalAktif ? 'Aktif Diujikan' : 'Nonaktif'}
@@ -3244,7 +3238,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             {item.Kisi_Kisi && (
                               <span
                                 className={`truncate max-w-xs ${
-                                  isGuruMapel ? 'text-[#0F766E]' : 'text-violet-800'
+                                  isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                                 }`}
                                 title={item.Kisi_Kisi}
                               >
@@ -3329,7 +3323,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               }, 40);
                             }}
                             title="Edit soal"
-                            className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"
+                            className="p-2 rounded-lg text-slate-600 hover:text-[#2563EB] hover:bg-[#EFF6FF]"
                           >
                             <Edit3 className="w-4 h-4" />
                           </button>
@@ -3338,7 +3332,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             onClick={() => handleDeleteSoal(item)}
                             disabled={saving}
                             title="Hapus soal"
-                            className="p-2 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50"
+                            className="p-2 rounded-lg text-slate-600 hover:text-[#B91C1C] hover:bg-[#FEF2F2]"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

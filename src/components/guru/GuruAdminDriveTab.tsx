@@ -642,8 +642,8 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
         onSubmit={handleUploadDoc}
         className={`lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 ${
           isGuruMapel
-            ? 'border-orange-300/90 shadow-[0_12px_28px_-10px_rgba(234,88,12,0.2)]'
-            : 'border-blue-200/80 shadow-[0_12px_28px_-10px_rgba(37,99,235,0.18)]'
+            ? 'border-[#CBD5E1] shadow-[0_12px_28px_-10px_rgba(15,118,110,0.12)]'
+            : 'border-[#CBD5E1] shadow-[0_12px_28px_-10px_rgba(37,99,235,0.12)]'
         }`}
       >
         <div>
@@ -662,7 +662,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               type="button"
               onClick={() => setUseCustomTahun((v) => !v)}
               className={`text-xs font-bold hover:underline ${
-                isGuruMapel ? 'text-[#0D9488]' : 'text-blue-700'
+                isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
               }`}
             >
               {useCustomTahun ? 'Pilih dari daftar' : '+ Ketik tahun baru'}
@@ -738,7 +738,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Judul Dokumen <span className="text-rose-600">*</span>
+            Judul Dokumen <span className="text-[#B91C1C]">*</span>
           </label>
           <input
             type="text"
@@ -759,9 +759,9 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
                 uploadMode === 'file'
                   ? isGuruMapel
-                    ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(13,148,136,0.3)]'
-                    : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                    ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.25)]'
+                    : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.22)]'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
               }`}
             >
               Unggah File (≤15 MB)
@@ -772,9 +772,9 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
                 uploadMode === 'link'
                   ? isGuruMapel
-                    ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(13,148,136,0.3)]'
-                    : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                    ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.25)]'
+                    : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.22)]'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
               }`}
             >
               Tempel Tautan Drive
@@ -785,11 +785,11 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
             <label
               className={`flex flex-col items-center justify-center p-5 border-2 border-dashed rounded-xl ui-smooth cursor-pointer text-center ${
                 isGuruMapel
-                  ? 'border-orange-300 bg-amber-50/70 hover:bg-orange-50 hover:border-orange-500'
-                  : 'border-blue-200 bg-blue-50/40 hover:bg-blue-50/80 hover:border-blue-400'
+                  ? 'border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#ECFDF5] hover:border-[#0F766E]'
+                  : 'border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#EFF6FF] hover:border-[#2563EB]'
               }`}
             >
-              <Upload className={`w-6 h-6 mb-1.5 ${isGuruMapel ? 'text-[#0D9488]' : 'text-blue-700'}`} />
+              <Upload className={`w-6 h-6 mb-1.5 ${isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'}`} />
               <span className="text-xs sm:text-sm font-semibold text-slate-800">
                 {selectedFile ? selectedFile.name : 'Pilih Dokumen (PDF, Word, Excel, PPT, JPG/PNG)'}
               </span>
@@ -828,10 +828,10 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
         <button
           type="submit"
           disabled={saving}
-          className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-gradient-to-r border rounded-xl disabled:opacity-50 ${
+          className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white border border-transparent rounded-xl disabled:opacity-50 ${
             isGuruMapel
-              ? 'from-[#0D9488] to-[#0F766E] hover:from-[#0D9488] hover:to-[#134E4A] border-[#0F766E]'
-              : 'from-[#1D4ED8] to-[#3730A3] hover:from-[#1E40AF] hover:to-[#312E81] border-blue-600'
+              ? 'bg-[#0F766E] hover:bg-[#115E59]'
+              : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
           }`}
         >
           <Upload className="w-4 h-4" />
@@ -890,7 +890,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
 
         {filteredDocs.length === 0 ? (
           <div className="py-10 text-center">
-            <Folder className={`w-9 h-9 mx-auto mb-2 ${isGuruMapel ? 'text-[#0D9488]/60' : 'text-blue-300'}`} />
+            <Folder className={`w-9 h-9 mx-auto mb-2 ${isGuruMapel ? 'text-[#0F766E]/60' : 'text-[#2563EB]/50'}`} />
             <p className="text-sm text-slate-600">
               Belum ada dokumen administrasi untuk filter folder ini.
             </p>
@@ -911,7 +911,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                   <div className="min-w-0 flex-1">
                     <p
                       className={`text-xs font-medium mb-1 tabular-nums break-words ${
-                        isGuruMapel ? 'text-[#0D9488]' : 'text-blue-700'
+                        isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                       }`}
                     >
                       {doc.Tahun_Pelajaran} / {doc.Semester} / {doc.Kategori.replace(/_/g, ' ')}
@@ -930,11 +930,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                         setPreviewForceEmbed(false);
                         setPreviewDoc(doc);
                       }}
-                      className={`btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold border rounded-xl whitespace-nowrap ${
-                        isGuruMapel
-                          ? 'text-[#134E4A] bg-[#F4F7F6] hover:bg-[#CCFBF1] border-[#0D9488]'
-                          : 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200'
-                      }`}
+                      className="btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold border rounded-xl whitespace-nowrap text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border-[#CBD5E1]"
                     >
                       <Eye className="w-3.5 h-3.5 shrink-0" />
                       <span>Preview</span>
@@ -949,11 +945,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                             ? `Unduh langsung (${dlMeta.formatLabel})`
                             : 'Unduh langsung'
                         }
-                        className={`btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold border rounded-xl whitespace-nowrap disabled:opacity-60 ${
-                          isGuruMapel
-                            ? 'text-white bg-[#0D9488] hover:bg-[#0F766E] border-[#0F766E]'
-                            : 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-300'
-                        }`}
+                        className="btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold border rounded-xl whitespace-nowrap disabled:opacity-60 text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border-[#CBD5E1]"
                       >
                         {isRowDownloading ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -968,10 +960,10 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                         href={toDriveFileOpenUrl(docUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={`btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white border rounded-xl whitespace-nowrap ${
+                        className={`btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white border border-transparent rounded-xl whitespace-nowrap ${
                           isGuruMapel
-                            ? 'bg-amber-700 hover:bg-amber-800 border-amber-800'
-                            : 'bg-blue-700 hover:bg-blue-800 border-blue-600'
+                            ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                            : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
                         }`}
                       >
                         <span>Buka</span>
@@ -984,7 +976,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                       onClick={() => handleDeleteDoc(doc)}
                       title="Hapus dokumen"
                       aria-label={`Hapus ${docTitle}`}
-                      className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth shrink-0"
+                      className="p-2 rounded-xl text-slate-500 hover:text-[#B91C1C] hover:bg-[#FEF2F2] border border-transparent hover:border-[#FECACA] ui-smooth shrink-0"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -1017,7 +1009,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                     onClick={() => {
                       cancelBulkRef.current = true;
                     }}
-                    className="btn-depth inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 whitespace-nowrap"
+                    className="btn-depth inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2] whitespace-nowrap"
                   >
                     <X className="w-3.5 h-3.5" />
                     <span>Hentikan</span>
@@ -1028,10 +1020,10 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                   type="button"
                   disabled={downloadingBulk || downloadableFilteredDocs.length === 0}
                   onClick={handleDownloadFiltered}
-                  className={`btn-depth w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white border rounded-xl whitespace-nowrap disabled:opacity-50 ${
+                  className={`btn-depth w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white border border-transparent rounded-xl whitespace-nowrap disabled:opacity-50 ${
                     isGuruMapel
-                      ? 'bg-[#0D9488] hover:bg-[#0F766E] border-[#0F766E]'
-                      : 'bg-blue-700 hover:bg-blue-800 border-blue-800'
+                      ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                      : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
                   }`}
                 >
                   {downloadingBulk ? (
@@ -1052,8 +1044,8 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               <div
                 className={`rounded-xl border p-3 space-y-1.5 ${
                   isGuruMapel
-                    ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#134E4A]'
-                    : 'bg-blue-50 border-blue-200 text-blue-900'
+                    ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                    : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold">
@@ -1065,7 +1057,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                 <div className="h-2 w-full rounded-full bg-black/10 overflow-hidden">
                   <div
                     className={`h-full rounded-full ui-smooth ${
-                      isGuruMapel ? 'bg-[#0D9488]' : 'bg-blue-700'
+                      isGuruMapel ? 'bg-[#0F766E]' : 'bg-[#2563EB]'
                     }`}
                     style={{
                       width: `${Math.round((bulkProgress.current / Math.max(1, bulkProgress.total)) * 100)}%`,
@@ -1079,30 +1071,18 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               <div
                 className={`rounded-xl border p-3 space-y-2 ${
                   isGuruMapel
-                    ? 'bg-[#F4F7F6] border-[#0D9488]'
-                    : 'bg-amber-50/90 border-amber-300'
+                    ? 'bg-[#FFFBEB] border-[#FDE68A]'
+                    : 'bg-[#FFFBEB] border-[#FDE68A]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-2 min-w-0">
-                    <AlertCircle
-                      className={`w-4 h-4 shrink-0 mt-0.5 ${
-                        isGuruMapel ? 'text-[#0D9488]' : 'text-amber-700'
-                      }`}
-                    />
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#B45309]" />
                     <div className="min-w-0">
-                      <p
-                        className={`text-xs font-bold ${
-                          isGuruMapel ? 'text-[#134E4A]' : 'text-amber-900'
-                        }`}
-                      >
+                      <p className="text-xs font-bold text-[#B45309]">
                         Tautan Unduhan Cadangan (CORS / Izin Drive)
                       </p>
-                      <p
-                        className={`text-[11px] ${
-                          isGuruMapel ? 'text-[#0F766E]' : 'text-amber-800'
-                        }`}
-                      >
+                      <p className="text-[11px] text-[#B45309]/90">
                         Jika browser membatasi unduhan otomatis atau file perlu izin Google Drive, klik langsung tautan di bawah.
                       </p>
                     </div>
@@ -1121,11 +1101,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                   {downloadFallbacks.map((item) => (
                     <div
                       key={item.id}
-                      className={`rounded-lg border px-2.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
-                        isGuruMapel
-                          ? 'bg-[#FFFFFF] border-[#D8E2DF]/70'
-                          : 'bg-white border-amber-200'
-                      }`}
+                      className="rounded-lg border px-2.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#FFFFFF] border-[#FDE68A]"
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-slate-900 truncate">{item.title}</p>
@@ -1139,8 +1115,8 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                           download
                           className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white whitespace-nowrap ${
                             isGuruMapel
-                              ? 'bg-[#0D9488] hover:bg-[#0F766E]'
-                              : 'bg-emerald-700 hover:bg-emerald-800'
+                              ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                              : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
                           }`}
                         >
                           <Download className="w-3 h-3" />
@@ -1150,7 +1126,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                           href={item.openUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 whitespace-nowrap"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] whitespace-nowrap"
                         >
                           <span>Buka</span>
                           <ExternalLink className="w-3 h-3" />
@@ -1184,7 +1160,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
             >
               <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <p className={`text-xs font-semibold ${isGuruMapel ? 'text-[#0D9488]' : 'text-blue-700'}`}>
+                  <p className={`text-xs font-semibold ${isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'}`}>
                     {previewDoc.Tahun_Pelajaran} · {previewDoc.Semester} · {previewDoc.Kategori.replace(/_/g, ' ')}
                   </p>
                   <h3 className="text-base font-bold text-slate-900 truncate">
@@ -1199,13 +1175,9 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                         target="_blank"
                         rel="noopener noreferrer"
                         download={previewDlMeta.fileName}
-                        className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold border rounded-xl ${
-                          isGuruMapel
-                            ? 'text-[#134E4A] bg-[#F4F7F6] border-[#0D9488] hover:bg-[#CCFBF1]'
-                            : 'text-slate-800 bg-white border-slate-300 hover:bg-slate-50'
-                        }`}
+                        className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold border rounded-xl text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]"
                       >
-                        <Download className={`w-3.5 h-3.5 ${isGuruMapel ? 'text-[#0D9488]' : 'text-blue-700'}`} />
+                        <Download className={`w-3.5 h-3.5 ${isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'}`} />
                         <span>Unduh</span>
                       </a>
                       <a
@@ -1214,8 +1186,8 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                         rel="noopener noreferrer"
                         className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white rounded-xl ${
                           isGuruMapel
-                            ? 'bg-[#0D9488] hover:bg-[#0F766E]'
-                            : 'bg-blue-700 hover:bg-blue-800'
+                            ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                            : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
                         }`}
                       >
                         <span>Buka di Drive</span>

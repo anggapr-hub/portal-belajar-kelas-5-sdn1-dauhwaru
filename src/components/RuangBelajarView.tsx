@@ -136,7 +136,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
       {/* Compact Scannable Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
         <div>
-          <p className="text-xs font-bold tracking-wider uppercase text-[#059669] mb-1">
+          <p className="text-xs font-bold tracking-wider uppercase text-[#0F766E] mb-1">
             Ruang Belajar Siswa · Kelas 5
           </p>
           <h1 className="font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] text-[#0F172A] leading-tight">
@@ -152,7 +152,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
             type="button"
             onClick={handleSyncMateri}
             disabled={loadingDirect}
-            className="btn-depth inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#059669] hover:bg-[#047857] border border-transparent rounded-xl whitespace-nowrap shrink-0 disabled:opacity-60"
+            className="btn-depth inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#0F766E] hover:bg-[#115E59] border border-transparent rounded-xl whitespace-nowrap shrink-0 disabled:opacity-60"
           >
             <RefreshCw className={`w-4 h-4 ${loadingDirect ? 'animate-spin' : ''}`} />
             <span>Muat Ulang Materi</span>
@@ -178,7 +178,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
               onChange={(e) =>
                 setSemesterFilter(e.target.value as 'Semua' | 'Semester 1' | 'Semester 2')
               }
-              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] focus:outline-none focus:border-[#059669] focus:bg-white ui-smooth"
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:bg-white ui-smooth"
             >
               <option value="Semua">Semua Semester</option>
               <option value="Semester 1">Semester 1</option>
@@ -199,7 +199,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
               aria-label="Filter Mata Pelajaran"
               value={mapelFilter}
               onChange={(e) => setMapelFilter(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] focus:outline-none focus:border-[#059669] focus:bg-white ui-smooth"
+              className="w-full px-3.5 py-2.5 text-sm font-semibold bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] focus:outline-none focus:border-[#0F766E] focus:bg-white ui-smooth"
             >
               <option value="Semua">Semua Mata Pelajaran</option>
               {mapelChips
@@ -229,7 +229,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari judul atau topik materi..."
                 aria-label="Cari materi berdasarkan judul atau topik"
-                className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#059669] focus:bg-white shadow-inner ui-smooth"
+                className="w-full pl-10 pr-4 py-2.5 text-sm bg-slate-50/90 border border-[#CBD5E1] rounded-xl text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#0F766E] focus:bg-white shadow-inner ui-smooth"
               />
             </div>
           </div>
@@ -240,7 +240,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
       <div key={`${semesterFilter}-${mapelFilter}`} className="animate-view-enter">
       {filteredMateri.length === 0 ? (
         <div className="surface-card rounded-2xl p-10 text-center">
-          <BookOpen className="w-10 h-10 text-emerald-400 mx-auto mb-3" />
+          <BookOpen className="w-10 h-10 text-[#0F766E]/60 mx-auto mb-3" />
           <h2 className="text-lg font-bold text-slate-900 mb-1">Belum ada materi ditemukan</h2>
           <p className="text-sm text-slate-600 max-w-md mx-auto">
             {materi.length === 0
@@ -257,11 +257,11 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
             return (
               <article
                 key={`${item.Mapel}-${item.ID_Materi}`}
-                className="group ui-smooth bg-[#ECFDF5]/60 backdrop-blur-sm rounded-2xl border border-[#A7F3D0] p-5 sm:p-6 flex flex-col justify-between shadow-[0_10px_24px_-6px_rgba(5,150,105,0.18)] hover:-translate-y-1 hover:border-[#6EE7B7] hover:shadow-[0_16px_32px_-6px_rgba(5,150,105,0.28)]"
+                className="group ui-smooth bg-[#FFFFFF] backdrop-blur-sm rounded-2xl border border-[#D8E2DF] p-5 sm:p-6 flex flex-col justify-between shadow-[0_10px_24px_-6px_rgba(15,118,110,0.08)] hover:-translate-y-1 hover:border-[#0F766E] hover:shadow-[0_16px_32px_-6px_rgba(15,118,110,0.16)]"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="px-2.5 py-1 rounded-full bg-white border border-[#A7F3D0] text-[11px] font-bold text-[#059669]">
+                    <span className="px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[11px] font-bold text-[#047857]">
                       {getMapelLabel(item.Mapel)}
                     </span>
                     <span className="text-xs font-mono font-medium text-[#475569] tabular-nums">
@@ -274,7 +274,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                   </h2>
 
                   {topikText && (
-                    <p className="text-xs font-semibold text-[#059669] mb-2 truncate">
+                    <p className="text-xs font-semibold text-[#0F766E] mb-2 truncate">
                       {topikText}
                     </p>
                   )}
@@ -286,16 +286,16 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                   </p>
                 </div>
 
-                <div className="pt-3.5 border-t border-[#A7F3D0]/70 flex items-center justify-between gap-3">
+                <div className="pt-3.5 border-t border-[#D8E2DF] flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 text-xs font-semibold">
                     {hasVideo && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]">
                         <PlayCircle className="w-3.5 h-3.5" />
                         Video
                       </span>
                     )}
                     {hasDoc && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F1F5F9] text-[#0F172A] border border-[#CBD5E1]">
                         <FileText className="w-3.5 h-3.5" />
                         Dokumen
                       </span>
@@ -308,7 +308,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       setShowDocPreview(false);
                       setSelectedMateri(item);
                     }}
-                    className="btn-depth inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] border border-transparent whitespace-nowrap shrink-0"
+                    className="btn-depth inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#0F766E] hover:bg-[#115E59] border border-transparent whitespace-nowrap shrink-0"
                   >
                     <span>Baca Materi</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -335,10 +335,10 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="px-6 py-5 border-b border-slate-200 bg-gradient-to-r from-emerald-50/80 to-sky-50/70 flex items-start justify-between gap-4">
+            <div className="px-6 py-5 border-b border-[#CBD5E1] bg-[#F4F7F6] flex items-start justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 mb-1.5">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-700 text-white font-bold">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] font-bold">
                     {getMapelLabel(selectedMateri.Mapel)}
                   </span>
                   <span className="font-semibold">{selectedMateri.Semester}</span>
@@ -349,7 +349,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                   {selectedMateri.Judul_Materi}
                 </h2>
                 {(selectedMateri.Bab_Topik || selectedMateri.Topik) && (
-                  <p className="text-xs sm:text-sm font-semibold text-emerald-800 mt-1">
+                  <p className="text-xs sm:text-sm font-semibold text-[#0F766E] mt-1">
                     Topik / Bab: {selectedMateri.Bab_Topik || selectedMateri.Topik}
                   </p>
                 )}
@@ -368,10 +368,10 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
             <div className="p-6 overflow-y-auto space-y-6">
               {selectedMateri.Ringkasan_Materi && (
                 <section>
-                  <h3 className="text-xs font-bold text-emerald-800 uppercase tracking-wider mb-2">
+                  <h3 className="text-xs font-bold text-[#0F766E] uppercase tracking-wider mb-2">
                     Ringkasan Materi
                   </h3>
-                  <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-sm sm:text-base text-slate-800 leading-relaxed whitespace-pre-line">
+                  <div className="p-4 rounded-xl bg-[#ECFDF5]/60 border border-[#A7F3D0] text-sm sm:text-base text-slate-800 leading-relaxed whitespace-pre-line">
                     {selectedMateri.Ringkasan_Materi}
                   </div>
                 </section>
@@ -444,7 +444,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       href={selectedVideoUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-700 hover:underline"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F766E] hover:underline"
                     >
                       <span>Buka di YouTube</span>
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -465,7 +465,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       href={selectedVideoUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="btn-depth inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700"
+                      className="btn-depth inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#115E59]"
                     >
                       <PlayCircle className="w-4 h-4" />
                       <span>Tonton Video Pembelajaran</span>
@@ -484,7 +484,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowDocPreview((v) => !v)}
-                      className="btn-depth inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800"
+                      className="btn-depth inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#115E59]"
                     >
                       <Eye className="w-4 h-4" />
                       <span>{showDocPreview ? 'Tutup Pratinjau' : 'Pratinjau Dokumen'}</span>
@@ -493,7 +493,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       href={toDriveFileOpenUrl(selectedDocUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="btn-depth inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800"
+                      className="btn-depth inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#FFFFFF] text-[#0F172A] border border-[#CBD5E1] text-sm font-semibold hover:bg-[#F8FAFC]"
                     >
                       <FileText className="w-4 h-4" />
                       <span>Buka Dokumen Drive</span>
@@ -519,7 +519,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedMateri(null)}
-                className="btn-depth px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-100"
+                className="btn-depth px-4 py-2 text-sm font-semibold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl hover:bg-[#F8FAFC]"
               >
                 Tutup
               </button>

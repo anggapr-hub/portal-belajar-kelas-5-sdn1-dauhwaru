@@ -252,7 +252,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             aria-label="Filter semester analisis"
             value={filterSemester}
             onChange={(e) => onFilterSemesterChange(e.target.value as AnalisisSemesterFilter)}
-            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#4F46E5]"
+            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#2563EB]"
           >
             <option value="Semua">Semua Semester</option>
             <option value="Semester 1">Semester 1</option>
@@ -263,7 +263,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             aria-label="Filter mata pelajaran analisis"
             value={filterMapel}
             onChange={(e) => onFilterMapelChange(e.target.value)}
-            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#4F46E5]"
+            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#2563EB]"
           >
             <option value="Semua">Semua Mata Pelajaran</option>
             {mapelList.map((m) => (
@@ -277,7 +277,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             aria-label="Filter jenis tes analisis"
             value={filterJenis}
             onChange={(e) => onFilterJenisChange(e.target.value as AnalisisJenisFilter)}
-            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#4F46E5]"
+            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#2563EB]"
           >
             <option value="SEMUA">Semua Jenis (UH, STS, SAS, SAT)</option>
             <option value="UH">UH (Ulangan Harian)</option>
@@ -290,7 +290,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             aria-label="Filter paket soal analisis"
             value={filterPaket}
             onChange={(e) => onFilterPaketChange(e.target.value)}
-            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#4F46E5]"
+            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#2563EB]"
           >
             <option value="Semua">Semua Paket Soal</option>
             {paketOptions.map((p) => (
@@ -303,16 +303,16 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
 
         <div className="flex flex-wrap items-center gap-2.5">
           {pendingCount > 0 && (
-            <span className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 tabular-nums">
+            <span className="px-3 py-1.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-xs font-semibold text-[#B45309] tabular-nums">
               {pendingCount} pengerjaan menunggu koreksi uraian
             </span>
           )}
           <button
             type="button"
             onClick={onExportExcel}
-            className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl"
+            className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl"
           >
-            <FileSpreadsheet className="w-4 h-4" />
+            <FileSpreadsheet className="w-4 h-4 text-[#047857]" />
             <span>Unduh Excel (.xlsx)</span>
           </button>
         </div>
@@ -320,8 +320,8 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
 
       {/* KPI Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="surface-card rounded-2xl p-4 sm:p-5 border-blue-200/80">
-          <div className="flex items-center justify-between gap-2 text-xs font-bold text-blue-700 mb-2">
+        <div className="surface-card rounded-2xl p-4 sm:p-5 border-[#CBD5E1]">
+          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#2563EB] mb-2">
             <span>RATA-RATA KELAS</span>
             <TrendingUp className="w-4 h-4" />
           </div>
@@ -337,12 +337,12 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
           </p>
         </div>
 
-        <div className="surface-card rounded-2xl p-4 sm:p-5 border-emerald-200/80">
-          <div className="flex items-center justify-between gap-2 text-xs font-bold text-emerald-700 mb-2">
+        <div className="surface-card rounded-2xl p-4 sm:p-5 border-[#CBD5E1]">
+          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#047857] mb-2">
             <span>KETUNTASAN KKTP ({kktp})</span>
             <CheckCircle2 className="w-4 h-4" />
           </div>
-          <p className="text-3xl font-extrabold font-mono tabular-nums text-emerald-700">
+          <p className="text-3xl font-extrabold font-mono tabular-nums text-[#047857]">
             {numericRows.length > 0 ? `${kpis.passRate}%` : '-'}
           </p>
           <p className="text-xs text-slate-500 mt-1 tabular-nums">
@@ -350,8 +350,8 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
           </p>
         </div>
 
-        <div className="surface-card rounded-2xl p-4 sm:p-5 border-violet-200/80">
-          <div className="flex items-center justify-between gap-2 text-xs font-bold text-violet-700 mb-2">
+        <div className="surface-card rounded-2xl p-4 sm:p-5 border-[#CBD5E1]">
+          <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#2563EB] mb-2">
             <span>RENTANG NILAI</span>
             <Award className="w-4 h-4" />
           </div>
@@ -527,7 +527,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                     Menampilkan rata-rata nilai dan posisi terhadap batas KKTP
                   </p>
                 </div>
-                <span className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">
+                <span className="text-xs font-bold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] px-2.5 py-0.5 rounded-full">
                   KKTP: {kktp}
                 </span>
               </div>
@@ -546,8 +546,8 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                               m.count === 0
                                 ? 'text-slate-400'
                                 : isTuntas
-                                ? 'text-emerald-700'
-                                : 'text-amber-700'
+                                ? 'text-[#047857]'
+                                : 'text-[#B45309]'
                             }`}
                           >
                             {m.count > 0 ? m.avg : '-'}
@@ -558,13 +558,13 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                         {m.count > 0 && (
                           <div
                             className={`h-full rounded-full transition-all duration-500 ${
-                              isTuntas ? 'bg-emerald-600' : 'bg-amber-500'
+                              isTuntas ? 'bg-[#047857]' : 'bg-[#B45309]'
                             }`}
                             style={{ width: `${Math.min(100, Math.max(2, m.avg))}%` }}
                           />
                         )}
                         <div
-                          className="absolute top-0 bottom-0 w-0.5 bg-rose-600/80"
+                          className="absolute top-0 bottom-0 w-0.5 bg-[#B91C1C]/80"
                           style={{ left: `${Math.min(100, Math.max(0, kktp))}%` }}
                           title={`Batas KKTP: ${kktp}`}
                         />
@@ -612,7 +612,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                     <span className="text-lg font-extrabold font-mono tabular-nums text-slate-900">
                       {Math.round(kpis.passRate)}%
                     </span>
-                    <span className="text-[10px] font-bold text-emerald-700">Tuntas</span>
+                    <span className="text-[10px] font-bold text-[#047857]">Tuntas</span>
                   </div>
                 </div>
 
@@ -686,8 +686,8 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                             m.count === 0
                               ? 'text-slate-400'
                               : m.avg >= kktp
-                              ? 'text-emerald-700'
-                              : 'text-amber-700'
+                              ? 'text-[#047857]'
+                              : 'text-[#B45309]'
                           }`}
                         >
                           {m.count > 0 ? m.avg : '-'}
@@ -708,7 +708,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-indigo-700" />
+                  <Layers className="w-4 h-4 text-[#2563EB]" />
                   <span>Analisis Daya Serap &amp; Tingkat Kesukaran per Butir Soal</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -717,13 +717,13 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 font-bold text-emerald-800 tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] font-bold text-[#047857] tabular-nums">
                   Mudah: {difficultySummary.mudah}
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 font-bold text-amber-800 tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-[#FFFBEB] border border-[#FDE68A] font-bold text-[#B45309] tabular-nums">
                   Sedang: {difficultySummary.sedang}
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 font-bold text-rose-800 tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-[#FEF2F2] border border-[#FECACA] font-bold text-[#B91C1C] tabular-nums">
                   Sukar: {difficultySummary.sukar}
                 </span>
                 <select
@@ -764,19 +764,19 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                     {filteredItemStats.map((st) => {
                       const barColor =
                         st.tingkatKesukaran === 'Mudah'
-                          ? 'bg-emerald-600'
+                          ? 'bg-[#047857]'
                           : st.tingkatKesukaran === 'Sedang'
-                          ? 'bg-amber-500'
+                          ? 'bg-[#B45309]'
                           : st.tingkatKesukaran === 'Sukar'
-                          ? 'bg-rose-600'
+                          ? 'bg-[#B91C1C]'
                           : 'bg-slate-300';
                       const badgeCls =
                         st.tingkatKesukaran === 'Mudah'
-                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                          ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
                           : st.tingkatKesukaran === 'Sedang'
-                          ? 'bg-amber-100 text-amber-800 border-amber-200'
+                          ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
                           : st.tingkatKesukaran === 'Sukar'
-                          ? 'bg-rose-100 text-rose-800 border-rose-200'
+                          ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
                           : 'bg-slate-100 text-slate-600 border-slate-200';
                       return (
                         <tr key={st.key} className="hover:bg-slate-50/70">
@@ -797,7 +797,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                           </td>
                           <td className="py-2.5 px-3 max-w-md">
                             {st.indikator && (
-                              <p className="text-[11px] font-semibold text-indigo-800 line-clamp-1">
+                              <p className="text-[11px] font-semibold text-[#2563EB] line-clamp-1">
                                 {st.indikator}
                               </p>
                             )}

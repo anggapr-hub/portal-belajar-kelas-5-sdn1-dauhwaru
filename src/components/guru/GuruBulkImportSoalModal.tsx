@@ -78,12 +78,12 @@ const MODE_TIPE_PAKET_OPTIONS: Array<{
 import { isWacanaEmpty } from '../../utils/wacanaFormat';
 
 const TIPE_BADGE_CLASS: Record<AtomicSoalType, string> = {
-  PG: 'bg-blue-50 text-blue-800 border-blue-200',
-  PGK: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-  BS: 'bg-teal-50 text-teal-800 border-teal-200',
-  Menjodohkan: 'bg-purple-50 text-purple-800 border-purple-200',
-  'Jawaban Singkat': 'bg-amber-50 text-amber-900 border-amber-200',
-  Uraian: 'bg-rose-50 text-rose-800 border-rose-200',
+  PG: 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]',
+  PGK: 'bg-[#F1F5F9] text-[#0F172A] border-[#CBD5E1]',
+  BS: 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]',
+  Menjodohkan: 'bg-[#EFF6FF] text-[#1E3A8A] border-[#CBD5E1]',
+  'Jawaban Singkat': 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]',
+  Uraian: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
 };
 
 interface GuruBulkImportSoalModalProps {
@@ -1050,9 +1050,9 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
         className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 bg-violet-50/70 flex items-center justify-between gap-3">
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 bg-[#F8FAFC] flex items-center justify-between gap-3">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-violet-700">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#2563EB]">
               Bank Soal &amp; Kisi-Kisi · Lintas Mapel &amp; Semester
             </p>
             <h2 id="bulk-import-soal-title" className="text-base sm:text-lg font-bold text-slate-900">
@@ -1077,7 +1077,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
             <div className="flex flex-wrap items-center gap-2">
               <label
                 aria-disabled={parsingFile || importing}
-                className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-violet-700 border border-violet-600 hover:bg-violet-800 ${
+                className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#2563EB] border border-transparent hover:bg-[#1D4ED8] ${
                   parsingFile || importing ? 'opacity-50 pointer-events-none cursor-not-allowed' : 'cursor-pointer'
                 }`}
               >
@@ -1105,9 +1105,9 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   setLastImportSummary(null);
                   setRawInput(buildSampleBulkJson(targetMapel, targetSemester));
                 }}
-                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-50"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-violet-700" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#2563EB]" />
                 <span>Isi Contoh JSON</span>
               </button>
               <button
@@ -1118,18 +1118,18 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   setLastImportSummary(null);
                   setRawInput(buildSampleBulkCsv(targetMapel, targetSemester));
                 }}
-                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-50"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857]" />
                 <span>Isi Contoh CSV</span>
               </button>
               <button
                 type="button"
                 disabled={parsingFile || importing}
                 onClick={handleDownloadCsvTemplate}
-                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50"
+                className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-50"
               >
-                <Download className="w-3.5 h-3.5 text-sky-700" />
+                <Download className="w-3.5 h-3.5 text-[#2563EB]" />
                 <span>Unduh Template CSV</span>
               </button>
               <div ref={masterMenuRef} className="relative inline-flex items-stretch">
@@ -1137,16 +1137,16 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   type="button"
                   disabled={parsingFile || importing || downloadingMaster}
                   onClick={() => setMasterMenuOpen((v) => !v)}
-                  className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-300 hover:bg-indigo-100 disabled:opacity-50"
+                  className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-50"
                 >
-                  <FileText className="w-3.5 h-3.5 text-indigo-700" />
+                  <FileText className="w-3.5 h-3.5 text-[#2563EB]" />
                   <span>
                     {downloadingMaster
                       ? 'Menyiapkan .DOCX...'
                       : 'Unduh Master Soal & Kunci (.docx)'}
                   </span>
                   <ChevronDown
-                    className={`w-3.5 h-3.5 text-indigo-700 transition-transform ${
+                    className={`w-3.5 h-3.5 text-[#2563EB] transition-transform ${
                       masterMenuOpen ? 'rotate-180' : ''
                     }`}
                   />
@@ -1165,13 +1165,13 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                         type="button"
                         role="menuitem"
                         onClick={() => handleDownloadMasterDocx(opt.kind)}
-                        className={`w-full text-left px-3 py-2 hover:bg-indigo-50/80 transition-colors ${
-                          idx === 0 ? 'bg-indigo-50/40 border-b border-slate-100 mb-1' : ''
+                        className={`w-full text-left px-3 py-2 hover:bg-[#F8FAFC] transition-colors ${
+                          idx === 0 ? 'bg-[#EFF6FF]/60 border-b border-slate-100 mb-1' : ''
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-slate-900">{opt.label}</span>
-                          <Download className="w-3 h-3 text-indigo-600 shrink-0" />
+                          <Download className="w-3 h-3 text-[#2563EB] shrink-0" />
                         </div>
                         <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">
                           {opt.description}
@@ -1190,19 +1190,19 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   disabled={importing}
                   checked={useDefaultsForMissing}
                   onChange={(e) => setUseDefaultsForMissing(e.target.checked)}
-                  className="rounded border-slate-300 text-violet-700 focus:ring-violet-600"
+                  className="rounded border-[#CBD5E1] text-[#2563EB] focus:ring-[#2563EB]"
                 />
                 <span>
                   Lengkapi kolom kosong dengan <strong>{getMapelLabel(targetMapel)} · {targetSemester}</strong>
                 </span>
               </label>
-              <label className="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800 cursor-pointer select-none">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#047857] cursor-pointer select-none">
                 <input
                   type="checkbox"
                   disabled={importing}
                   checked={autoActivateImported}
                   onChange={(e) => setAutoActivateImported(e.target.checked)}
-                  className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                  className="rounded border-[#CBD5E1] text-[#047857] focus:ring-[#047857]"
                 />
                 <span>Aktifkan paket otomatis</span>
               </label>
@@ -1213,8 +1213,8 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   onClick={() => setDuplicateMode('skip')}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors disabled:opacity-50 ${
                     duplicateMode === 'skip'
-                      ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#FFFFFF] text-[#0F172A] shadow-xs border border-[#CBD5E1]'
+                      : 'text-[#334155] hover:text-[#0F172A]'
                   }`}
                 >
                   Lewati Duplikat
@@ -1225,8 +1225,8 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   onClick={() => setDuplicateMode('upsert')}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors disabled:opacity-50 ${
                     duplicateMode === 'upsert'
-                      ? 'bg-amber-100 text-amber-900 shadow-xs border border-amber-300'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#FFFBEB] text-[#B45309] shadow-xs border border-[#FDE68A]'
+                      : 'text-[#334155] hover:text-[#0F172A]'
                   }`}
                 >
                   Timpa Data Lama
@@ -1245,7 +1245,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 value={targetMapel}
                 onChange={(e) => setTargetMapel(e.target.value)}
                 disabled={importing || parsingFile}
-                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#2563EB]"
               >
                 {mapelSelectOptions.map((code) => (
                   <option key={code} value={code}>
@@ -1264,7 +1264,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   setTargetSemester(e.target.value === 'Semester 2' ? 'Semester 2' : 'Semester 1')
                 }
                 disabled={importing || parsingFile}
-                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#2563EB]"
               >
                 <option value="Semester 1">Semester 1</option>
                 <option value="Semester 2">Semester 2</option>
@@ -1280,7 +1280,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   setTargetJenisTes(e.target.value as 'UH' | 'STS' | 'SAS' | 'SAT')
                 }
                 disabled={importing || parsingFile}
-                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#2563EB]"
               >
                 <option value="UH">UH</option>
                 <option value="STS">STS</option>
@@ -1298,7 +1298,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 onChange={(e) => setTargetPaket(e.target.value)}
                 disabled={importing || parsingFile}
                 placeholder="Paket 1"
-                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#2563EB]"
               />
             </div>
             <div className="col-span-2 sm:col-span-3 lg:col-span-6">
@@ -1310,7 +1310,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 onChange={(e) => setTargetModePaket(e.target.value as SoalTipeDropdownValue)}
                 disabled={importing || parsingFile}
                 title="Mode Gabungan mempertahankan tipe tiap butir; tipe tunggal menjadi default untuk file tanpa penanda [TIPE: ...]"
-                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#2563EB]"
               >
                 {MODE_TIPE_PAKET_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -1328,7 +1328,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   value={targetAgama}
                   onChange={(e) => setTargetAgama(e.target.value)}
                   disabled={importing || parsingFile}
-                  className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-violet-600"
+                  className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white border border-slate-300 rounded-lg text-slate-800 focus:outline-none focus:border-[#2563EB]"
                 >
                   {AGAMA_OPTIONS.map((ag) => (
                     <option key={ag} value={ag}>
@@ -1350,14 +1350,14 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
 
           {/* DOCX Parse Info Banner */}
           {docxInfo && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-3 text-xs space-y-2">
+            <div className="rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-4 py-3 text-xs space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950">
-                  <FileText className="w-4 h-4 text-indigo-700" />
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#0F172A]">
+                  <FileText className="w-4 h-4 text-[#2563EB]" />
                   <span>Hasil Baca Word: {docxInfo.fileName}</span>
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-md bg-violet-100 border border-violet-200 font-bold text-violet-900">
+                  <span className="px-2 py-0.5 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] font-bold text-[#1D4ED8]">
                     {docxInfo.formatDetected === 'naskah-guru'
                       ? 'Format Naskah Guru'
                       : docxInfo.formatDetected === 'template-blok'
@@ -1366,52 +1366,52 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                       ? 'Format Tabel Word'
                       : 'Kosong'}
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-bold text-indigo-900 tabular-nums">
+                  <span className="px-2 py-0.5 rounded-md bg-[#FFFFFF] border border-[#CBD5E1] font-bold text-[#0F172A] tabular-nums">
                     {docxInfo.totalSoal} Soal Terbaca
                   </span>
                   {docxInfo.totalSoal > 0 && (
                     <span
                       className={`px-2 py-0.5 rounded-md border font-bold tabular-nums ${
                         docxInfo.kunciMappedCount === docxInfo.totalSoal
-                          ? 'bg-emerald-100 border-emerald-200 text-emerald-900'
-                          : 'bg-amber-100 border-amber-200 text-amber-900'
+                          ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                          : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
                       }`}
                     >
                       {docxInfo.kunciMappedCount}/{docxInfo.totalSoal} Kunci Terpetakan
                     </span>
                   )}
                   {docxInfo.meta.mapel && (
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                    <span className="px-2 py-0.5 rounded-md bg-[#FFFFFF] border border-[#CBD5E1] font-semibold text-[#334155]">
                       {getMapelLabel(docxInfo.meta.mapel)}
                     </span>
                   )}
                   {docxInfo.meta.semester && (
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                    <span className="px-2 py-0.5 rounded-md bg-[#FFFFFF] border border-[#CBD5E1] font-semibold text-[#334155]">
                       {docxInfo.meta.semester}
                     </span>
                   )}
                   {docxInfo.meta.jenisTes && (
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                    <span className="px-2 py-0.5 rounded-md bg-[#FFFFFF] border border-[#CBD5E1] font-semibold text-[#334155]">
                       {docxInfo.meta.jenisTes}
                     </span>
                   )}
                   {docxInfo.meta.paket && (
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                    <span className="px-2 py-0.5 rounded-md bg-[#FFFFFF] border border-[#CBD5E1] font-semibold text-[#334155]">
                       {docxInfo.meta.paket}
                     </span>
                   )}
                   {docxInfo.meta.agamaKepercayaan && (
-                    <span className="px-2 py-0.5 rounded-md bg-white border border-indigo-200 font-semibold text-indigo-900">
+                    <span className="px-2 py-0.5 rounded-md bg-[#FFFFFF] border border-[#CBD5E1] font-semibold text-[#334155]">
                       Agama: {docxInfo.meta.agamaKepercayaan}
                     </span>
                   )}
                   {docxInfo.wacanaCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-indigo-100 border border-indigo-200 font-bold text-indigo-900">
+                    <span className="px-2 py-0.5 rounded-md bg-[#F1F5F9] border border-[#CBD5E1] font-bold text-[#0F172A]">
                       {docxInfo.wacanaCount} Wacana / Konteks
                     </span>
                   )}
                   {docxInfo.meta.durasiMenit && docxInfo.meta.durasiMenit > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 border border-emerald-200 font-bold text-emerald-900">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] font-bold text-[#047857]">
                       <Clock className="w-3 h-3" />
                       Durasi {docxInfo.meta.durasiMenit} menit
                     </span>
@@ -1419,7 +1419,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 </div>
               </div>
               {docxInfo.reviewNotes.length > 0 && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900 space-y-1">
+                <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11px] text-[#B45309] space-y-1">
                   <p className="font-bold inline-flex items-center gap-1">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     <span>
@@ -1437,7 +1437,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 </div>
               )}
               {docxInfo.warnings.length > 0 && (
-                <ul className="text-[11px] text-amber-800 space-y-0.5">
+                <ul className="text-[11px] text-[#B45309] space-y-0.5">
                   {docxInfo.warnings.map((w, idx) => (
                     <li key={idx}>• {w}</li>
                   ))}
@@ -1449,16 +1449,16 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           {/* Supported Schema Info */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11px] text-slate-600 leading-relaxed">
             <span className="font-bold text-slate-800">Format &amp; tipe soal yang didukung:</span>{' '}
-            File Word <code className="text-violet-800">.docx</code> campuran (mode{' '}
+            File Word <code className="text-[#2563EB]">.docx</code> campuran (mode{' '}
             <strong>Gabungan</strong> / <strong>Gabungan Objektif</strong> — tiap butir mempertahankan
             tipenya sendiri): <strong>PG</strong> (A–D), <strong>PGK</strong> (A–H, kunci multi-huruf{' '}
-            <code className="text-violet-800">A, C</code>), <strong>Benar/Salah</strong> (tabel
-            pernyataan, kunci <code className="text-violet-800">B, S, B</code>),{' '}
+            <code className="text-[#2563EB]">A, C</code>), <strong>Benar/Salah</strong> (tabel
+            pernyataan, kunci <code className="text-[#2563EB]">B, S, B</code>),{' '}
             <strong>Menjodohkan</strong> (tabel 2 kolom, kunci{' '}
-            <code className="text-violet-800">1-C, 2-A</code>), <strong>Jawaban Singkat</strong>{' '}
-            (alternatif dipisah <code className="text-violet-800">|</code>), dan{' '}
+            <code className="text-[#2563EB]">1-C, 2-A</code>), <strong>Jawaban Singkat</strong>{' '}
+            (alternatif dipisah <code className="text-[#2563EB]">|</code>), dan{' '}
             <strong>Uraian</strong> (rubrik koreksi manual), dengan tabel{' '}
-            <code className="text-violet-800">KUNCI JAWABAN</code> dipetakan terpisah (2 tahap).
+            <code className="text-[#2563EB]">KUNCI JAWABAN</code> dipetakan terpisah (2 tahap).
           </div>
 
           {/* Input Textarea */}
@@ -1475,12 +1475,12 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   type="button"
                   disabled={!rawInput.trim() || parsingFile || importing}
                   onClick={handleCopyJson}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-45"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-45"
                 >
                   {copiedJson ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-700" />
+                    <Check className="w-3.5 h-3.5 text-[#047857]" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-violet-700" />
+                    <Copy className="w-3.5 h-3.5 text-[#2563EB]" />
                   )}
                   <span>{copiedJson ? 'Tersalin' : 'Salin JSON'}</span>
                 </button>
@@ -1488,9 +1488,9 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   type="button"
                   disabled={!rawInput.trim() || parsingFile || importing}
                   onClick={handleDownloadJson}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-45"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] disabled:opacity-45"
                 >
-                  <Download className="w-3.5 h-3.5 text-sky-700" />
+                  <Download className="w-3.5 h-3.5 text-[#2563EB]" />
                   <span>Unduh JSON</span>
                 </button>
               </div>
@@ -1506,7 +1506,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 if (lastImportSummary) setLastImportSummary(null);
               }}
               placeholder="Klik 'Unggah .DOCX / .JSON / .CSV' di atas atau tempel array JSON [...] / tabel CSV ber-header di sini..."
-              className="w-full px-3.5 py-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white disabled:opacity-60"
+              className="w-full px-3.5 py-2.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-[#2563EB] focus:bg-white disabled:opacity-60"
             />
           </div>
 
@@ -1514,7 +1514,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
           {parsed.format !== 'empty' && (
             <div className="space-y-3">
               {parsed.parseError ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 flex items-start gap-2">
+                <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#B91C1C] flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span>{parsed.parseError}</span>
                 </div>
@@ -1522,15 +1522,15 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                      <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 border border-slate-200 tabular-nums">
+                      <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 border border-[#CBD5E1] tabular-nums">
                         Format: {docxInfo ? 'WORD (.DOCX)' : parsed.format.toUpperCase()} · {parsed.rows.length} baris
                       </span>
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 tabular-nums">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] tabular-nums">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>{parsed.newCount} Soal Baru</span>
                       </span>
                       {parsed.duplicateCount > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200 tabular-nums">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A] tabular-nums">
                           <AlertTriangle className="w-3.5 h-3.5" />
                           <span>
                             {parsed.duplicateCount} Duplikat (
@@ -1539,7 +1539,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                         </span>
                       )}
                       {parsed.errorCount > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200 tabular-nums">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] tabular-nums">
                           <AlertTriangle className="w-3.5 h-3.5" />
                           <span>{parsed.errorCount} Perlu Perbaikan</span>
                         </span>
@@ -1551,7 +1551,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                         type="button"
                         disabled={importing}
                         onClick={handleRemoveErrorRows}
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Hapus Baris Error</span>
@@ -1579,13 +1579,13 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                   )}
 
                   {hasNonObjectiveInObjektifMode && (
-                    <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] text-sky-900">
+                    <div className="rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#334155]">
                       Ditemukan butir Jawaban Singkat / Uraian di dalam file. Tipe soal asli tiap butir tetap dipertahankan dan tidak ditimpa.
                     </div>
                   )}
 
                   {lastImportSummary && (
-                    <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs text-indigo-900 font-semibold">
+                    <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-xs text-[#1E3A8A] font-semibold">
                       Ringkasan terakhir: {lastImportSummary.inserted} soal baru ·{' '}
                       {lastImportSummary.updated} ditimpa · {lastImportSummary.skipped} duplikat
                       dilewati.
@@ -1613,7 +1613,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                           return (
                             <tr
                               key={`${r.rowIndex}-${r.item.ID_Soal}`}
-                              className={hasErr ? 'bg-rose-50/55' : 'hover:bg-slate-50/70'}
+                              className={hasErr ? 'bg-[#FEF2F2]/60' : 'hover:bg-slate-50/70'}
                             >
                               <td className="py-2 px-3 font-mono tabular-nums text-slate-500">
                                 {r.rowIndex}
@@ -1657,7 +1657,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                 {(hasWacana || hasImg) && (
                                   <div className="flex items-center gap-1.5 mt-1">
                                     {hasWacana && (
-                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-semibold">
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F1F5F9] text-[#0F172A] border border-[#CBD5E1] text-[10px] font-semibold">
                                         <BookOpen className="w-2.5 h-2.5" />
                                         Wacana
                                       </span>
@@ -1666,8 +1666,8 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                       <span
                                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
                                           isGambarPlaceholderUrl(r.item.Gambar_URL)
-                                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                            : 'bg-sky-50 text-sky-700 border-sky-200'
+                                            ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                                            : 'bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]'
                                         }`}
                                       >
                                         <ImageIcon className="w-2.5 h-2.5" />
@@ -1689,18 +1689,18 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                               </td>
                               <td className="py-2 px-3">
                                 {hasErr ? (
-                                  <ul className="space-y-0.5 text-[11px] font-semibold text-rose-700">
+                                  <ul className="space-y-0.5 text-[11px] font-semibold text-[#B91C1C]">
                                     {r.errors.map((err, i) => (
                                       <li key={i}>• {err}</li>
                                     ))}
                                   </ul>
                                 ) : r.duplicateOfId ? (
                                   <div className="space-y-0.5">
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800">
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B45309]">
                                       <AlertTriangle className="w-3.5 h-3.5" />
                                       Duplikat · {duplicateMode === 'skip' ? 'Lewati' : 'Timpa'}
                                     </span>
-                                    <p className="text-[10px] font-semibold text-amber-700">
+                                    <p className="text-[10px] font-semibold text-[#B45309]">
                                       Cocok dengan {r.duplicateOfId} (
                                       {r.duplicateReason === 'id'
                                         ? 'ID sama'
@@ -1712,7 +1712,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                   </div>
                                 ) : (
                                   <div className="space-y-0.5">
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#047857]">
                                       <CheckCircle2 className="w-3.5 h-3.5" />
                                       Soal Baru
                                     </span>
@@ -1721,7 +1721,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                                       .map((w, wi) => (
                                         <p
                                           key={wi}
-                                          className="text-[10px] font-semibold text-amber-700"
+                                          className="text-[10px] font-semibold text-[#B45309]"
                                         >
                                           • {w}
                                         </p>
@@ -1769,7 +1769,7 @@ export const GuruBulkImportSoalModal: React.FC<GuruBulkImportSoalModalProps> = (
                 (duplicateMode === 'skip' && parsed.newCount === 0)
               }
               onClick={handleSaveBulk}
-              className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-violet-700 hover:bg-violet-800 border border-violet-600 rounded-xl disabled:opacity-50"
+              className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-transparent rounded-xl disabled:opacity-50"
             >
               <Upload className="w-4 h-4" />
               <span>

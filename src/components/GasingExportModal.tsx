@@ -82,7 +82,7 @@ export const GasingExportModal: React.FC<GasingExportModalProps> = ({
         <div className="px-5 py-4 bg-[#F0FDFA] border-b border-[#99F6E4] flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Download className="w-5 h-5 text-[#0D9488] shrink-0" />
+              <Download className="w-5 h-5 text-[#0F766E] shrink-0" />
               <h2 id="gasing-export-title" className="text-base font-bold text-[#0F172A]">
                 Unduh Paket Soal GASING
               </h2>
@@ -113,7 +113,7 @@ export const GasingExportModal: React.FC<GasingExportModalProps> = ({
                   className="flex items-center justify-between gap-2 text-xs text-slate-700"
                 >
                   <span className="truncate font-semibold">
-                    <span className="font-mono text-[#0D9488] mr-1.5">{pkgId}</span>
+                    <span className="font-mono text-[#0F766E] mr-1.5">{pkgId}</span>
                     {pkg.Judul}
                   </span>
                   <span className="shrink-0 text-[11px] text-slate-500">
@@ -135,13 +135,13 @@ export const GasingExportModal: React.FC<GasingExportModalProps> = ({
               type="button"
               disabled={printing || packages.length === 0}
               onClick={handleTxt}
-              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-left disabled:opacity-50"
+              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-[#CBD5E1] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#0F172A] text-left disabled:opacity-50"
             >
-              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-900">
-                <FileText className="w-4 h-4 text-[#0D9488]" />
+              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0F172A]">
+                <FileText className="w-4 h-4 text-[#0F766E]" />
                 TXT
               </span>
-              <span className="text-[11px] text-slate-500 leading-snug">
+              <span className="text-[11px] text-[#475569] leading-snug">
                 Teks rapi siap salin atau baca.
               </span>
             </button>
@@ -150,13 +150,13 @@ export const GasingExportModal: React.FC<GasingExportModalProps> = ({
               type="button"
               disabled={printing || packages.length === 0}
               onClick={handleJson}
-              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-teal-300 bg-[#F0FDFA] hover:bg-[#CCFBF1] text-left disabled:opacity-50"
+              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-[#CBD5E1] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#0F172A] text-left disabled:opacity-50"
             >
-              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#115E59]">
-                <FileCode2 className="w-4 h-4 text-[#0D9488]" />
+              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0F172A]">
+                <FileCode2 className="w-4 h-4 text-[#0F766E]" />
                 JSON
               </span>
-              <span className="text-[11px] text-[#115E59]/80 leading-snug">
+              <span className="text-[11px] text-[#475569] leading-snug">
                 Data terstruktur untuk arsip/impor.
               </span>
             </button>
@@ -165,17 +165,17 @@ export const GasingExportModal: React.FC<GasingExportModalProps> = ({
               type="button"
               disabled={printing || packages.length === 0}
               onClick={() => void handlePrint()}
-              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-[#0F766E] bg-[#0D9488] hover:bg-[#0F766E] text-white text-left disabled:opacity-50"
+              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-[#CBD5E1] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#0F172A] text-left disabled:opacity-50"
             >
-              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold">
+              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0F172A]">
                 {printing ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
                 ) : (
-                  <Printer className="w-4 h-4" />
+                  <Printer className="w-4 h-4 text-[#0F766E]" />
                 )}
                 Cetak / PDF
               </span>
-              <span className="text-[11px] text-teal-50 leading-snug">
+              <span className="text-[11px] text-[#475569] leading-snug">
                 Lembar latihan siap cetak.
               </span>
             </button>

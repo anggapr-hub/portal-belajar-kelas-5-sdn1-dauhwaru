@@ -685,7 +685,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
       desc: 'Materi pembelajaran & dokumen Drive terkait',
       count: matchedMateri.length,
       icon: BookOpen,
-      accent: 'text-blue-700 bg-blue-50 border-blue-200',
+      accent: 'text-[#0F766E] bg-[#ECFDF5] border-[#A7F3D0]',
     },
     {
       id: 'soal',
@@ -693,7 +693,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
       desc: 'Butir soal UH–SAT & gambar ilustrasi soal',
       count: matchedSoal.length,
       icon: FileQuestion,
-      accent: 'text-violet-700 bg-violet-50 border-violet-200',
+      accent: 'text-[#2563EB] bg-[#EFF6FF] border-[#BFDBFE]',
     },
     {
       id: 'evaluasi',
@@ -701,7 +701,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
       desc: 'Log nilai siswa & otomatis hilang dari Cek Nilai Saya',
       count: matchedEvaluasi.length,
       icon: ClipboardCheck,
-      accent: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+      accent: 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0]',
     },
     {
       id: 'gasing',
@@ -709,7 +709,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
       desc: 'Kiriman foto siswa (beserta koreksi) / paket soal',
       count: matchedGasingHasil.length + matchedGasingPaket.length,
       icon: AlertTriangle,
-      accent: 'text-teal-700 bg-teal-50 border-teal-200',
+      accent: 'text-[#0F766E] bg-[#ECFDF5] border-[#A7F3D0]',
     },
     {
       id: 'raport',
@@ -717,7 +717,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
       desc: 'Arsip nilai Drive & data rekap raport S1/S2',
       count: matchedRaportDocs.length + matchedRaportSem1.length + matchedRaportSem2.length,
       icon: Award,
-      accent: 'text-rose-700 bg-rose-50 border-rose-200',
+      accent: 'text-[#B91C1C] bg-[#FEF2F2] border-[#FECACA]',
     },
   ];
 
@@ -734,9 +734,9 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
         className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-rose-50/70">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 bg-[#FEF2F2]/70">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-[#B91C1C] text-white flex items-center justify-center shrink-0 shadow-xs">
               <Trash2 className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -771,7 +771,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                 <button
                   type="button"
                   onClick={toggleSelectAll}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 ui-smooth"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2] ui-smooth"
                 >
                   {allSelected ? (
                     <CheckSquare className="w-3.5 h-3.5" />
@@ -798,8 +798,8 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                       onClick={() => toggleCategory(cat.id)}
                       className={`text-left p-3.5 rounded-xl border ui-smooth flex items-start gap-3 ${
                         active
-                          ? 'border-rose-500 bg-rose-50/70 ring-1 ring-rose-300 shadow-xs'
-                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                          ? 'border-[#B91C1C] bg-[#FEF2F2]/70 ring-1 ring-[#FECACA] shadow-xs'
+                          : 'border-[#CBD5E1] bg-white hover:bg-[#F8FAFC]'
                       }`}
                     >
                       <div className={`p-2 rounded-lg border shrink-0 ${cat.accent}`}>
@@ -811,7 +811,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                           <span
                             className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums ${
                               active
-                                ? 'bg-rose-600 text-white'
+                                ? 'bg-[#B91C1C] text-white'
                                 : 'bg-slate-100 text-slate-700'
                             }`}
                           >
@@ -827,8 +827,8 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
 
               {/* GASING Sub-Scope */}
               {isSelected('gasing') && (
-                <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200 space-y-2">
-                  <p className="text-xs font-bold text-teal-900">Target Data Matematika GASING:</p>
+                <div className="p-3.5 rounded-xl bg-[#ECFDF5]/60 border border-[#A7F3D0] space-y-2">
+                  <p className="text-xs font-bold text-[#047857]">Target Data Matematika GASING:</p>
                   <div className="flex flex-wrap gap-2">
                     {[
                       { id: 'hasil', label: `Kiriman Hasil Siswa (${data.hasilGasing.length})` },
@@ -841,8 +841,8 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                         onClick={() => setGasingScope(opt.id as 'hasil' | 'paket' | 'keduanya')}
                         className={`px-3 py-1.5 text-xs font-bold rounded-lg border ui-smooth ${
                           gasingScope === opt.id
-                            ? 'bg-teal-700 text-white border-teal-700'
-                            : 'bg-white text-teal-900 border-teal-200 hover:bg-teal-100/60'
+                            ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                            : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                         }`}
                       >
                         {opt.label}
@@ -916,13 +916,13 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
               </div>
 
               {/* Match Summary */}
-              <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="p-4 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-bold text-amber-900">
+                  <p className="text-xs font-bold text-[#B45309]">
                     Total Data Siap Dihapus:{' '}
                     <span className="font-mono text-sm">{categorySummary.totalItems} item</span>
                   </p>
-                  <p className="text-[11px] text-amber-800 mt-0.5">
+                  <p className="text-[11px] text-[#B45309]/90 mt-0.5">
                     {categorySummary.totalDriveFiles > 0
                       ? `${categorySummary.totalDriveFiles} file Google Drive terkait akan otomatis dipindahkan ke Sampah.`
                       : 'Data di Spreadsheet, state portal, dan tampilan siswa akan langsung disinkronkan.'}
@@ -933,9 +933,9 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
           ) : (
             /* Step 2: Double Confirmation */
             <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-3">
-                <ShieldAlert className="w-5 h-5 text-rose-700 shrink-0 mt-0.5" />
-                <div className="text-xs sm:text-sm text-rose-900 space-y-1.5">
+              <div className="p-4 rounded-xl bg-[#FEF2F2] border border-[#FECACA] flex items-start gap-3">
+                <ShieldAlert className="w-5 h-5 text-[#B91C1C] shrink-0 mt-0.5" />
+                <div className="text-xs sm:text-sm text-[#B91C1C] space-y-1.5">
                   <p className="font-bold">Konfirmasi Penghapusan Permanen</p>
                   <p>
                     Anda akan menghapus{' '}
@@ -1007,7 +1007,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                     htmlFor="confirm-delete-keyword"
                     className="block text-xs font-bold text-slate-700 mb-1.5"
                   >
-                    Konfirmasi Ganda: Ketik <span className="font-mono text-rose-700">HAPUS</span>{' '}
+                    Konfirmasi Ganda: Ketik <span className="font-mono text-[#B91C1C]">HAPUS</span>{' '}
                     untuk melanjutkan
                   </label>
                   <input
@@ -1017,13 +1017,13 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                     value={confirmKeyword}
                     onChange={(e) => setConfirmKeyword(e.target.value)}
                     placeholder="Ketik HAPUS"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-slate-50 border border-rose-300 rounded-xl focus:outline-none focus:border-rose-600 focus:bg-white"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono uppercase bg-slate-50 border border-[#FECACA] rounded-xl focus:outline-none focus:border-[#B91C1C] focus:bg-white"
                   />
                 </div>
               )}
 
               {deleting && progressText && (
-                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-800">
+                <div className="flex items-center gap-2.5 p-3 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs font-semibold text-[#1D4ED8]">
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   <span>{progressText}</span>
                 </div>
@@ -1039,7 +1039,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
               <button
                 type="button"
                 onClick={resetAndClose}
-                className="px-4 py-2 text-xs sm:text-sm font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
+                className="px-4 py-2 text-xs sm:text-sm font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
               >
                 Batal
               </button>
@@ -1051,7 +1051,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                   setConfirmKeyword('');
                   setStep('confirm');
                 }}
-                className="btn-depth inline-flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-bold text-white bg-rose-600 hover:bg-rose-700 border border-rose-500 rounded-xl disabled:opacity-45"
+                className="btn-depth inline-flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-bold text-white bg-[#B91C1C] hover:bg-[#991B1B] border border-transparent rounded-xl disabled:opacity-45"
               >
                 <Trash2 className="w-4 h-4" />
                 <span>Lanjutkan Konfirmasi ({categorySummary.totalItems})</span>
@@ -1063,7 +1063,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                 type="button"
                 disabled={deleting}
                 onClick={() => setStep('select')}
-                className="px-4 py-2 text-xs sm:text-sm font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl disabled:opacity-45"
+                className="px-4 py-2 text-xs sm:text-sm font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl disabled:opacity-45"
               >
                 Kembali
               </button>
@@ -1071,7 +1071,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
                 type="button"
                 disabled={!canExecuteDelete || deleting}
                 onClick={handleExecuteDelete}
-                className="btn-depth inline-flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-bold text-white bg-rose-700 hover:bg-rose-800 border border-rose-600 rounded-xl disabled:opacity-45"
+                className="btn-depth inline-flex items-center gap-1.5 px-5 py-2 text-xs sm:text-sm font-bold text-white bg-[#B91C1C] hover:bg-[#991B1B] border border-transparent rounded-xl disabled:opacity-45"
               >
                 {deleting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

@@ -58,7 +58,7 @@ export const KodeGsModal: React.FC<KodeGsModalProps> = ({ open, onClose, onNotif
         {/* Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-indigo-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-[#2563EB] text-white flex items-center justify-center shrink-0 shadow-xs">
               <FileCode2 className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -77,8 +77,8 @@ export const KodeGsModal: React.FC<KodeGsModalProps> = ({ open, onClose, onNotif
               onClick={handleCopy}
               className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border ${
                 copied
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-indigo-700 hover:bg-indigo-800 text-white border-indigo-600'
+                  ? 'bg-[#047857] text-white border-[#047857]'
+                  : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white border-transparent'
               }`}
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -87,9 +87,9 @@ export const KodeGsModal: React.FC<KodeGsModalProps> = ({ open, onClose, onNotif
             <button
               type="button"
               onClick={handleDownload}
-              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
+              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
             >
-              <Download className="w-3.5 h-3.5 text-indigo-700" />
+              <Download className="w-3.5 h-3.5 text-[#2563EB]" />
               <span>Unduh .gs</span>
             </button>
             <button

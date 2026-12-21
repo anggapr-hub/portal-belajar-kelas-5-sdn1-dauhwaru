@@ -195,12 +195,12 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
   return (
     <form
       onSubmit={handleSaveToken}
-      className="no-print surface-card h-full rounded-2xl p-5 sm:p-6 border-indigo-200/90 shadow-[0_12px_30px_-8px_rgba(67,56,202,0.18)] flex flex-col justify-between gap-3.5"
+      className="no-print surface-card h-full rounded-2xl p-5 sm:p-6 border-[#CBD5E1] shadow-[0_12px_30px_-8px_rgba(37,99,235,0.12)] flex flex-col justify-between gap-3.5"
     >
       <div className="space-y-3">
         {/* Header */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-700 text-white shadow-sm flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[#2563EB] text-white shadow-sm flex items-center justify-center shrink-0">
             <KeyRound className="w-5 h-5" />
           </div>
           <div>
@@ -217,21 +217,21 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {savedConfig.active ? (
-              <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300">
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800">
+              <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0]">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#047857]">
                   <Lock className="w-3.5 h-3.5" />
                   Aktif:
                 </span>
                 {savedConfig.mode === 'bersama' ? (
-                  <span className="text-sm font-mono font-bold tracking-wider text-emerald-900 tabular-nums">
+                  <span className="text-sm font-mono font-bold tracking-wider text-[#047857] tabular-nums">
                     {savedConfig.sharedToken}
                   </span>
                 ) : (
-                  <div className="flex flex-wrap items-center gap-1 text-[11px] font-mono font-bold text-emerald-900">
+                  <div className="flex flex-wrap items-center gap-1 text-[11px] font-mono font-bold text-[#047857]">
                     {JENIS_LIST.filter((j) => savedConfig.perJenis[j.id]).map((j) => (
                       <span
                         key={j.id}
-                        className="px-1.5 py-0.5 rounded bg-white border border-emerald-200"
+                        className="px-1.5 py-0.5 rounded bg-white border border-[#A7F3D0]"
                       >
                         {j.label}: {savedConfig.perJenis[j.id]}
                       </span>
@@ -240,7 +240,7 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
                 )}
               </div>
             ) : (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-bold text-slate-600">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#CBD5E1] text-xs font-bold text-[#334155]">
                 <Unlock className="w-3.5 h-3.5" />
                 <span>Token Nonaktif (Bebas)</span>
               </div>
@@ -253,8 +253,8 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
               onClick={() => setActive(true)}
               className={`tab-capsule px-3 py-1.5 text-xs font-bold ${
                 active
-                  ? 'bg-[#059669] text-white border-transparent shadow-xs'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-slate-50'
+                  ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0] shadow-xs'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
               }`}
             >
               Aktif
@@ -264,8 +264,8 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
               onClick={() => setActive(false)}
               className={`tab-capsule px-3 py-1.5 text-xs font-bold ${
                 !active
-                  ? 'bg-[#0F172A] text-white border-transparent shadow-xs'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-slate-50'
+                  ? 'bg-[#2563EB] text-white border-transparent shadow-xs'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
               }`}
             >
               Nonaktif
@@ -315,8 +315,8 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
                     onClick={() => setSelectedJenis(j.id)}
                     className={`tab-capsule px-3 py-1 text-xs font-bold ${
                       isSel
-                        ? 'bg-[#4F46E5] text-white border-transparent shadow-xs'
-                        : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-slate-50'
+                        ? 'bg-[#2563EB] text-white border-transparent shadow-xs'
+                        : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                     }`}
                   >
                     {j.label}
@@ -355,7 +355,7 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
           <button
             type="button"
             onClick={handleGenerateToken}
-            className="btn-depth inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#334155] bg-white border border-[#CBD5E1] hover:bg-slate-50 rounded-xl"
+            className="btn-depth inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
           >
             <RefreshCw className="w-3.5 h-3.5 text-[#2563EB]" />
             <span>Acak</span>
@@ -364,10 +364,10 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
           <button
             type="button"
             onClick={handleCopyToken}
-            className="btn-depth inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#334155] bg-white border border-[#CBD5E1] hover:bg-slate-50 rounded-xl"
+            className="btn-depth inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
           >
             {copied ? (
-              <Check className="w-3.5 h-3.5 text-[#059669]" />
+              <Check className="w-3.5 h-3.5 text-[#047857]" />
             ) : (
               <Copy className="w-3.5 h-3.5 text-[#475569]" />
             )}

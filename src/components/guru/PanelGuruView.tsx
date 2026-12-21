@@ -430,13 +430,13 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
           onSubmit={handleVerifyPin}
-          className="surface-card rounded-2xl p-7 sm:p-8 shadow-[0_18px_40px_-10px_rgba(49,46,129,0.22)] border-indigo-200/80 space-y-5"
+          className="surface-card rounded-2xl p-7 sm:p-8 shadow-[0_18px_40px_-10px_rgba(15,23,42,0.12)] border-[#CBD5E1] space-y-5"
         >
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#312E81] to-[#4C1D95] text-white flex items-center justify-center shadow-md">
+          <div className="w-12 h-12 rounded-2xl bg-[#2563EB] text-[#FFFFFF] flex items-center justify-center shadow-sm">
             <Lock className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-bold tracking-wider uppercase text-indigo-700 mb-1">
+            <p className="text-xs font-bold tracking-wider uppercase text-[#2563EB] mb-1">
               Akses Terproteksi
             </p>
             <h1 className="font-display-bebas text-2xl sm:text-3xl text-slate-900 leading-tight">
@@ -460,14 +460,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
               placeholder="Masukkan PIN"
-              className="w-full px-4 py-3 text-base font-mono tracking-widest bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-700 focus:bg-white"
+              className="w-full px-4 py-3 text-base font-mono tracking-widest bg-slate-50 border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#2563EB] focus:bg-white"
             />
           </div>
 
           <button
             type="submit"
             disabled={verifyingPin}
-            className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-gradient-to-r from-[#312E81] to-[#4C1D95] hover:from-[#262469] hover:to-[#3E167A] border border-indigo-700 rounded-xl disabled:opacity-60"
+            className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-[#FFFFFF] bg-[#2563EB] hover:bg-[#1D4ED8] border border-transparent rounded-xl disabled:opacity-60"
           >
             <ShieldCheck className="w-4 h-4" />
             <span>{verifyingPin ? 'Memverifikasi PIN...' : 'Buka Panel Guru'}</span>
@@ -581,13 +581,13 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       value: scopedMateri.length,
       icon: BookOpen,
       idleStyle: isGuruMapel
-        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]'
+        ? 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F8FAFC] hover:border-[#0F766E]'
         : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
       activeStyle: isGuruMapel
-        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40'
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0F766E]/40'
         : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
       iconWrapStyle: isGuruMapel
-        ? 'bg-[#0D9488] text-white shadow-sm'
+        ? 'bg-[#0F766E] text-white shadow-sm'
         : 'bg-[#2563EB] text-white shadow-sm',
     },
     {
@@ -600,14 +600,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       value: scopedSoal.length,
       icon: FileQuestion,
       idleStyle: isGuruMapel
-        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]'
+        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0F766E]'
         : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
       activeStyle: isGuruMapel
-        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40'
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0F766E]/40'
         : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
       iconWrapStyle: isGuruMapel
-        ? 'bg-[#0D9488] text-white shadow-sm'
-        : 'bg-[#2563EB] text-white shadow-sm',
+        ? 'bg-[#0F766E] text-white shadow-sm'
+        : 'bg-[#0F766E] text-white shadow-sm',
     },
     {
       id: 'rekap',
@@ -616,14 +616,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       value: scopedLogEvaluasi.length,
       icon: ClipboardCheck,
       idleStyle: isGuruMapel
-        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]'
+        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0F766E]'
         : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
       activeStyle: isGuruMapel
-        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40'
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0F766E]/40'
         : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
       iconWrapStyle: isGuruMapel
-        ? 'bg-[#0D9488] text-white shadow-sm'
-        : 'bg-[#059669] text-white shadow-sm',
+        ? 'bg-[#0F766E] text-white shadow-sm'
+        : 'bg-[#2563EB] text-white shadow-sm',
     },
     {
       id: 'gasing',
@@ -633,9 +633,9 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       value: data.hasilGasing.length,
       useGasingLogo: true,
       idleStyle:
-        'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]',
+        'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F4F7F6] hover:border-[#0F766E]',
       activeStyle:
-        'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40',
+        'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0F766E]/40',
       iconWrapStyle: 'bg-white border border-[#D8E2DF] shadow-sm p-1',
     },
     {
@@ -645,14 +645,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       value: `${scopedRaportSem1.length + scopedRaportSem2.length}`,
       icon: Award,
       idleStyle: isGuruMapel
-        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]'
+        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0F766E]'
         : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
       activeStyle: isGuruMapel
-        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40'
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0F766E]/40'
         : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
       iconWrapStyle: isGuruMapel
-        ? 'bg-[#0D9488] text-white shadow-sm'
-        : 'bg-[#BE123C] text-white shadow-sm',
+        ? 'bg-[#0F766E] text-white shadow-sm'
+        : 'bg-[#2563EB] text-white shadow-sm',
     },
   ];
   const akademikCards = isGuruMapel
@@ -667,7 +667,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <p
               className={`text-xs font-bold tracking-wider uppercase ${
-                isGuruMapel ? 'text-[#0D9488]' : 'text-[#2563EB]'
+                isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
               }`}
             >
               {isGuruMapel
@@ -714,7 +714,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             <button
               type="button"
               onClick={() => setShowBulkDeleteModal(true)}
-              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-[#DC2626] bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl"
+              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] rounded-xl"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Hapus Data</span>
@@ -738,7 +738,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             <button
               type="button"
               onClick={() => setShowKodeGsModal(true)}
-              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-[#2563EB] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl"
+              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl"
               title="Lihat, salin, atau unduh script backend Kode.gs"
             >
               <FileCode2 className="w-3.5 h-3.5" />
@@ -786,7 +786,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               onClick={() => onGuruAreaChange('administrasi')}
               className={`group text-left rounded-2xl bg-gradient-to-br border text-white p-7 sm:p-8 transition-shadow flex flex-col justify-between min-h-[210px] ${
                 isGuruMapel
-                  ? 'from-[#115E59] to-[#0F766E] border-[#0D9488]/60 shadow-[0_18px_38px_-8px_rgba(19,78,74,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(19,78,74,0.46)]'
+                  ? 'from-[#115E59] to-[#0F766E] border-[#0F766E]/60 shadow-[0_18px_38px_-8px_rgba(19,78,74,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(19,78,74,0.46)]'
                   : 'from-[#0F172A] to-[#1E3A8A] border-[#2563EB]/40 shadow-[0_18px_38px_-8px_rgba(15,23,42,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(15,23,42,0.46)]'
               }`}
             >
@@ -818,7 +818,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               onClick={() => onGuruAreaChange('akademik')}
               className={`group text-left rounded-2xl bg-gradient-to-br border text-white p-7 sm:p-8 transition-shadow flex flex-col justify-between min-h-[210px] ${
                 isGuruMapel
-                  ? 'from-[#134E4A] to-[#0D9488] border-[#0D9488]/60 shadow-[0_18px_38px_-8px_rgba(19,78,74,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(19,78,74,0.46)]'
+                  ? 'from-[#134E4A] to-[#0F766E] border-[#0F766E]/60 shadow-[0_18px_38px_-8px_rgba(19,78,74,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(19,78,74,0.46)]'
                   : 'from-[#0F172A] to-[#1E3A8A] border-[#2563EB]/40 shadow-[0_18px_38px_-8px_rgba(15,23,42,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(15,23,42,0.46)]'
               }`}
             >
@@ -881,11 +881,11 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               {/* Moved Card: Pengaturan Evaluasi & Keamanan + Switch Munculkan Kunci Jawaban */}
               <form
                 onSubmit={handleSaveKktp}
-                className="xl:col-span-6 surface-card h-full rounded-2xl p-5 sm:p-6 border-emerald-200/90 shadow-[0_12px_30px_-8px_rgba(5,150,105,0.16)] flex flex-col justify-between gap-4"
+                className="xl:col-span-6 surface-card h-full rounded-2xl p-5 sm:p-6 border-[#CBD5E1] shadow-[0_12px_30px_-8px_rgba(15,23,42,0.08)] flex flex-col justify-between gap-4"
               >
                 <div className="space-y-3.5">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-sm flex items-center justify-center shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#2563EB] text-[#FFFFFF] shadow-xs flex items-center justify-center shrink-0">
                       <Settings className="w-5 h-5" />
                     </div>
                     <div>
@@ -913,7 +913,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       disabled={savingEvalFlags}
                       onClick={handleToggleStrict}
                       className={`w-12 h-7 rounded-full ui-smooth p-1 shrink-0 shadow-inner disabled:opacity-60 ${
-                        keamananKetat ? 'bg-emerald-600' : 'bg-slate-300'
+                        keamananKetat ? 'bg-[#047857]' : 'bg-slate-300'
                       }`}
                     >
                       <span
@@ -939,7 +939,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       disabled={savingEvalFlags}
                       onClick={handleToggleKunci}
                       className={`w-12 h-7 rounded-full ui-smooth p-1 shrink-0 shadow-inner disabled:opacity-60 ${
-                        tampilkanKunci ? 'bg-indigo-600' : 'bg-slate-300'
+                        tampilkanKunci ? 'bg-[#2563EB]' : 'bg-slate-300'
                       }`}
                     >
                       <span
@@ -967,13 +967,13 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       max={100}
                       value={kktp}
                       onChange={(e) => setKktp(Number(e.target.value) || 0)}
-                      className="w-full px-3.5 py-2 text-sm font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-600 focus:bg-white"
+                      className="w-full px-3.5 py-2 text-sm font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#2563EB] focus:bg-white"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={savingEvalFlags}
-                    className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl disabled:opacity-50"
+                    className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-[#1D4ED8] rounded-xl disabled:opacity-50"
                   >
                     <Save className="w-3.5 h-3.5" />
                     <span>{savingEvalFlags ? 'Menyimpan...' : 'Simpan KKTP'}</span>
@@ -1061,7 +1061,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                           className={`text-[11px] font-bold mt-1.5 leading-tight tabular-nums truncate ${
                             isActive
                               ? card.extraLineActiveClass || 'text-teal-50'
-                              : card.extraLineIdleClass || 'text-[#0D9488]'
+                              : card.extraLineIdleClass || 'text-[#0F766E]'
                           }`}
                           title={card.extraLine}
                         >
@@ -1162,7 +1162,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           >
             <div className="lg:col-span-6 surface-card rounded-2xl p-6 space-y-5">
               <div className="flex items-center gap-2">
-                <KeyRound className="w-5 h-5 text-indigo-700" />
+                <KeyRound className="w-5 h-5 text-[#2563EB]" />
                 <h2 className="text-base font-bold text-slate-900">
                   Keamanan PIN &amp; Cadangan Data
                 </h2>
@@ -1183,7 +1183,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                     value={newPinKelas}
                     onChange={(e) => setNewPinKelas(e.target.value)}
                     placeholder="Kosongkan jika tidak diubah (min. 4 digit)"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-600 focus:bg-white"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#2563EB] focus:bg-white"
                   />
                 </div>
                 <div>
@@ -1200,13 +1200,13 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                     value={newPinMapel}
                     onChange={(e) => setNewPinMapel(e.target.value)}
                     placeholder="Kosongkan jika tidak diubah (min. 4 digit)"
-                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-600 focus:bg-white"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#2563EB] focus:bg-white"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={savingPin}
-                  className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-indigo-700 hover:bg-indigo-800 border border-indigo-600 rounded-xl disabled:opacity-50"
+                  className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-[#1D4ED8] rounded-xl disabled:opacity-50"
                 >
                   <KeyRound className="w-4 h-4" />
                   <span>{savingPin ? 'Menyimpan PIN...' : 'Simpan PIN Baru'}</span>
@@ -1297,7 +1297,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               <button
                 type="submit"
                 disabled={savingSettings}
-                className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl disabled:opacity-50"
+                className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-[#1D4ED8] rounded-xl disabled:opacity-50"
               >
                 <Save className="w-4 h-4" />
                 <span>{savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan Pengesahan'}</span>

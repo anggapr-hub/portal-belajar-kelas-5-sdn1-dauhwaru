@@ -873,9 +873,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'evaluasi'
                 ? isGuruMapel
-                  ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(13,148,136,0.3)]'
-                  : 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                  ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
+                  : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
             Rekap Nilai Evaluasi
@@ -886,9 +886,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             className={`tab-capsule inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'analisis'
                 ? isGuruMapel
-                  ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.3)]'
-                  : 'bg-[#4F46E5] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                  ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
+                  : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
@@ -902,9 +902,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'raport1' || section === 'raport2'
                 ? isGuruMapel
-                  ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(13,148,136,0.3)]'
-                  : 'bg-[#E11D48] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                  ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
+                  : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
             Rekap Raport
@@ -913,8 +913,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             aria-label="Pilih semester raport"
             value={section === 'raport2' ? 'raport2' : 'raport1'}
             onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
-            className={`px-3.5 py-2 text-xs sm:text-sm font-bold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
-              isGuruMapel ? 'focus:border-[#0D9488]' : 'focus:border-[#E11D48]'
+            className={`px-3.5 py-2 text-xs sm:text-sm font-bold bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
+              isGuruMapel ? 'focus:border-[#0F766E]' : 'focus:border-[#2563EB]'
             }`}
           >
             <option value="raport1">Semester 1</option>
@@ -930,7 +930,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               onClick={handleHitungUlangRaport}
               className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white border border-transparent rounded-xl disabled:opacity-50 ${
                 isGuruMapel
-                  ? 'bg-[#0D9488] hover:bg-[#0D9488]'
+                  ? 'bg-[#0F766E] hover:bg-[#115E59]'
                   : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
               }`}
             >
@@ -941,27 +941,23 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           <button
             type="button"
             onClick={handleExportExcel}
-            className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border rounded-xl ${
-              isGuruMapel
-                ? 'text-amber-950 bg-amber-100 border-amber-300 hover:bg-amber-200'
-                : 'text-emerald-900 bg-emerald-50 border-emerald-300 hover:bg-emerald-100'
-            }`}
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border border-[#CBD5E1] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F8FAFC] rounded-xl"
           >
-            <FileSpreadsheet className={`w-3.5 h-3.5 ${isGuruMapel ? 'text-[#0D9488]' : 'text-emerald-700'}`} />
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857]" />
             <span>Excel (.xlsx)</span>
           </button>
           <button
             type="button"
             onClick={handleExportCsv}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#334155] bg-white border border-[#CBD5E1] hover:bg-slate-50 rounded-xl"
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#059669]" />
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857]" />
             <span>CSV</span>
           </button>
           <button
             type="button"
             onClick={handleExportJson}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#334155] bg-white border border-[#CBD5E1] hover:bg-slate-50 rounded-xl"
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
           >
             <Download className="w-3.5 h-3.5 text-[#2563EB]" />
             <span>JSON</span>
@@ -969,29 +965,25 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#334155] bg-white border border-[#CBD5E1] hover:bg-slate-50 rounded-xl"
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
           >
-            <Printer className="w-3.5 h-3.5 text-[#4F46E5]" />
+            <Printer className="w-3.5 h-3.5 text-[#334155]" />
             <span>Cetak / PDF</span>
           </button>
           <button
             type="button"
             onClick={() => setShowKopPreview(true)}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#334155] bg-white border border-[#CBD5E1] hover:bg-slate-50 rounded-xl"
+            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
           >
-            <Eye className="w-3.5 h-3.5 text-[#7C3AED]" />
+            <Eye className="w-3.5 h-3.5 text-[#334155]" />
             <span>Pratinjau KOP</span>
           </button>
           <button
             type="button"
             onClick={handleDownloadDoc}
-            className={`btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white border border-transparent rounded-xl ${
-              isGuruMapel
-                ? 'bg-amber-950 hover:bg-amber-900'
-                : 'bg-[#0F172A] hover:bg-[#1E293B]'
-            }`}
+            className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
           >
-            <FileText className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5 text-[#334155]" />
             <span>Unduh Detail (.doc)</span>
           </button>
         </div>
@@ -1034,17 +1026,17 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 onClick={() => setFilterPendingEssay((prev) => !prev)}
                 className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold ${
                   filterPendingEssay
-                    ? 'bg-amber-600 text-white border-transparent shadow-[0_6px_16px_-4px_rgba(217,119,6,0.28)]'
-                    : 'bg-white text-amber-800 border-amber-300 shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-amber-50'
+                    ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A] shadow-[0_2px_6px_rgba(180,83,9,0.12)]'
+                    : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
                 }`}
               >
                 <span>Uraian Belum Diperiksa</span>
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums ${
                     filterPendingEssay
-                      ? 'bg-white/20 text-white'
+                      ? 'bg-[#FDE68A]/70 text-[#B45309]'
                       : pendingEssayCount > 0
-                      ? 'bg-amber-100 text-amber-900'
+                      ? 'bg-[#FFFBEB] text-[#B45309]'
                       : 'bg-slate-100 text-slate-600'
                   }`}
                 >
@@ -1114,7 +1106,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                               {row.Jenis_Tes} · {getMapelLabel(row.Mapel)} · {row.Paket_Soal}
                             </span>
                             {isPending && (
-                              <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                              <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309]">
                                 Menunggu Koreksi
                               </span>
                             )}
@@ -1130,10 +1122,10 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                           <td
                             className={`py-3 px-4 text-right font-mono font-bold tabular-nums ${
                               isPending
-                                ? 'text-amber-700'
+                                ? 'text-[#B45309]'
                                 : tuntas
-                                ? 'text-emerald-700'
-                                : 'text-amber-700'
+                                ? 'text-[#047857]'
+                                : 'text-[#B45309]'
                             }`}
                           >
                             {isPending ? (hasPg ? `${row.Skor} (Otomatis)` : '-') : row.Skor}
@@ -1145,8 +1137,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                                 onClick={() => openEssayGrading(row)}
                                 className={`btn-depth px-3.5 py-1.5 text-xs font-bold rounded-xl border ${
                                   isPending
-                                    ? 'text-amber-900 bg-amber-50 border-amber-300 hover:bg-amber-100'
-                                    : 'text-slate-800 bg-white border-slate-300 hover:bg-slate-50'
+                                    ? 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                                    : 'text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                                 }`}
                               >
                                 {isPending
@@ -1160,7 +1152,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                                 disabled={savingAction}
                                 onClick={() => handleDeleteEvaluasi(row)}
                                 title="Hapus hasil evaluasi"
-                                className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth disabled:opacity-50"
+                                className="p-2 rounded-xl text-slate-500 hover:text-[#B91C1C] hover:bg-[#FEF2F2] border border-transparent hover:border-[#FECACA] ui-smooth disabled:opacity-50"
                               >
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1189,11 +1181,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                       className={`ui-smooth w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-center justify-between ${
                         active
                           ? isGuruMapel
-                            ? 'bg-[#0D9488] text-white shadow-[0_6px_14px_-3px_rgba(13,148,136,0.4)]'
-                            : 'bg-indigo-700 text-white shadow-[0_6px_14px_-3px_rgba(67,56,202,0.4)]'
-                          : isGuruMapel
-                          ? 'hover:bg-[#F4F7F6] text-[#1E293B]'
-                          : 'hover:bg-slate-50 text-slate-800'
+                            ? 'bg-[#0F766E] text-white shadow-[0_6px_14px_-3px_rgba(15,118,110,0.3)]'
+                            : 'bg-[#2563EB] text-white shadow-[0_6px_14px_-3px_rgba(37,99,235,0.3)]'
+                          : 'hover:bg-[#F8FAFC] text-[#334155]'
                       }`}
                     >
                       <span className="truncate font-semibold">
@@ -1244,7 +1234,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                               disabled={savingAction}
                               onClick={() => handleDeleteEvaluasi(r)}
                               title="Hapus hasil evaluasi"
-                              className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth disabled:opacity-50 no-print"
+                              className="p-2 rounded-xl text-slate-500 hover:text-[#B91C1C] hover:bg-[#FEF2F2] border border-transparent hover:border-[#FECACA] ui-smooth disabled:opacity-50 no-print"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1291,10 +1281,10 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                                     title={`${d.pertanyaan}\nJawaban: ${d.jawabanSiswa || '-'}`}
                                     className={`w-6 h-6 rounded text-[11px] font-mono font-bold flex items-center justify-center ${
                                       d.benar === true
-                                        ? 'bg-emerald-100 text-emerald-800'
+                                        ? 'bg-[#ECFDF5] text-[#047857]'
                                         : d.benar === false
-                                        ? 'bg-rose-100 text-rose-800'
-                                        : 'bg-amber-100 text-amber-800'
+                                        ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                                        : 'bg-[#FFFBEB] text-[#B45309]'
                                     }`}
                                   >
                                     {d.benar === true ? 'B' : d.benar === false ? 'S' : 'U'}
@@ -1353,7 +1343,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 aria-label="Filter semester raport pada tabel"
                 value={section === 'raport2' ? 'raport2' : 'raport1'}
                 onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
-                className="px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#E11D48]"
+                className="px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#2563EB]"
               >
                 <option value="raport1">Semester 1</option>
                 <option value="raport2">Semester 2</option>
@@ -1362,7 +1352,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 aria-label="Filter ketuntasan raport"
                 value={filterRaportStatus}
                 onChange={(e) => setFilterRaportStatus(e.target.value as 'semua' | 'tuntas' | 'bimbingan')}
-                className="px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#E11D48]"
+                className="px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#2563EB]"
               >
                 <option value="semua">Semua Siswa</option>
                 <option value="tuntas">Tuntas (≥ {kktp})</option>
@@ -1419,7 +1409,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                             <td
                               key={m}
                               className={`py-3 px-3 text-right font-mono tabular-nums ${
-                                num !== null && num < kktp ? 'text-amber-700 font-semibold' : 'text-slate-700'
+                                num !== null && num < kktp ? 'text-[#B45309] font-semibold' : 'text-slate-700'
                               }`}
                             >
                               {num !== null && !Number.isNaN(num) ? num : '-'}
@@ -1508,8 +1498,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           </div>
           <div className="lg:col-span-3">
             <label className="block text-xs font-semibold text-slate-700 mb-1">Berkas (≤15 MB)</label>
-            <label className="flex items-center gap-2 px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-dashed border-slate-300 hover:border-blue-400 rounded-xl cursor-pointer truncate">
-              <Upload className="w-4 h-4 text-blue-600 shrink-0" />
+            <label className="flex items-center gap-2 px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-dashed border-[#CBD5E1] hover:border-[#2563EB] rounded-xl cursor-pointer truncate">
+              <Upload className="w-4 h-4 text-[#2563EB] shrink-0" />
               <span className="truncate text-slate-700">
                 {arsipFile ? arsipFile.name : 'Pilih PDF / Word / Excel'}
               </span>
@@ -1527,8 +1517,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               disabled={savingAction}
               className={`btn-depth w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-bold text-white rounded-xl disabled:opacity-50 ${
                 isGuruMapel
-                  ? 'bg-orange-600 hover:bg-orange-700'
-                  : 'bg-blue-700 hover:bg-blue-800'
+                  ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                  : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
               }`}
             >
               <Upload className="w-4 h-4" />
@@ -1562,7 +1552,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   <div className="min-w-0">
                     <p
                       className={`text-xs font-medium tabular-nums ${
-                        isGuruMapel ? 'text-[#0D9488]' : 'text-blue-700'
+                        isGuruMapel ? 'text-[#0F766E]' : 'text-[#2563EB]'
                       }`}
                     >
                       {doc.Tahun_Pelajaran} · {doc.Semester}
@@ -1577,11 +1567,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                         <button
                           type="button"
                           onClick={() => setPreviewArsipDoc(doc)}
-                          className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl ${
-                            isGuruMapel
-                              ? 'text-orange-800 bg-orange-50 hover:bg-orange-100 border-orange-200'
-                              : 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200'
-                          }`}
+                          className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border-[#CBD5E1]"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>Preview</span>
@@ -1592,8 +1578,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                           rel="noopener noreferrer"
                           className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white rounded-xl ${
                             isGuruMapel
-                              ? 'bg-orange-600 hover:bg-orange-700'
-                              : 'bg-blue-700 hover:bg-blue-800'
+                              ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                              : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
                           }`}
                         >
                           <span>Buka</span>
@@ -1606,7 +1592,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                       disabled={savingAction}
                       onClick={() => handleDeleteArsip(doc)}
                       title="Hapus arsip"
-                      className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth"
+                      className="p-2 rounded-xl text-slate-500 hover:text-[#B91C1C] hover:bg-[#FEF2F2] border border-transparent hover:border-[#FECACA] ui-smooth"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -1632,7 +1618,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           >
             <div className="px-6 py-4 border-b border-slate-200 flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold text-blue-700">
+                <p className="text-xs font-semibold text-[#2563EB]">
                   {gradingRow.Jenis_Tes} · {getMapelLabel(gradingRow.Mapel)} · {gradingRow.Semester} ·{' '}
                   {gradingRow.Paket_Soal}
                 </p>
@@ -1676,8 +1662,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 <span
                   className={`px-2.5 py-1 rounded-lg font-mono font-bold text-sm tabular-nums ${
                     gradingLiveSummary.finalScore >= kktp
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-amber-100 text-amber-800'
+                      ? 'bg-[#ECFDF5] text-[#047857]'
+                      : 'bg-[#FFFBEB] text-[#B45309]'
                   }`}
                 >
                   {gradingLiveSummary.finalScore}
@@ -1704,11 +1690,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                     key={itemKey}
                     className={`p-4 rounded-xl border space-y-2 ${
                       manual
-                        ? 'border-amber-200 bg-amber-50/40'
+                        ? 'border-[#FDE68A] bg-[#FFFBEB]/60'
                         : isFullAuto
-                        ? 'border-emerald-200 bg-emerald-50/40'
+                        ? 'border-[#A7F3D0] bg-[#ECFDF5]/60'
                         : isPartialAuto
-                        ? 'border-sky-200 bg-sky-50/40'
+                        ? 'border-[#CBD5E1] bg-[#F8FAFC]'
                         : 'border-slate-200 bg-slate-50/70'
                     }`}
                   >
@@ -1717,14 +1703,14 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                         Butir {idx + 1} · {getSoalTipeShortLabel(d.tipe)} · Bobot Maks: {bobot}
                       </p>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums border ${
                           manual
-                            ? 'bg-amber-100 text-amber-900'
+                            ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
                             : isFullAuto
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
                             : isPartialAuto
-                            ? 'bg-sky-100 text-sky-800'
-                            : 'bg-rose-100 text-rose-800'
+                            ? 'bg-[#F1F5F9] text-[#0F172A] border-[#CBD5E1]'
+                            : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
                         }`}
                       >
                         {manual
@@ -1771,7 +1757,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                               [itemKey]: Number(e.target.value),
                             }))
                           }
-                          className="w-24 px-2.5 py-1.5 text-sm font-mono font-bold bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                          className="w-24 px-2.5 py-1.5 text-sm font-mono font-bold bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#2563EB]"
                         />
                         <span className="text-xs text-slate-500 tabular-nums">
                           / {bobot} poin maksimal
@@ -1795,7 +1781,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   value={gradingCatatanGuru}
                   onChange={(e) => setGradingCatatanGuru(e.target.value)}
                   placeholder="Tulis umpan balik atau catatan koreksi untuk siswa..."
-                  className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white"
+                  className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-[#2563EB] focus:bg-white"
                 />
               </div>
             </div>
@@ -1818,8 +1804,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   onClick={handleSaveEssayGrade}
                   className={`btn-depth px-4 py-2 text-sm font-semibold text-white rounded-lg disabled:opacity-50 ${
                     isGuruMapel
-                      ? 'bg-orange-600 hover:bg-orange-700'
-                      : 'bg-emerald-700 hover:bg-emerald-800'
+                      ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                      : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
                   }`}
                 >
                   {savingAction ? 'Menyimpan...' : 'Simpan Hasil Koreksi'}
@@ -1911,7 +1897,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadDoc}
-                className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl"
+                className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl"
               >
                 <FileText className="w-4 h-4" />
                 <span>Unduh Detail (.doc)</span>
@@ -1935,7 +1921,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           >
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-blue-700">
+                <p className="text-xs font-semibold text-[#2563EB]">
                   {previewArsipDoc.Tahun_Pelajaran} · {previewArsipDoc.Semester}
                 </p>
                 <h3 className="text-base font-bold text-slate-900 truncate">
@@ -1950,8 +1936,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                     rel="noopener noreferrer"
                     className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white rounded-xl ${
                       isGuruMapel
-                        ? 'bg-[#0D9488] hover:bg-[#0F766E]'
-                        : 'bg-blue-700 hover:bg-blue-800'
+                        ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                        : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
                     }`}
                   >
                     <span>Buka di Drive</span>

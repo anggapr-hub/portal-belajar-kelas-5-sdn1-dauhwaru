@@ -476,8 +476,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             onClick={() => setSubTab('koreksi')}
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               subTab === 'koreksi'
-                ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.22)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
             Koreksi Kiriman Siswa ({deduplicatedHasil.length})
@@ -487,8 +487,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             onClick={() => setSubTab('kelola')}
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               subTab === 'kelola'
-                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.22)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
             Kelola Paket Soal GASING ({gasingSoal.length})
@@ -505,8 +505,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             }}
             className={`tab-capsule px-3.5 py-1.5 ${
               statusFilter === 'semua'
-                ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.22)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
             Semua ({deduplicatedHasil.length})
@@ -519,11 +519,11 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             }}
             className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 ${
               statusFilter === 'belum'
-                ? 'bg-[#B45309] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A] shadow-[0_2px_6px_rgba(180,83,9,0.12)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
-            <Clock className={`w-3.5 h-3.5 ${statusFilter === 'belum' ? 'text-white' : 'text-[#B45309]'}`} />
+            <Clock className="w-3.5 h-3.5 text-[#B45309]" />
             <span>Belum Dikoreksi: {belumDikoreksiCount}</span>
           </button>
           <button
@@ -534,11 +534,11 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             }}
             className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 ${
               statusFilter === 'sudah'
-                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0] shadow-[0_2px_6px_rgba(4,120,87,0.12)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
-            <CheckCircle2 className={`w-3.5 h-3.5 ${statusFilter === 'sudah' ? 'text-white' : 'text-[#059669]'}`} />
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#047857]" />
             <span>Sudah Dikoreksi: {sudahDikoreksiCount}</span>
           </button>
         </div>
@@ -594,7 +594,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                                 type="button"
                                 onClick={() => setGradingItem(item)}
                                 title={`Klik untuk melihat & mengoreksi lembar ${photoIdx + 1}`}
-                                className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0 hover:border-emerald-500 transition-colors flex items-center justify-center"
+                                className="relative w-12 h-12 rounded-lg overflow-hidden border border-[#CBD5E1] bg-slate-100 shrink-0 hover:border-[#0F766E] transition-colors flex items-center justify-center"
                               >
                                 <DriveImage
                                   src={fotoUrl}
@@ -615,13 +615,13 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                                 type="button"
                                 onClick={() => setGradingItem(item)}
                                 title={`Klik untuk melihat foto hasil koreksi guru${fotoKoreksiList.length > 1 ? ` lembar ${kIdx + 1}` : ''}`}
-                                className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-emerald-400 bg-emerald-50 shrink-0 hover:border-emerald-600 transition-colors flex items-center justify-center"
+                                className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-[#A7F3D0] bg-[#ECFDF5] shrink-0 hover:border-[#047857] transition-colors flex items-center justify-center"
                               >
                                 <DriveImage
                                   src={kUrl}
                                   alt={`Hasil koreksi ${namaSiswa || 'siswa'} ${kIdx + 1}`}
                                   className="w-full h-full object-cover"
-                                  fallback={<CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                                  fallback={<CheckCircle2 className="w-4 h-4 text-[#047857]" />}
                                 />
                               </button>
                             ))}
@@ -634,7 +634,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                                       href={toDriveFileOpenUrl(fotoUrl)}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline"
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-[#0F766E] hover:underline"
                                     >
                                       <span>
                                         {fotoSiswaList.length > 1
@@ -648,7 +648,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                                       key={`${item.ID_Gasing}-lnk-${photoIdx}`}
                                       type="button"
                                       onClick={() => setGradingItem(item)}
-                                      className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline text-left"
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-[#0F766E] hover:underline text-left"
                                     >
                                       <span>
                                         {fotoSiswaList.length > 1
@@ -668,21 +668,21 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                                     href={toDriveFileOpenUrl(kUrl)}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
-                                  >
-                                    <span>
-                                      {fotoKoreksiList.length > 1
-                                        ? `Hasil Coretan ${kIdx + 1}`
-                                        : 'Hasil Coretan'}
-                                    </span>
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                ) : (
-                                  <button
-                                    key={`${item.ID_Gasing}-klnk-${kIdx}`}
-                                    type="button"
-                                    onClick={() => setGradingItem(item)}
-                                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline text-left"
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline"
+                                    >
+                                      <span>
+                                        {fotoKoreksiList.length > 1
+                                          ? `Hasil Coretan ${kIdx + 1}`
+                                          : 'Hasil Coretan'}
+                                      </span>
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                  ) : (
+                                    <button
+                                      key={`${item.ID_Gasing}-klnk-${kIdx}`}
+                                      type="button"
+                                      onClick={() => setGradingItem(item)}
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-[#047857] hover:underline text-left"
                                   >
                                     <span>
                                       {fotoKoreksiList.length > 1
@@ -698,7 +698,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                         <td className="py-3 px-4">
                           {sudahDinilai ? (
                             <div>
-                              <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-700 tabular-nums">
+                              <span className="inline-flex items-center gap-1 font-mono font-bold text-[#047857] tabular-nums">
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 {item.Nilai_Guru}
                               </span>
@@ -709,7 +709,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                               )}
                             </div>
                           ) : (
-                            <span className="inline-flex items-center gap-1 text-xs text-amber-700 font-medium">
+                            <span className="inline-flex items-center gap-1 text-xs text-[#B45309] font-medium">
                               <Clock className="w-3.5 h-3.5" />
                               Belum Dikoreksi
                             </span>
@@ -720,7 +720,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                             <button
                               type="button"
                               onClick={() => setGradingItem(item)}
-                              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl"
+                              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#0F766E] hover:bg-[#115E59] border border-transparent rounded-xl"
                             >
                               <PenTool className="w-3.5 h-3.5" />
                               <span>{sudahDinilai ? 'Edit Koreksi' : 'Corat-Coret & Nilai'}</span>
@@ -730,7 +730,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                               disabled={saving}
                               onClick={() => handleDeleteHasilGasing(item)}
                               title="Hapus kiriman & file Drive"
-                              className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth disabled:opacity-50"
+                              className="p-2 rounded-xl text-slate-500 hover:text-[#B91C1C] hover:bg-[#FEF2F2] border border-transparent hover:border-[#FECACA] ui-smooth disabled:opacity-50"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -759,7 +759,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                 <button
                   type="button"
                   onClick={resetSoalForm}
-                  className="text-xs font-medium text-sky-700 hover:underline"
+                  className="text-xs font-medium text-[#0F766E] hover:underline"
                 >
                   Buat Baru
                 </button>
@@ -795,7 +795,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Judul Latihan <span className="text-rose-600">*</span>
+                Judul Latihan <span className="text-[#B91C1C]">*</span>
               </label>
               <input
                 type="text"
@@ -834,7 +834,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl disabled:opacity-50"
+              className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-bold text-white bg-[#0F766E] hover:bg-[#115E59] border border-transparent rounded-xl disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
               <span>
@@ -875,7 +875,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           setSelectedExportIds([]);
                         }
                       }}
-                      className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                      className="rounded border-[#CBD5E1] text-[#0F766E] focus:ring-[#0F766E]"
                     />
                     <span>Pilih Semua</span>
                   </label>
@@ -891,7 +891,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                       if (chosen.length === 0) return;
                       setExportModalPackages(chosen);
                     }}
-                    className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-[#0D9488] hover:bg-[#0F766E] border border-[#0F766E]"
+                    className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-[#0F766E] hover:bg-[#115E59] border border-transparent"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>
@@ -933,7 +933,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                             );
                           }}
                           aria-label={`Pilih paket ${pkg.Judul}`}
-                          className="mt-1 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0"
+                          className="mt-1 rounded border-[#CBD5E1] text-[#0F766E] focus:ring-[#0F766E] shrink-0"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -941,8 +941,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                             <span
                               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                                 isAktif
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                  : 'bg-slate-200/80 text-slate-700 border-slate-300'
+                                  ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                  : 'bg-slate-100 text-slate-600 border-[#CBD5E1]'
                               }`}
                             >
                               {isAktif ? (
@@ -957,13 +957,13 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           <p className="text-xs text-slate-600 mt-1 flex flex-wrap items-center gap-2">
                             <span>{parsed.length} butir soal</span>
                             {starCount > 0 && (
-                              <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                              <span className="inline-flex items-center gap-1 text-[#B45309] font-medium">
                                 <Star className="w-3 h-3 fill-current" />
                                 {starCount} tantangan
                               </span>
                             )}
                           </p>
-                          <p className={`text-[11px] mt-1 font-medium ${isAktif ? 'text-amber-700' : 'text-emerald-700'}`}>
+                          <p className={`text-[11px] mt-1 font-medium ${isAktif ? 'text-[#B45309]' : 'text-[#047857]'}`}>
                             {isAktif
                               ? 'Hasil koreksi disembunyikan di halaman siswa — nonaktifkan paket untuk merilis.'
                               : 'Hasil koreksi terbuka otomatis di halaman siswa — aktifkan untuk menyembunyikan.'}
@@ -976,7 +976,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           type="button"
                           onClick={() => setExportModalPackages([pkg])}
                           title="Unduh paket soal ini (TXT / JSON / Cetak PDF)"
-                          className="btn-depth inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border bg-[#F0FDFA] text-[#115E59] border-[#5EEAD4] hover:bg-[#CCFBF1]"
+                          className="btn-depth inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border bg-[#FFFFFF] text-[#0F172A] border-[#CBD5E1] hover:bg-[#F8FAFC]"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Unduh</span>
@@ -992,8 +992,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           }
                           className={`btn-depth px-2.5 py-1.5 rounded-xl text-xs font-bold border disabled:opacity-50 ${
                             isAktif
-                              ? 'bg-white text-slate-700 border-slate-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
-                              : 'bg-emerald-700 text-white border-emerald-600 hover:bg-emerald-800'
+                              ? 'bg-[#FFFFFF] text-[#0F172A] border-[#CBD5E1] hover:bg-[#FEF2F2] hover:text-[#B91C1C] hover:border-[#FECACA]'
+                              : 'bg-[#0F766E] text-white border-transparent hover:bg-[#115E59]'
                           }`}
                         >
                           {isToggling ? '...' : isAktif ? 'Nonaktifkan' : 'Aktifkan'}
@@ -1015,7 +1015,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                             }, 40);
                           }}
                           title="Edit paket GASING"
-                          className="p-2 rounded-lg text-slate-600 hover:text-sky-700 hover:bg-sky-50"
+                          className="p-2 rounded-lg text-slate-600 hover:text-[#0F766E] hover:bg-[#ECFDF5]"
                         >
                           <Edit3 className="w-4 h-4" />
                         </button>
@@ -1024,7 +1024,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                           onClick={() => handleDeleteGasingSoal(pkg)}
                           disabled={saving}
                           title="Hapus paket GASING"
-                          className="p-2 rounded-lg text-slate-600 hover:text-rose-700 hover:bg-rose-50"
+                          className="p-2 rounded-lg text-slate-600 hover:text-[#B91C1C] hover:bg-[#FEF2F2]"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

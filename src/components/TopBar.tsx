@@ -56,7 +56,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
             className={`lg:hidden shrink-0 p-2 rounded-xl border shadow-[0_2px_6px_rgba(15,23,42,0.18)] ui-smooth disabled:opacity-50 ${
               warmTheme
-                ? 'border-[#0D9488] bg-[#115E59] text-white hover:bg-[#0F766E]'
+                ? 'border-[#0F766E] bg-[#115E59] text-white hover:bg-[#0F766E]'
                 : 'border-[#334155] bg-[#1E293B] text-white hover:bg-[#334155]'
             }`}
           >
@@ -68,7 +68,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => handleNav('beranda')}
             disabled={examLocked}
             className={`inline-flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial text-sm sm:text-lg font-bold tracking-tight text-white whitespace-nowrap lg:shrink-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 rounded ui-smooth hover:opacity-90 disabled:opacity-60 ${
-              warmTheme ? 'focus-visible:outline-[#0D9488]' : 'focus-visible:outline-[#2563EB]'
+              warmTheme ? 'focus-visible:outline-[#0F766E]' : 'focus-visible:outline-[#2563EB]'
             }`}
           >
             <img
@@ -93,8 +93,8 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 ui-smooth focus-visible:outline-2 focus-visible:outline-offset-4 rounded disabled:opacity-50 ${
                   warmTheme
                     ? isActive
-                      ? 'text-white focus-visible:outline-[#0D9488]'
-                      : 'text-[#CCFBF1]/85 hover:text-white focus-visible:outline-[#0D9488]'
+                      ? 'text-white focus-visible:outline-[#0F766E]'
+                      : 'text-[#CCFBF1]/85 hover:text-white focus-visible:outline-[#0F766E]'
                     : isActive
                     ? 'text-white focus-visible:outline-[#2563EB]'
                     : 'text-[#CBD5E1] hover:text-white focus-visible:outline-[#2563EB]'
@@ -105,7 +105,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span
                     aria-hidden="true"
                     className={`absolute inset-x-0 -bottom-[13px] h-0.5 rounded-full ${
-                      warmTheme ? 'bg-[#0D9488]' : 'bg-[#2563EB]'
+                      warmTheme ? 'bg-[#0F766E]' : 'bg-[#2563EB]'
                     }`}
                   />
                 )}
@@ -123,7 +123,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label="Segarkan Data"
             className={`btn-depth inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-white border rounded-xl whitespace-nowrap shrink-0 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 ${
               warmTheme
-                ? 'bg-[#0D9488] hover:bg-[#0F766E] border-[#0F766E] focus-visible:outline-[#0D9488]'
+                ? 'bg-[#0F766E] hover:bg-[#115E59] border-[#0F766E]/60 focus-visible:outline-[#0F766E]'
                 : 'bg-[#2563EB] hover:bg-[#1D4ED8] border-[#1D4ED8] focus-visible:outline-[#2563EB]'
             }`}
           >
@@ -154,7 +154,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold border ui-smooth whitespace-nowrap ${
                   isActive
                     ? warmTheme
-                      ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(13,148,136,0.35)]'
+                      ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.35)]'
                       : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.35)]'
                     : warmTheme
                     ? 'bg-[#134E4A] text-[#F4F7F6] border-[#0F766E] hover:bg-[#0F766E]'

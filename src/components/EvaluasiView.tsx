@@ -766,7 +766,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           <div className="max-w-4xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2.5">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-[11px] sm:text-xs font-bold text-indigo-800 tabular-nums shrink-0">
+                <span className="px-2.5 py-0.5 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-[11px] sm:text-xs font-bold text-[#047857] tabular-nums shrink-0">
                   Soal {currentIdx + 1}/{preparedQuestions.length}
                 </span>
                 <span className="text-[11px] sm:text-xs font-bold text-slate-800 truncate">
@@ -776,7 +776,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               <div className="mt-1.5 flex items-center gap-2">
                 <div className="flex-1 h-1.5 rounded-full bg-slate-200 overflow-hidden max-w-[180px] sm:max-w-[240px]">
                   <div
-                    className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                    className="h-full rounded-full bg-[#0F766E] transition-all duration-300"
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
@@ -791,8 +791,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] sm:text-xs font-mono font-bold tabular-nums ${
                     remainingSeconds <= 300
-                      ? 'bg-rose-600 border-rose-700 text-white animate-pulse'
-                      : 'bg-slate-900 border-slate-800 text-white'
+                      ? 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C] animate-pulse'
+                      : 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
                   }`}
                 >
                   <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -803,8 +803,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 <span
                   className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold tabular-nums ${
                     violations > 0
-                      ? 'bg-rose-50 border-rose-200 text-rose-700'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      ? 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]'
+                      : 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
                   }`}
                   title="Batas pindah tab"
                 >
@@ -819,8 +819,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 aria-label="Navigasi nomor soal"
                 className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold ui-smooth ${
                   showQuickNav
-                    ? 'bg-blue-700 text-white border-blue-700'
-                    : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-50'
+                    ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E]'
+                    : 'bg-[#FFFFFF] text-[#0F172A] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                 }`}
               >
                 {showQuickNav ? (
@@ -844,7 +844,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   {strictMode && (
                     <span
                       className={`sm:hidden inline-flex items-center gap-1 font-bold ${
-                        violations > 0 ? 'text-rose-700' : 'text-emerald-700'
+                        violations > 0 ? 'text-[#B91C1C]' : 'text-[#047857]'
                       }`}
                     >
                       <ShieldAlert className="w-3.5 h-3.5" />
@@ -867,11 +867,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         className={`w-9 h-9 rounded-lg text-xs font-bold tabular-nums border ui-smooth ${
                           isAnswered
                             ? isCurrent
-                              ? 'bg-[#059669] text-white border-[#047857] ring-2 ring-[#2563EB]'
-                              : 'bg-[#059669] text-white border-[#047857]'
+                              ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] ring-2 ring-[#99F6E4]'
+                              : 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
                             : isCurrent
-                            ? 'bg-[#2563EB] text-white border-[#1D4ED8] ring-2 ring-[#93C5FD]'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                            ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] ring-2 ring-[#99F6E4]'
+                            : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                         }`}
                       >
                         {idx + 1}
@@ -887,8 +887,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         {/* Scrollable Exam Body (no fixed bottom bar blocking content) */}
         <div className="flex-1 w-full max-w-4xl mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-10">
           {remainingSeconds !== null && remainingSeconds > 0 && remainingSeconds <= 300 && (
-            <div className="mb-4 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-rose-800">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <div className="mb-4 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-[#B91C1C]">
+              <AlertTriangle className="w-4 h-4 text-[#B91C1C] shrink-0" />
               <span>
                 Sisa waktu kurang dari 5 menit ({formatCountdown(remainingSeconds)}). Jawaban akan terkirim otomatis saat waktu habis.
               </span>
@@ -898,7 +898,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           {/* Question Card */}
           <div ref={questionCardRef} className="surface-card rounded-2xl p-4 sm:p-8 mb-5 scroll-mt-24">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3.5 border-b border-slate-100">
-              <span className="px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-800 tabular-nums">
+              <span className="px-3 py-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-bold text-[#047857] tabular-nums">
                 Soal {currentIdx + 1}/{preparedQuestions.length} ·{' '}
                 {getSoalTipeLabel(currentQ.Tipe_Soal)}
               </span>
@@ -913,13 +913,13 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               const teksBacaan = currentItem.teksBacaan || resolveSoalTeksBacaan(currentQ);
               if (isWacanaEmpty(teksBacaan)) return null;
               return (
-                <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50/60 overflow-hidden">
-                  <div className="px-3.5 sm:px-4 py-2.5 bg-indigo-100/70 border-b border-indigo-200/80 flex items-center justify-between gap-3">
+                <div className="mb-5 rounded-xl border border-[#D8E2DF] bg-[#F4F7F6] overflow-hidden">
+                  <div className="px-3.5 sm:px-4 py-2.5 bg-[#ECFDF5]/80 border-b border-[#D8E2DF] flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2 min-w-0">
-                      <BookOpen className="w-4 h-4 text-indigo-700 shrink-0" />
+                      <BookOpen className="w-4 h-4 text-[#0F766E] shrink-0" />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-indigo-900">Teks Bacaan / Wacana</p>
-                        <p className="text-[11px] text-indigo-700/90">
+                        <p className="text-xs font-bold text-[#0F172A]">Teks Bacaan / Wacana</p>
+                        <p className="text-[11px] text-[#0F766E]">
                           Baca teks berikut sebelum menjawab pertanyaan ini.
                         </p>
                       </div>
@@ -927,7 +927,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setPassageExpanded((prev) => !prev)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-indigo-800 hover:bg-indigo-50 shrink-0 ui-smooth"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFFFF] border border-[#CBD5E1] text-[11px] font-bold text-[#0F172A] hover:bg-[#F8FAFC] shrink-0 ui-smooth"
                     >
                       <span>{passageExpanded ? 'Lipat Bacaan' : 'Baca Lengkap'}</span>
                       {passageExpanded ? (
@@ -980,7 +980,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       setAnswers((prev) => ({ ...prev, [currentUid]: e.target.value }))
                     }
                     placeholder="Tuliskan penjelasan jawaban Anda dengan lengkap..."
-                    className="w-full p-3.5 text-sm sm:text-base border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 bg-slate-50 focus:bg-white ui-smooth"
+                    className="w-full p-3.5 text-sm sm:text-base border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#0F766E] bg-slate-50 focus:bg-white ui-smooth"
                   />
                 </div>
               );
@@ -1003,7 +1003,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       setAnswers((prev) => ({ ...prev, [currentUid]: e.target.value }))
                     }
                     placeholder="Ketik jawaban singkat Anda..."
-                    className="w-full p-3.5 text-sm sm:text-base border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 bg-slate-50 focus:bg-white ui-smooth"
+                    className="w-full p-3.5 text-sm sm:text-base border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#0F766E] bg-slate-50 focus:bg-white ui-smooth"
                   />
                 </div>
               );
@@ -1015,7 +1015,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               );
               return (
                 <div className="space-y-3">
-                  <p className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2">
+                  <p className="text-xs font-semibold text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl px-3.5 py-2">
                     Pilihan Ganda Kompleks: Anda dapat memilih lebih dari satu jawaban yang benar.
                   </p>
                   {currentItem.options.map((opt) => {
@@ -1033,8 +1033,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         }}
                         className={`w-full text-left p-4 rounded-xl border ui-smooth flex items-start gap-3.5 ${
                           checked
-                            ? 'border-blue-600 bg-blue-50/90 text-slate-900 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.25)]'
-                            : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50 text-slate-800 shadow-xs'
+                            ? 'border-[#0F766E] bg-[#ECFDF5]/80 text-[#0F172A] shadow-[0_6px_16px_-4px_rgba(15,118,110,0.2)]'
+                            : 'border-[#CBD5E1] bg-[#FFFFFF] hover:border-[#0F766E]/60 hover:bg-[#F8FAFC] text-[#0F172A] shadow-xs'
                         }`}
                       >
                         <input
@@ -1042,11 +1042,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           checked={checked}
                           readOnly
                           tabIndex={-1}
-                          className="w-4 h-4 mt-1 rounded border-slate-300 text-blue-700 shrink-0 pointer-events-none"
+                          className="w-4 h-4 mt-1 rounded border-[#CBD5E1] text-[#0F766E] shrink-0 pointer-events-none"
                         />
                         <span
                           className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 ui-smooth ${
-                            checked ? 'bg-blue-700 text-white shadow-xs' : 'bg-slate-100 text-slate-700'
+                            checked ? 'bg-[#0F766E] text-[#FFFFFF] shadow-xs' : 'bg-[#F1F5F9] text-[#334155]'
                           }`}
                         >
                           {opt.displayLabel}
@@ -1071,7 +1071,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               };
               return (
                 <div className="space-y-3">
-                  <p className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2">
+                  <p className="text-xs font-semibold text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl px-3.5 py-2">
                     Tentukan <strong>Benar</strong> atau <strong>Salah</strong> untuk setiap pernyataan berikut.
                   </p>
                   {stmts.map((stmt, idx) => {
@@ -1093,8 +1093,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             onClick={() => setRowVal(idx, 'B')}
                             className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold border ui-smooth ${
                               picked === 'B'
-                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-400'
+                                ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] shadow-xs'
+                                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:border-[#0F766E]'
                             }`}
                           >
                             Benar
@@ -1104,8 +1104,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             onClick={() => setRowVal(idx, 'S')}
                             className={`px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold border ui-smooth ${
                               picked === 'S'
-                                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-rose-400'
+                                ? 'bg-[#B91C1C] text-[#FFFFFF] border-[#B91C1C] shadow-xs'
+                                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:border-[#B91C1C]'
                             }`}
                           >
                             Salah
@@ -1132,7 +1132,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               };
               return (
                 <div className="space-y-4">
-                  <p className="text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3.5 py-2">
+                  <p className="text-xs font-semibold text-[#047857] bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl px-3.5 py-2">
                     Pasangkan setiap pernyataan di <strong>Kolom Kiri</strong> dengan pilihan yang tepat di <strong>Kolom Kanan</strong>.
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
@@ -1155,7 +1155,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                               aria-label={`Pasangan untuk premis ${leftNo}`}
                               value={pairMap.get(leftNo) || ''}
                               onChange={(e) => updatePair(leftNo, e.target.value)}
-                              className="px-2.5 py-1.5 text-xs sm:text-sm font-semibold bg-slate-50 border border-indigo-200 rounded-lg text-indigo-900 shrink-0"
+                              className="px-2.5 py-1.5 text-xs sm:text-sm font-semibold bg-[#FFFFFF] border border-[#CBD5E1] rounded-lg text-[#0F172A] shrink-0"
                             >
                               <option value="">Pilih pasangan...</option>
                               {md.right.map((opt) => (
@@ -1175,7 +1175,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                         {md.right.map((opt) => (
                           <div key={opt.letter} className="flex items-start gap-2 text-sm text-slate-800">
-                            <span className="w-6 h-6 rounded bg-indigo-100 text-indigo-800 font-bold text-xs flex items-center justify-center shrink-0">
+                            <span className="w-6 h-6 rounded bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] font-bold text-xs flex items-center justify-center shrink-0">
                               {opt.letter}
                             </span>
                             <span className="leading-snug">{opt.text}</span>
@@ -1202,15 +1202,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       }
                       className={`w-full text-left p-4 rounded-xl border ui-smooth flex items-start gap-3.5 ${
                         selected
-                          ? 'border-blue-600 bg-blue-50/90 text-slate-900 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
-                          : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50 text-slate-800 shadow-xs'
+                          ? 'border-[#0F766E] bg-[#ECFDF5]/80 text-[#0F172A] shadow-[0_6px_16px_-4px_rgba(15,118,110,0.22)]'
+                          : 'border-[#CBD5E1] bg-[#FFFFFF] hover:border-[#0F766E]/60 hover:bg-[#F8FAFC] text-[#0F172A] shadow-xs'
                       }`}
                     >
                       <span
                         className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ui-smooth ${
                           selected
-                            ? 'bg-blue-700 text-white shadow-xs'
-                            : 'bg-slate-100 text-slate-700'
+                            ? 'bg-[#0F766E] text-[#FFFFFF] shadow-xs'
+                            : 'bg-[#F1F5F9] text-[#334155]'
                         }`}
                       >
                         {opt.displayLabel}
@@ -1230,15 +1230,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             <span>Navigasi Nomor Soal (klik nomor untuk lompat langsung):</span>
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded bg-[#059669] border border-[#047857] inline-block" />
+                <span className="w-3.5 h-3.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] inline-block" />
                 Sudah Dijawab
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-300 inline-block" />
+                <span className="w-3.5 h-3.5 rounded bg-[#FFFFFF] border border-[#CBD5E1] inline-block" />
                 Belum Dijawab
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded bg-[#2563EB] ring-2 ring-[#93C5FD] inline-block" />
+                <span className="w-3.5 h-3.5 rounded bg-[#0F766E] ring-2 ring-[#99F6E4] inline-block" />
                 Sedang Dibuka
               </span>
             </div>
@@ -1258,11 +1258,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     className={`w-10 h-10 rounded-xl text-xs font-bold tabular-nums border ui-smooth ${
                       isAnswered
                         ? isCurrent
-                          ? 'bg-[#059669] text-white border-[#047857] ring-2 ring-offset-2 ring-[#2563EB] shadow-md'
-                          : 'bg-[#059669] text-white border-[#047857] shadow-sm hover:bg-[#047857]'
+                          ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] ring-2 ring-offset-2 ring-[#99F6E4] shadow-md'
+                          : 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0] shadow-xs hover:bg-[#D1FAE5]'
                         : isCurrent
-                        ? 'bg-[#2563EB] text-white border-[#1D4ED8] ring-2 ring-offset-2 ring-[#93C5FD] shadow-md'
-                        : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200/80'
+                        ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] ring-2 ring-offset-2 ring-[#99F6E4] shadow-md'
+                        : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
                     }`}
                   >
                     {idx + 1}
@@ -1276,7 +1276,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 type="button"
                 disabled={currentIdx === 0}
                 onClick={() => goToQuestion(Math.max(0, currentIdx - 1))}
-                className="btn-depth px-4 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-40"
+                className="btn-depth px-4 py-2 text-sm font-semibold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl hover:bg-[#F8FAFC] disabled:opacity-40"
               >
                 Sebelumnya
               </button>
@@ -1285,7 +1285,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 <button
                   type="button"
                   onClick={() => goToQuestion(Math.min(preparedQuestions.length - 1, currentIdx + 1))}
-                  className="btn-depth px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 border border-blue-600 rounded-xl"
+                  className="btn-depth px-4 py-2 text-sm font-semibold text-[#FFFFFF] bg-[#0F766E] hover:bg-[#115E59] border border-transparent rounded-xl"
                 >
                   Berikutnya
                 </button>
@@ -1294,7 +1294,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   type="button"
                   disabled={submitting}
                   onClick={() => finishAndSubmitExam()}
-                  className="btn-depth inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 border border-emerald-600 rounded-xl disabled:opacity-60"
+                  className="btn-depth inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-[#FFFFFF] bg-[#0F766E] hover:bg-[#115E59] border border-transparent rounded-xl disabled:opacity-60"
                 >
                   <Send className="w-4 h-4" />
                   <span>{submitting ? 'Mengirim...' : 'Selesai & Kirim'}</span>
@@ -1314,7 +1314,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
       {!(activeTab === 'kerjakan' && lastResult !== null) && (
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
           <div>
-            <p className="text-xs font-bold tracking-wider uppercase text-[#2563EB] mb-1">
+            <p className="text-xs font-bold tracking-wider uppercase text-[#0F766E] mb-1">
               Evaluasi Pembelajaran Digital
             </p>
             <h1 className="font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] text-[#0F172A] leading-tight">
@@ -1336,8 +1336,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               }}
               className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
                 activeTab === 'kerjakan'
-                  ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#2563EB]/50 hover:text-[#0F172A]'
+                  ? 'bg-[#0F766E] text-[#FFFFFF] border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0F766E]/50 hover:text-[#0F172A]'
               }`}
             >
               Kerjakan Evaluasi
@@ -1352,8 +1352,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               }}
               className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
                 activeTab === 'hasil'
-                  ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                  : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#059669]/50 hover:text-[#0F172A]'
+                  ? 'bg-[#0F766E] text-[#FFFFFF] border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0F766E]/50 hover:text-[#0F172A]'
               }`}
             >
               Cek Hasil &amp; Nilai Saya
@@ -1381,14 +1381,14 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     <div
                       className={`surface-card rounded-2xl p-6 sm:p-8 max-w-2xl mx-auto text-center space-y-5 ${
                         isTuntas
-                          ? 'border-emerald-300 bg-emerald-50/90 shadow-[0_14px_32px_-10px_rgba(5,150,105,0.28)]'
-                          : 'border-rose-300 bg-rose-50/85 shadow-[0_14px_32px_-10px_rgba(225,29,72,0.22)]'
+                          ? 'border-[#A7F3D0] bg-[#ECFDF5] shadow-[0_14px_32px_-10px_rgba(4,120,87,0.18)]'
+                          : 'border-[#FECACA] bg-[#FEF2F2] shadow-[0_14px_32px_-10px_rgba(185,28,28,0.16)]'
                       }`}
                     >
                       <div className="space-y-1">
                         <p
                           className={`text-xs font-bold tracking-wider ${
-                            isTuntas ? 'text-emerald-800' : 'text-rose-800'
+                            isTuntas ? 'text-[#047857]' : 'text-[#B91C1C]'
                           }`}
                         >
                           Hasil Evaluasi
@@ -1406,7 +1406,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         </span>
                         <div
                           className={`text-5xl sm:text-6xl font-extrabold font-mono tabular-nums leading-none ${
-                            isTuntas ? 'text-emerald-700' : 'text-rose-700'
+                            isTuntas ? 'text-[#047857]' : 'text-[#B91C1C]'
                           }`}
                         >
                           {lastResult.skor}
@@ -1415,8 +1415,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           <span
                             className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs sm:text-sm font-bold border ${
                               isTuntas
-                                ? 'bg-emerald-600 text-white border-emerald-700'
-                                : 'bg-rose-600 text-white border-rose-700'
+                                ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                                : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
                             }`}
                           >
                             {isTuntas ? (
@@ -1428,7 +1428,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </span>
                           <span
                             className={`text-xs sm:text-sm font-semibold ${
-                              isTuntas ? 'text-emerald-800' : 'text-rose-800'
+                              isTuntas ? 'text-[#047857]' : 'text-[#B91C1C]'
                             }`}
                           >
                             {keteranganTuntas}
@@ -1460,7 +1460,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </p>
                           <p
                             className={`text-sm sm:text-base font-bold mt-0.5 ${
-                              isTuntas ? 'text-emerald-700' : 'text-rose-700'
+                              isTuntas ? 'text-[#047857]' : 'text-[#B91C1C]'
                             }`}
                           >
                             {statusRemidi}
@@ -1475,14 +1475,14 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             setActiveTab('hasil');
                             triggerBackgroundSync();
                           }}
-                          className="btn-depth px-5 py-2.5 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap"
+                          className="btn-depth px-5 py-2.5 text-sm font-bold text-[#FFFFFF] bg-[#0F766E] hover:bg-[#115E59] rounded-xl whitespace-nowrap"
                         >
                           Lihat di Cek Hasil &amp; Nilai Saya
                         </button>
                         <button
                           type="button"
                           onClick={() => setLastResult(null)}
-                          className="btn-depth px-4 py-2.5 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl whitespace-nowrap"
+                          className="btn-depth px-4 py-2.5 text-sm font-semibold text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl whitespace-nowrap"
                         >
                           Tutup Ringkasan
                         </button>
@@ -1491,24 +1491,24 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   );
                 })()
               ) : (
-                <div className="surface-card rounded-2xl border-emerald-300 bg-emerald-50/90 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_12px_28px_-8px_rgba(5,150,105,0.28)]">
+                <div className="surface-card rounded-2xl border-[#A7F3D0] bg-[#ECFDF5]/80 p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-[0_12px_28px_-8px_rgba(15,118,110,0.2)]">
                   <div className="flex items-center gap-4">
-                    <div className="p-3 rounded-xl bg-emerald-600 text-white shadow-sm shrink-0">
+                    <div className="p-3 rounded-xl bg-[#0F766E] text-[#FFFFFF] shadow-sm shrink-0">
                       <Award className="w-6 h-6" />
                     </div>
                     <div>
-                      <p className="text-xs font-bold text-emerald-800">
+                      <p className="text-xs font-bold text-[#047857]">
                         Evaluasi Selesai · {lastResult.idHasil}
                       </p>
                       <div className="flex flex-wrap items-center gap-3 mt-1">
                         {lastResult.hasUraian && lastResult.totalPG === 0 ? (
-                          <h2 className="text-lg font-bold text-amber-800">
+                          <h2 className="text-lg font-bold text-[#B45309]">
                             Menunggu Koreksi Guru
                           </h2>
                         ) : (
                           <h2 className="text-xl font-bold text-slate-900">
                             {lastResult.hasUraian ? 'Skor Otomatis Sementara:' : 'Skor Akhir:'}{' '}
-                            <span className="font-mono tabular-nums text-emerald-800">
+                            <span className="font-mono tabular-nums text-[#047857]">
                               {lastResult.skor}
                             </span>
                           </h2>
@@ -1520,7 +1520,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           </span>
                         )}
                         {lastResult.hasUraian && (
-                          <span className="text-xs font-semibold text-amber-800 tabular-nums">
+                          <span className="text-xs font-semibold text-[#B45309] tabular-nums">
                             · {lastResult.totalNonPg} soal Uraian / manual Menunggu Koreksi Guru
                           </span>
                         )}
@@ -1534,14 +1534,14 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         setActiveTab('hasil');
                         triggerBackgroundSync();
                       }}
-                      className="btn-depth px-4 py-2 text-sm font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl whitespace-nowrap"
+                      className="btn-depth px-4 py-2 text-sm font-bold text-[#FFFFFF] bg-[#0F766E] hover:bg-[#115E59] rounded-xl whitespace-nowrap"
                     >
                       Lihat di Daftar Nilai
                     </button>
                     <button
                       type="button"
                       onClick={() => setLastResult(null)}
-                      className="btn-depth px-4 py-2 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl whitespace-nowrap"
+                      className="btn-depth px-4 py-2 text-sm font-semibold text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl whitespace-nowrap"
                     >
                       Tutup Ringkasan
                     </button>
@@ -1550,10 +1550,10 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               )}
 
               {showAnswerKey && lastResult.detailJawaban.length > 0 && (
-                <div className="surface-card rounded-2xl p-5 sm:p-6 border-indigo-200/90 shadow-[0_12px_28px_-8px_rgba(67,56,202,0.16)] space-y-4">
+                <div className="surface-card rounded-2xl p-5 sm:p-6 border-[#CBD5E1] shadow-[0_12px_28px_-8px_rgba(15,23,42,0.08)] space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#0F766E] text-[#FFFFFF] flex items-center justify-center shrink-0">
                         <KeyRound className="w-4 h-4" />
                       </div>
                       <div>
@@ -1584,12 +1584,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           key={`${item.idSoal}-${idx}`}
                           className={`rounded-xl border p-4 space-y-2 ${
                             isPendingItem
-                              ? 'bg-amber-50/50 border-amber-200'
+                              ? 'bg-[#FFFBEB] border-[#FDE68A]'
                               : item.benar
-                              ? 'bg-emerald-50/60 border-emerald-200'
+                              ? 'bg-[#ECFDF5] border-[#A7F3D0]'
                               : skorVal > 0
-                              ? 'bg-sky-50/50 border-sky-200'
-                              : 'bg-rose-50/50 border-rose-200'
+                              ? 'bg-[#F8FAFC] border-[#CBD5E1]'
+                              : 'bg-[#FEF2F2] border-[#FECACA]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
@@ -1599,12 +1599,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             <span
                               className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                                 isPendingItem
-                                  ? 'bg-amber-100 text-amber-800'
+                                  ? 'bg-[#FFFBEB] text-[#B45309]'
                                   : item.benar
-                                  ? 'bg-emerald-100 text-emerald-800'
+                                  ? 'bg-[#ECFDF5] text-[#047857]'
                                   : skorVal > 0
-                                  ? 'bg-sky-100 text-sky-800'
-                                  : 'bg-rose-100 text-rose-800'
+                                  ? 'bg-[#F1F5F9] text-[#0F172A]'
+                                  : 'bg-[#FEF2F2] text-[#B91C1C]'
                               }`}
                             >
                               {isPendingItem
@@ -1627,7 +1627,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                               </span>
                               {ansOptText ? ` (${ansOptText})` : ''}
                             </p>
-                            <p className="text-indigo-900">
+                            <p className="text-[#0F766E]">
                               <span className="font-semibold">Kunci Jawaban:</span>{' '}
                               <span className="font-mono font-bold">
                                 {item.kunciJawaban
@@ -1650,7 +1650,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
             >
             {/* Left column: Test & Mapel Setup */}
-            <div className="lg:col-span-7 surface-card rounded-2xl p-6 space-y-6 border-[#BFDBFE] shadow-[0_10px_24px_-6px_rgba(37,99,235,0.18)]">
+            <div className="lg:col-span-7 surface-card rounded-2xl p-6 space-y-6 border-[#D8E2DF] shadow-[0_10px_24px_-6px_rgba(15,118,110,0.08)]">
               <div>
                 <h2 className="text-base font-bold text-slate-900 mb-3">
                   1. Pilih Mata Pelajaran &amp; Paket Soal
@@ -1671,7 +1671,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         setSelectedMapel(e.target.value);
                         triggerBackgroundSync();
                       }}
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white"
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:border-[#0F766E] focus:bg-white"
                     >
                       {(daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST).map((m) => (
                         <option key={m} value={m}>
@@ -1693,7 +1693,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       value={selectedPaketKey}
                       onChange={(e) => setSelectedPaketKey(e.target.value)}
                       disabled={availablePaketGroups.length === 0}
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-blue-600 focus:bg-white disabled:opacity-60"
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:border-[#0F766E] focus:bg-white disabled:opacity-60"
                     >
                       {availablePaketGroups.length === 0 ? (
                         <option value="">Belum ada paket soal aktif</option>
@@ -1712,14 +1712,14 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-4 p-3.5 rounded-xl bg-blue-50/70 border border-blue-200/80 flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-blue-900">
+                <div className="mt-4 p-3.5 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-[#047857]">
                   <span className="tabular-nums">
                     Soal Aktif: {paketQuestions.length} butir
                     {selectedPaketGroup ? ` · ${semester} · ${jenisTes}` : ''}
                   </span>
                   <div className="flex flex-wrap items-center gap-3 tabular-nums">
-                    <span className="inline-flex items-center gap-1 text-blue-900">
-                      <Clock className="w-3.5 h-3.5 text-blue-700" />
+                    <span className="inline-flex items-center gap-1 text-[#047857]">
+                      <Clock className="w-3.5 h-3.5 text-[#0F766E]" />
                       {selectedDurasiMenit > 0
                         ? `Durasi: ${selectedDurasiMenit} menit`
                         : 'Durasi: Tanpa batas waktu'}
@@ -1731,7 +1731,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             </div>
 
             {/* Right column: Identity, Token & Security */}
-            <div className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-5 border-indigo-200/80 shadow-[0_12px_30px_-10px_rgba(67,56,202,0.16)]">
+            <div className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-5 border-[#D8E2DF] shadow-[0_12px_30px_-10px_rgba(15,118,110,0.08)]">
               <div>
                 <h2 className="text-base font-bold text-slate-900 mb-3">
                   2. Identitas Siswa
@@ -1752,7 +1752,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       value={namaSiswa}
                       onChange={(e) => setNamaSiswa(e.target.value)}
                       placeholder="Contoh: Ni Putu Ayu Lestari"
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white"
+                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:border-[#0F766E] focus:bg-white"
                     />
                   </div>
 
@@ -1772,7 +1772,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         value={noAbsen}
                         onChange={(e) => setNoAbsen(e.target.value)}
                         placeholder="Contoh: 12"
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 tabular-nums focus:outline-none focus:border-indigo-500 focus:bg-white"
+                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 tabular-nums focus:outline-none focus:border-[#0F766E] focus:bg-white"
                       />
                     </div>
                     <div>
@@ -1788,7 +1788,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         value={nisn}
                         onChange={(e) => setNisn(e.target.value)}
                         placeholder="10 digit NISN"
-                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-mono tabular-nums focus:outline-none focus:border-indigo-500 focus:bg-white"
+                        className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 font-mono tabular-nums focus:outline-none focus:border-[#0F766E] focus:bg-white"
                       />
                     </div>
                   </div>
@@ -1802,7 +1802,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         aria-label="Tanggal lahir"
                         value={tglLahir}
                         onChange={(e) => setTglLahir(e.target.value)}
-                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500"
+                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:border-[#0F766E]"
                       >
                         <option value="">Tgl</option>
                         {Array.from({ length: 31 }, (_, i) => String(i + 1)).map((d) => (
@@ -1815,7 +1815,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         aria-label="Bulan lahir"
                         value={blnLahir}
                         onChange={(e) => setBlnLahir(e.target.value)}
-                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500"
+                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:border-[#0F766E]"
                       >
                         <option value="">Bulan</option>
                         {BULAN_INDO.map((b) => (
@@ -1828,7 +1828,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         aria-label="Tahun lahir"
                         value={thnLahir}
                         onChange={(e) => setThnLahir(e.target.value)}
-                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500"
+                        className="px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:border-[#0F766E]"
                       >
                         <option value="">Tahun</option>
                         {Array.from({ length: 12 }, (_, i) => String(2019 - i)).map((y) => (
@@ -1847,11 +1847,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   htmlFor="eval-token"
                   className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1.5"
                 >
-                  <Lock className="w-3.5 h-3.5 text-amber-600" />
+                  <Lock className="w-3.5 h-3.5 text-[#B45309]" />
                   <span>
                     3. Token Evaluasi{' '}
                     {tokenRequired ? (
-                      <span className="text-rose-600">* (Wajib dari Guru)</span>
+                      <span className="text-[#B91C1C]">* (Wajib dari Guru)</span>
                     ) : (
                       <span className="text-slate-500">(Opsional / Belum Diatur Guru)</span>
                     )}
@@ -1868,19 +1868,19 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       ? 'Masukkan token evaluasi dari guru'
                       : 'Masukkan token jika diberikan guru'
                   }
-                  className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-indigo-500 focus:bg-white"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-[#CBD5E1] rounded-xl text-slate-900 focus:outline-none focus:border-[#0F766E] focus:bg-white"
                 />
               </div>
 
               {/* Concise Security Indicator */}
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex items-center justify-between gap-2">
                 <span className="font-semibold text-slate-800 flex items-center gap-1.5">
-                  <Maximize2 className="w-3.5 h-3.5 text-indigo-700" />
+                  <Maximize2 className="w-3.5 h-3.5 text-[#0F766E]" />
                   Mode Keamanan Ketat
                 </span>
                 <span
                   className={`font-bold ${
-                    strictMode ? 'text-indigo-700' : 'text-slate-500'
+                    strictMode ? 'text-[#047857]' : 'text-slate-500'
                   }`}
                 >
                   {strictMode ? 'Aktif · Fullscreen & Acak' : 'Nonaktif'}
@@ -1890,7 +1890,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               <button
                 type="submit"
                 disabled={paketQuestions.length === 0}
-                className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-transparent rounded-xl disabled:opacity-50"
+                className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-[#FFFFFF] bg-[#0F766E] hover:bg-[#115E59] border border-transparent rounded-xl disabled:opacity-50"
               >
                 <ClipboardCheck className="w-4 h-4" />
                 <span>Mulai Kerjakan Evaluasi</span>
@@ -1910,7 +1910,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 value={searchResultQuery}
                 onChange={(e) => setSearchResultQuery(e.target.value)}
                 placeholder="Cari nama siswa, no. absen, atau NISN..."
-                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white"
+                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#0F766E] focus:bg-white"
               />
             </div>
 
@@ -1919,7 +1919,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 aria-label="Filter jenis tes"
                 value={filterResultJenis}
                 onChange={(e) => setFilterResultJenis(e.target.value)}
-                className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl text-slate-700 shadow-xs"
+                className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl text-[#334155] shadow-xs"
               >
                 <option value="Semua">Semua Jenis Tes</option>
                 {JENIS_TES_OPTIONS.map((j) => (
@@ -1933,7 +1933,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 aria-label="Filter mata pelajaran"
                 value={filterResultMapel}
                 onChange={(e) => setFilterResultMapel(e.target.value)}
-                className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-slate-200 rounded-xl text-slate-700 shadow-xs"
+                className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl text-[#334155] shadow-xs"
               >
                 <option value="Semua">Semua Mapel</option>
                 {(daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST).map((m) => (
@@ -1947,7 +1947,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
           {filteredHasil.length === 0 ? (
             <div className="surface-card rounded-2xl p-10 text-center">
-              <Clock className="w-10 h-10 text-blue-300 mx-auto mb-3" />
+              <Clock className="w-10 h-10 text-[#0F766E]/50 mx-auto mb-3" />
               <h2 className="text-lg font-bold text-slate-900 mb-1">Belum ada hasil evaluasi</h2>
               <p className="text-sm text-slate-600">
                 Nilai ulangan siswa akan tampil otomatis di sini.
@@ -1988,7 +1988,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                               (d.benar === null || d.benar === undefined)
                           ));
                       return (
-                        <tr key={row.ID_Hasil} className="hover:bg-blue-50/40 ui-smooth">
+                        <tr key={row.ID_Hasil} className="hover:bg-[#F4F7F6] ui-smooth">
                           <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
                             {formatWaktuIndo(row.Waktu)}
                           </td>
@@ -2019,10 +2019,10 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             <span
                               className={`inline-flex items-center gap-1.5 text-xs font-bold ${
                                 hasPendingEssay
-                                  ? 'text-amber-700'
+                                  ? 'text-[#B45309]'
                                   : tuntas
-                                  ? 'text-emerald-700'
-                                  : 'text-rose-700'
+                                  ? 'text-[#047857]'
+                                  : 'text-[#B91C1C]'
                               }`}
                             >
                               {hasPendingEssay ? (
@@ -2056,7 +2056,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setReviewRow(row)}
-                                  className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-xl"
+                                  className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                   <span>Lihat Kunci</span>
@@ -2081,7 +2081,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               <div className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
                   <div>
-                    <p className="text-xs font-bold text-indigo-700 uppercase">
+                    <p className="text-xs font-bold text-[#0F766E] uppercase">
                       Kunci Jawaban · {reviewRow.Jenis_Tes} · {getMapelLabel(reviewRow.Mapel)}
                     </p>
                     <h3 className="text-lg font-bold text-slate-900">
@@ -2100,7 +2100,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
                 <div className="p-6 overflow-y-auto space-y-3">
                   {reviewRow.Catatan_Guru && (
-                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-indigo-950">
+                    <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5 text-xs text-[#047857]">
                       <span className="font-bold">Catatan Guru:</span> {reviewRow.Catatan_Guru}
                     </div>
                   )}
@@ -2122,12 +2122,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         key={`${item.idSoal}-${idx}`}
                         className={`rounded-xl border p-4 space-y-2 ${
                           !isItemGraded
-                            ? 'bg-amber-50/50 border-amber-200'
+                            ? 'bg-[#FFFBEB] border-[#FDE68A]'
                             : item.benar
-                            ? 'bg-emerald-50/60 border-emerald-200'
+                            ? 'bg-[#ECFDF5] border-[#A7F3D0]'
                             : skorVal > 0
-                            ? 'bg-sky-50/50 border-sky-200'
-                            : 'bg-rose-50/50 border-rose-200'
+                            ? 'bg-[#F8FAFC] border-[#CBD5E1]'
+                            : 'bg-[#FEF2F2] border-[#FECACA]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -2137,12 +2137,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                           <span
                             className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                               !isItemGraded
-                                ? 'bg-amber-100 text-amber-800'
+                                ? 'bg-[#FFFBEB] text-[#B45309]'
                                 : item.benar
-                                ? 'bg-emerald-100 text-emerald-800'
+                                ? 'bg-[#ECFDF5] text-[#047857]'
                                 : skorVal > 0
-                                ? 'bg-sky-100 text-sky-800'
-                                : 'bg-rose-100 text-rose-800'
+                                ? 'bg-[#F1F5F9] text-[#0F172A]'
+                                : 'bg-[#FEF2F2] text-[#B91C1C]'
                             }`}
                           >
                             {!isItemGraded
@@ -2161,7 +2161,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             </span>
                             {ansOptText ? ` (${ansOptText})` : ''}
                           </p>
-                          <p className="text-indigo-900">
+                          <p className="text-[#0F766E]">
                             <span className="font-semibold">Kunci Jawaban:</span>{' '}
                             <span className="font-mono font-bold">
                               {item.kunciJawaban || 'Belum dicantumkan'}

@@ -427,7 +427,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
       {/* Header & Capsule Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
         <div className="flex items-center gap-3.5">
-          <div className="w-14 h-12 rounded-xl bg-white border-2 border-[#0D9488] p-1.5 shadow-[0_6px_14px_-4px_rgba(13,148,136,0.22)] flex items-center justify-center shrink-0">
+          <div className="w-14 h-12 rounded-xl bg-white border-2 border-[#0F766E] p-1.5 shadow-[0_6px_14px_-4px_rgba(15,118,110,0.18)] flex items-center justify-center shrink-0">
             <img
               src="/assets/aistudio/Logo_Gasing_4cf24f85.jpg"
               alt="Logo Matematika GASING"
@@ -435,7 +435,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
             />
           </div>
           <div>
-            <p className="text-xs font-bold tracking-wider uppercase text-[#0D9488] mb-0.5">
+            <p className="text-xs font-bold tracking-wider uppercase text-[#0F766E] mb-0.5">
               Numerasi Kelas 5 · Gampang, Asik &amp; Menyenangkan
             </p>
             <h1 className="font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] text-[#0F172A] leading-tight">
@@ -452,8 +452,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
             onClick={() => setActiveTab('latihan')}
             className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
               activeTab === 'latihan'
-                ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0D9488]/50 hover:text-[#0F172A]'
+                ? 'bg-[#0F766E] text-[#FFFFFF] border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0F766E]/50 hover:text-[#0F172A]'
             }`}
           >
             Kerjakan Latihan
@@ -465,8 +465,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
             onClick={() => setActiveTab('hasil')}
             className={`tab-capsule px-5 py-2.5 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 ${
               activeTab === 'hasil'
-                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
-                : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#059669]/50 hover:text-[#0F172A]'
+                ? 'bg-[#0F766E] text-[#FFFFFF] border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:border-[#0F766E]/50 hover:text-[#0F172A]'
             }`}
           >
             Cek Hasil GASING
@@ -478,17 +478,17 @@ export const GasingView: React.FC<GasingViewProps> = ({
         <div key="gasing-latihan" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
           {/* Left: Paket selector & Questions */}
           <div className="lg:col-span-7 space-y-5">
-            <div className="surface-card rounded-2xl p-5 space-y-4 border-[#5EEAD4] shadow-[0_10px_24px_-6px_rgba(13,148,136,0.22)]">
+            <div className="surface-card rounded-2xl p-5 space-y-4 border-[#D8E2DF] shadow-[0_10px_24px_-6px_rgba(15,118,110,0.08)]">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-base font-bold text-[#0F172A]">Pilih Paket Latihan</h2>
-                <span className="px-2.5 py-1 rounded-full bg-[#F0FDFA] border border-[#5EEAD4] text-[11px] font-bold text-[#0D9488] tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[11px] font-bold text-[#047857] tabular-nums">
                   {activePackages.length} Paket Aktif
                 </span>
               </div>
 
               {activePackages.length === 0 ? (
-                <div className="p-8 text-center rounded-xl bg-[#F0FDFA] border border-[#5EEAD4]">
-                  <Calculator className="w-8 h-8 text-[#0D9488] mx-auto mb-2" />
+                <div className="p-8 text-center rounded-xl bg-[#F4F7F6] border border-[#D8E2DF]">
+                  <Calculator className="w-8 h-8 text-[#0F766E] mx-auto mb-2" />
                   <p className="text-sm font-bold text-[#0F172A]">Belum ada paket GASING aktif</p>
                   <p className="text-xs text-[#475569] mt-1">
                     Guru dapat mengaktifkan atau menambahkan paket melalui Panel Guru.
@@ -514,8 +514,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
                         }}
                         className={`ui-smooth text-left p-4 rounded-xl border ${
                           selected
-                            ? 'border-[#0D9488] bg-[#F0FDFA] shadow-[0_8px_18px_-4px_rgba(13,148,136,0.26)]'
-                            : 'border-[#CBD5E1] bg-white hover:border-[#5EEAD4] hover:bg-[#F0FDFA]/50 shadow-[0_2px_6px_rgba(15,23,42,0.06)]'
+                            ? 'border-[#0F766E] bg-[#ECFDF5]/80 shadow-[0_8px_18px_-4px_rgba(15,118,110,0.16)]'
+                            : 'border-[#CBD5E1] bg-[#FFFFFF] hover:border-[#0F766E]/60 hover:bg-[#F8FAFC] shadow-[0_2px_6px_rgba(15,23,42,0.06)]'
                         }`}
                       >
                         <p className="text-xs font-mono font-medium text-[#475569] mb-1">
@@ -534,7 +534,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 <div className="pb-4 mb-5 border-b border-slate-100">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-mono font-bold text-amber-700 mb-1">
+                      <p className="text-xs font-mono font-bold text-[#B45309] mb-1">
                         Paket {getGasingPackageId(currentPaket) || '-'}
                       </p>
                       <h3 className="text-xl font-bold text-slate-900 break-words">
@@ -544,17 +544,17 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowExportModal(true)}
-                      className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#115E59] bg-[#F0FDFA] hover:bg-[#CCFBF1] border border-[#5EEAD4] shrink-0"
+                      className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#CBD5E1] shrink-0"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5 text-[#0F766E]" />
                       <span>Unduh Paket Soal</span>
                     </button>
                   </div>
                   {currentInstruksi && (
-                    <div className="mt-3.5 rounded-xl bg-[#F0FDFA] border border-[#5EEAD4] px-4 py-3 flex items-start gap-2.5 text-left">
-                      <Info className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
+                    <div className="mt-3.5 rounded-xl bg-[#ECFDF5]/60 border border-[#A7F3D0] px-4 py-3 flex items-start gap-2.5 text-left">
+                      <Info className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
                       <div className="min-w-0">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0D9488] mb-0.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#047857] mb-0.5">
                           Petunjuk Latihan
                         </p>
                         <p className="text-xs sm:text-sm text-[#0F172A] leading-relaxed whitespace-pre-line">
@@ -578,22 +578,22 @@ export const GasingView: React.FC<GasingViewProps> = ({
                           key={q.nomor}
                           className={`p-4 rounded-xl border flex items-start gap-3.5 ${
                             isStar
-                              ? 'bg-amber-50/80 border-amber-300 shadow-xs'
+                              ? 'bg-[#FFFBEB] border-[#FDE68A] shadow-xs'
                               : 'bg-slate-50/80 border-slate-200'
                           }`}
                         >
                           <span
                             className={`w-7 h-7 rounded-lg text-xs font-bold tabular-nums flex items-center justify-center shrink-0 ${
                               isStar
-                                ? 'bg-amber-500 text-white shadow-xs'
-                                : 'bg-slate-800 text-white'
+                                ? 'bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A] shadow-xs'
+                                : 'bg-[#0F766E] text-[#FFFFFF]'
                             }`}
                           >
                             {isStar ? <Star className="w-4 h-4 fill-current" /> : q.nomor}
                           </span>
                           <div className="flex-1 min-w-0">
                             {isStar && (
-                              <p className="text-xs font-bold text-amber-800 mb-0.5">
+                              <p className="text-xs font-bold text-[#B45309] mb-0.5">
                                 ★ Soal Tantangan
                               </p>
                             )}
@@ -613,7 +613,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
           {/* Right: Photo upload form */}
           <form
             onSubmit={handleSubmitGasing}
-            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-5 border-emerald-200/80 shadow-[0_12px_28px_-10px_rgba(5,150,105,0.16)]"
+            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-5 border-[#D8E2DF] shadow-[0_12px_28px_-10px_rgba(15,118,110,0.08)]"
           >
             <div>
               <h2 className="text-base font-bold text-slate-900">
@@ -639,7 +639,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                   value={namaSiswa}
                   onChange={(e) => setNamaSiswa(e.target.value)}
                   placeholder="Contoh: I Made Arya Putra"
-                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:bg-white"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#0F766E] focus:bg-white"
                 />
               </div>
 
@@ -648,7 +648,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                   htmlFor="gasing-absen"
                   className="block text-xs font-semibold text-slate-700 mb-1"
                 >
-                  No. Absen <span className="text-rose-600">*</span>
+                  No. Absen <span className="text-[#B91C1C]">*</span>
                 </label>
                 <input
                   id="gasing-absen"
@@ -658,24 +658,24 @@ export const GasingView: React.FC<GasingViewProps> = ({
                   value={noAbsen}
                   onChange={(e) => setNoAbsen(e.target.value)}
                   placeholder="Contoh: 5"
-                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl tabular-nums focus:outline-none focus:border-emerald-500 focus:bg-white"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl tabular-nums focus:outline-none focus:border-[#0F766E] focus:bg-white"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <span className="block text-xs font-semibold text-slate-700">
-                    Foto Hasil Pekerjaan <span className="text-rose-600">*</span>
+                    Foto Hasil Pekerjaan <span className="text-[#B91C1C]">*</span>
                   </span>
                   {selectedFiles.length > 0 && (
-                    <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                    <span className="text-[11px] font-bold text-[#047857] tabular-nums">
                       {selectedFiles.length} foto terpilih
                     </span>
                   )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-emerald-300/90 rounded-xl bg-emerald-50/40 hover:bg-emerald-50/80 hover:border-emerald-500 ui-smooth cursor-pointer text-center">
-                    <Camera className="w-6 h-6 text-emerald-700 mb-1.5" />
+                  <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-[#A7F3D0] rounded-xl bg-[#ECFDF5]/50 hover:bg-[#ECFDF5] hover:border-[#0F766E] ui-smooth cursor-pointer text-center">
+                    <Camera className="w-6 h-6 text-[#0F766E] mb-1.5" />
                     <span className="text-xs sm:text-sm font-bold text-slate-800">
                       Ambil Foto Kamera
                     </span>
@@ -690,8 +690,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
                       className="sr-only"
                     />
                   </label>
-                  <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-teal-300/90 rounded-xl bg-teal-50/40 hover:bg-teal-50/80 hover:border-teal-500 ui-smooth cursor-pointer text-center">
-                    <ImageIcon className="w-6 h-6 text-teal-700 mb-1.5" />
+                  <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-[#CBD5E1] rounded-xl bg-[#F4F7F6] hover:bg-[#ECFDF5]/50 hover:border-[#0F766E] ui-smooth cursor-pointer text-center">
+                    <ImageIcon className="w-6 h-6 text-[#0F766E] mb-1.5" />
                     <span className="text-xs sm:text-sm font-bold text-slate-800">
                       Pilih dari Galeri
                     </span>
@@ -744,7 +744,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
             <button
               type="submit"
               disabled={submitting || !currentPaket}
-              className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-[#0D9488] hover:bg-[#0F766E] border border-transparent rounded-xl disabled:opacity-50"
+              className="btn-depth w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-[#FFFFFF] bg-[#0F766E] hover:bg-[#115E59] border border-transparent rounded-xl disabled:opacity-50"
             >
               <Upload className="w-4 h-4" />
               <span>
@@ -768,15 +768,15 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Cari nama siswa, absen, atau kode paket..."
-                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:bg-white"
+                className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#0F766E] focus:bg-white"
               />
             </div>
             <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
-              <span className="px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold">
+              <span className="px-3 py-1.5 rounded-full bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] font-bold">
                 Belum Dikoreksi:{' '}
                 {deduplicatedHasil.filter((h) => String(h.Nilai_Guru ?? '').trim() === '').length}
               </span>
-              <span className="px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+              <span className="px-3 py-1.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] font-bold">
                 Sudah Dikoreksi:{' '}
                 {deduplicatedHasil.filter((h) => String(h.Nilai_Guru ?? '').trim() !== '').length}
               </span>
@@ -832,20 +832,20 @@ export const GasingView: React.FC<GasingViewProps> = ({
                         <div className="text-right shrink-0">
                           {sudahDinilai ? (
                             isPaketAktif ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-bold text-[#047857]">
                                 <EyeOff className="w-3.5 h-3.5" />
                                 <span>Sudah Dikoreksi · Menunggu Paket Ditutup</span>
                               </span>
                             ) : (
-                              <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
-                                <p className="text-[11px] font-semibold text-emerald-800">Nilai Guru</p>
-                                <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 leading-none mt-0.5">
+                              <div className="px-3 py-1.5 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0]">
+                                <p className="text-[11px] font-semibold text-[#047857]">Nilai Guru</p>
+                                <p className="text-2xl font-bold font-mono tabular-nums text-[#047857] leading-none mt-0.5">
                                   {nilaiStr}
                                 </p>
                               </div>
                             )
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFBEB] border border-[#FDE68A] text-xs font-bold text-[#B45309]">
                               <Clock className="w-3.5 h-3.5" />
                               Menunggu Koreksi
                             </span>
@@ -861,8 +861,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
                       )}
 
                       {!isPaketAktif && fotoKoreksi && (
-                        <div className="mb-3 rounded-xl overflow-hidden border border-emerald-200 bg-emerald-50/40 p-2 space-y-2">
-                          <p className="text-[11px] font-bold text-emerald-800">
+                        <div className="mb-3 rounded-xl overflow-hidden border border-[#A7F3D0] bg-[#ECFDF5]/40 p-2 space-y-2">
+                          <p className="text-[11px] font-bold text-[#047857]">
                             Pratinjau Hasil Koreksi Guru{fotoKoreksiList.length > 1 ? ` (${fotoKoreksiList.length} Lembar)` : ''}:
                           </p>
                           <div className={fotoKoreksiList.length > 1 ? 'grid grid-cols-1 sm:grid-cols-2 gap-2' : ''}>
@@ -881,7 +881,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                   })
                                 }
                                 title="Ketuk untuk memperbesar foto hasil koreksi"
-                                className="w-full block rounded-lg overflow-hidden bg-white hover:opacity-95 focus-visible:outline-2 focus-visible:outline-emerald-600 cursor-zoom-in"
+                                className="w-full block rounded-lg overflow-hidden bg-white hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[#0F766E] cursor-zoom-in"
                               >
                                 <DriveImage
                                   src={kUrl}
@@ -912,7 +912,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                 href={toDriveFileOpenUrl(fotoUrl)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                                className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl hover:bg-[#F8FAFC]"
                               >
                                 <ImageIcon className="w-3.5 h-3.5" />
                                 <span>
@@ -934,7 +934,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                     zoom: 1,
                                   })
                                 }
-                                className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50"
+                                className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl hover:bg-[#F8FAFC]"
                               >
                                 <ImageIcon className="w-3.5 h-3.5" />
                                 <span>
@@ -956,7 +956,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                   zoom: 1,
                                 })
                               }
-                              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 border border-emerald-600 rounded-xl hover:bg-emerald-800 cursor-pointer"
+                              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#FFFFFF] bg-[#0F766E] border border-transparent rounded-xl hover:bg-[#115E59] cursor-pointer"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Lihat Foto Koreksi Guru</span>
@@ -1040,9 +1040,9 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     href={toDriveFileOpenUrl(lightboxData.urls[lightboxData.activeIdx])}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl hover:bg-[#F8FAFC]"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-3.5 h-3.5 text-[#0F766E]" />
                     <span className="hidden sm:inline">Buka di Tab Baru</span>
                     <span className="sm:hidden">Tab Baru</span>
                   </a>
@@ -1051,7 +1051,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setLightboxData(null)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-xl"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
                 >
                   <X className="w-3.5 h-3.5" />
                   <span>Tutup</span>
@@ -1070,8 +1070,8 @@ export const GasingView: React.FC<GasingViewProps> = ({
                     }
                     className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
                       lightboxData.activeIdx === uIdx
-                        ? 'bg-emerald-700 text-white'
-                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100'
+                        ? 'bg-[#0F766E] text-[#FFFFFF]'
+                        : 'bg-[#FFFFFF] text-[#334155] border border-[#CBD5E1] hover:bg-[#F8FAFC]'
                     }`}
                   >
                     Lembar {uIdx + 1}
@@ -1104,7 +1104,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
                           href={toDriveFileOpenUrl(lightboxData.urls[lightboxData.activeIdx])}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-700 rounded-xl hover:bg-emerald-800"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#FFFFFF] bg-[#0F766E] rounded-xl hover:bg-[#115E59]"
                         >
                           <span>Buka File di Google Drive</span>
                           <ExternalLink className="w-3.5 h-3.5" />
