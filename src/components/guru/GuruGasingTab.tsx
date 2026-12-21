@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Download,
   Edit3,
   ExternalLink,
   Image as ImageIcon,
@@ -39,13 +40,15 @@ import {
   resolveGasingNoAbsen,
   toDriveFileOpenUrl,
 } from '../../services/gasApi';
-import { GasingSoalItem, HasilGasingItem } from '../../types';
+import { GasingSoalItem, HasilGasingItem, PengaturanData } from '../../types';
 import { DriveImage } from '../DriveImage';
+import { GasingExportModal } from '../GasingExportModal';
 import { GasingAnnotationModal } from './GasingAnnotationModal';
 
 interface GuruGasingTabProps {
   gasingSoal: GasingSoalItem[];
   hasilGasing: HasilGasingItem[];
+  pengaturan?: PengaturanData;
   onGasingSoalChange?: (
     updater: GasingSoalItem[] | ((prev: GasingSoalItem[]) => GasingSoalItem[])
   ) => void;
@@ -59,6 +62,7 @@ interface GuruGasingTabProps {
 export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   gasingSoal,
   hasilGasing,
+  pengaturan,
   onGasingSoalChange,
   onHasilGasingChange,
   onRefreshData,
@@ -69,6 +73,8 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
   const [saving, setSaving] = useState(false);
   const [togglingPkgId, setTogglingPkgId] = useState<string | null>(null);
   const [editingGasingId, setEditingGasingId] = useState<string | null>(null);
+  const [selectedExportIds, setSelectedExportIds] = useState<string[]>([]);
+  const [exportModalPackages, setExportModalPackages] = useState<GasingSoalItem[] | null>(null);
   const gasingFormRef = useRef<HTMLFormElement>(null);
 
   // Soal GASING form
@@ -842,13 +848,60 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
           </form>
 
           <div className="lg:col-span-7 surface-card rounded-2xl p-6">
-            <div className="mb-4">
-              <h2 className="text-base font-bold text-slate-900">
-                Daftar Paket Soal GASING ({gasingSoal.length})
-              </h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Menonaktifkan paket otomatis membuka hasil koreksinya ke halaman siswa; mengaktifkannya kembali menyembunyikan hasilnya.
-              </p>
+            <div className="mb-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Daftar Paket Soal GASING ({gasingSoal.length})
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                  Menonaktifkan paket otomatis membuka hasil koreksinya ke halaman siswa; mengaktifkannya kembali menyembunyikan hasilnya.
+                </p>
+              </div>
+              {gasingSoal.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer select-none px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100">
+                    <input
+                      type="checkbox"
+                      checked={
+                        gasingSoal.length > 0 &&
+                        selectedExportIds.length === gasingSoal.length
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedExportIds(
+                            gasingSoal.map((p, i) => getGasingPackageId(p) || `idx-${i}`)
+                          );
+                        } else {
+                          setSelectedExportIds([]);
+                        }
+                      }}
+                      className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                    />
+                    <span>Pilih Semua</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const chosen =
+                        selectedExportIds.length > 0
+                          ? gasingSoal.filter((p, i) =>
+                              selectedExportIds.includes(getGasingPackageId(p) || `idx-${i}`)
+                            )
+                          : gasingSoal;
+                      if (chosen.length === 0) return;
+                      setExportModalPackages(chosen);
+                    }}
+                    className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-[#0D9488] hover:bg-[#0F766E] border border-[#0F766E]"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      {selectedExportIds.length > 0
+                        ? `Unduh Paket Terpilih (${selectedExportIds.length})`
+                        : `Unduh Semua Paket (${gasingSoal.length})`}
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
             {gasingSoal.length === 0 ? (
               <p className="text-sm text-slate-500 py-8 text-center">Belum ada paket soal GASING.</p>
@@ -856,49 +909,78 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
               <div className="divide-y divide-slate-100">
                 {gasingSoal.map((pkg, idx) => {
                   const pkgId = getGasingPackageId(pkg);
+                  const selectKey = pkgId || `idx-${idx}`;
+                  const isChecked = selectedExportIds.includes(selectKey);
                   const rawSoal = extractGasingRawSoal(pkg);
                   const parsed = parseGasingQuestions(rawSoal);
                   const starCount = parsed.filter((q) => q.tipe === 'tantangan').length;
                   const isAktif = isSoalStatusAktif(pkg.Status);
                   const isToggling = togglingPkgId === pkgId;
                   return (
-                    <div key={`${pkgId || 'gasing'}-${idx}`} className="py-4 flex items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 mb-1">
-                          <span className="text-xs font-mono text-slate-500">{pkgId || '-'}</span>
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                              isAktif
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                : 'bg-slate-200/80 text-slate-700 border-slate-300'
-                            }`}
-                          >
-                            {isAktif ? (
-                              <CheckCircle2 className="w-3 h-3" />
-                            ) : (
-                              <PauseCircle className="w-3 h-3" />
-                            )}
-                            <span>{isAktif ? 'Aktif' : 'Tidak Aktif'}</span>
-                          </span>
-                        </div>
-                        <h3 className="text-sm font-bold text-slate-900">{pkg.Judul}</h3>
-                        <p className="text-xs text-slate-600 mt-1 flex items-center gap-2">
-                          <span>{parsed.length} butir soal</span>
-                          {starCount > 0 && (
-                            <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
-                              <Star className="w-3 h-3 fill-current" />
-                              {starCount} tantangan
+                    <div
+                      key={`${pkgId || 'gasing'}-${idx}`}
+                      className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) => {
+                            setSelectedExportIds((prev) =>
+                              e.target.checked
+                                ? Array.from(new Set([...prev, selectKey]))
+                                : prev.filter((k) => k !== selectKey)
+                            );
+                          }}
+                          aria-label={`Pilih paket ${pkg.Judul}`}
+                          className="mt-1 rounded border-slate-300 text-teal-700 focus:ring-teal-600 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 mb-1">
+                            <span className="text-xs font-mono text-slate-500">{pkgId || '-'}</span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                isAktif
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                  : 'bg-slate-200/80 text-slate-700 border-slate-300'
+                              }`}
+                            >
+                              {isAktif ? (
+                                <CheckCircle2 className="w-3 h-3" />
+                              ) : (
+                                <PauseCircle className="w-3 h-3" />
+                              )}
+                              <span>{isAktif ? 'Aktif' : 'Tidak Aktif'}</span>
                             </span>
-                          )}
-                        </p>
-                        <p className={`text-[11px] mt-1 font-medium ${isAktif ? 'text-amber-700' : 'text-emerald-700'}`}>
-                          {isAktif
-                            ? 'Hasil koreksi disembunyikan di halaman siswa — nonaktifkan paket untuk merilis.'
-                            : 'Hasil koreksi terbuka otomatis di halaman siswa — aktifkan untuk menyembunyikan.'}
-                        </p>
+                          </div>
+                          <h3 className="text-sm font-bold text-slate-900 break-words">{pkg.Judul}</h3>
+                          <p className="text-xs text-slate-600 mt-1 flex flex-wrap items-center gap-2">
+                            <span>{parsed.length} butir soal</span>
+                            {starCount > 0 && (
+                              <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                                <Star className="w-3 h-3 fill-current" />
+                                {starCount} tantangan
+                              </span>
+                            )}
+                          </p>
+                          <p className={`text-[11px] mt-1 font-medium ${isAktif ? 'text-amber-700' : 'text-emerald-700'}`}>
+                            {isAktif
+                              ? 'Hasil koreksi disembunyikan di halaman siswa — nonaktifkan paket untuk merilis.'
+                              : 'Hasil koreksi terbuka otomatis di halaman siswa — aktifkan untuk menyembunyikan.'}
+                          </p>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setExportModalPackages([pkg])}
+                          title="Unduh paket soal ini (TXT / JSON / Cetak PDF)"
+                          className="btn-depth inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border bg-[#F0FDFA] text-[#115E59] border-[#5EEAD4] hover:bg-[#CCFBF1]"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Unduh</span>
+                        </button>
                         <button
                           type="button"
                           disabled={isToggling || saving}
@@ -963,6 +1045,15 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
           saving={saving}
           onClose={() => setGradingItem(null)}
           onSubmit={handleAnnotationSubmit}
+        />
+      )}
+
+      {exportModalPackages && (
+        <GasingExportModal
+          packages={exportModalPackages}
+          pengaturan={pengaturan}
+          onClose={() => setExportModalPackages(null)}
+          onNotify={onNotify}
         />
       )}
     </div>

@@ -39,28 +39,44 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <div
-      className={`no-print sticky top-0 z-40 backdrop-blur-md border-b shadow-[0_4px_18px_-6px_rgba(15,23,42,0.08)] ${
+      className={`no-print sticky top-0 z-40 overflow-x-clip backdrop-blur-md border-b shadow-[0_4px_18px_-6px_rgba(15,23,42,0.08)] ${
         warmTheme
           ? 'bg-[#fffbeb]/92 border-amber-300/80'
           : 'bg-white/88 border-slate-200/80'
       }`}
     >
       {/* Strict 3-zone top bar */}
-      <header className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-        {/* Zone 1: Single-line brand title with school logo */}
-        <button
-          type="button"
-          onClick={() => handleNav('beranda')}
-          disabled={examLocked}
-          className="inline-flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-600 rounded ui-smooth hover:opacity-85 disabled:opacity-60"
-        >
-          <img
-            src="/assets/aistudio/LOGO_SDN_1_DAUH_WARU_7d80db6c.png"
-            alt="Logo SD Negeri 1 Dauh Waru"
-            className="w-8 h-8 object-contain shrink-0"
-          />
-          <span>SD NEGERI 1 DAUH WARU</span>
-        </button>
+      <header className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
+        {/* Zone 1: Left group with mobile menu toggle + school logo & title */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            disabled={examLocked}
+            aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+            className={`lg:hidden shrink-0 p-2 rounded-xl border shadow-[0_2px_6px_rgba(15,23,42,0.06)] ui-smooth disabled:opacity-50 ${
+              warmTheme
+                ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-slate-50'
+            }`}
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNav('beranda')}
+            disabled={examLocked}
+            className="inline-flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial text-sm sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap lg:shrink-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-600 rounded ui-smooth hover:opacity-85 disabled:opacity-60"
+          >
+            <img
+              src="/assets/aistudio/LOGO_SDN_1_DAUH_WARU_7d80db6c.png"
+              alt="Logo SD Negeri 1 Dauh Waru"
+              className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0"
+            />
+            <span className="truncate">SD NEGERI 1 DAUH WARU</span>
+          </button>
+        </div>
 
         {/* Zone 2: Concise single-line navigation links */}
         <nav aria-label="Navigasi utama" className="hidden lg:flex items-center gap-6">
@@ -96,34 +112,22 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: Single primary action on desktop + mobile toggle */}
+        {/* Zone 3: Single primary action */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onRefresh}
             disabled={syncStatus === 'syncing' || examLocked}
-            className={`btn-depth inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold text-white border rounded-xl whitespace-nowrap shrink-0 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+            aria-label="Segarkan Data"
+            className={`btn-depth inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-white border rounded-xl whitespace-nowrap shrink-0 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 ${
               warmTheme
                 ? 'bg-[#C2410C] hover:bg-[#9A3412] border-[#9A3412] focus-visible:outline-[#C2410C]'
                 : 'bg-[#0F172A] hover:bg-[#1E293B] border-[#0F172A] focus-visible:outline-[#0F172A]'
             }`}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-            <span>Segarkan Data</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen((v) => !v)}
-            disabled={examLocked}
-            aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
-            className={`lg:hidden p-2 rounded-xl border shadow-[0_2px_6px_rgba(15,23,42,0.06)] ui-smooth disabled:opacity-50 ${
-              warmTheme
-                ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-slate-50'
-            }`}
-          >
-            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            <span className="sm:hidden">Segarkan</span>
+            <span className="hidden sm:inline">Segarkan Data</span>
           </button>
         </div>
       </header>

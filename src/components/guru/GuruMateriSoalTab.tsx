@@ -77,6 +77,7 @@ import {
 } from '../../utils/materiDocxParser';
 import { DriveImage } from '../DriveImage';
 import { GuruBulkImportSoalModal } from './GuruBulkImportSoalModal';
+import { GuruExportSoalModal } from './GuruExportSoalModal';
 
 interface GuruMateriSoalTabProps {
   mode: 'materi' | 'soal';
@@ -141,7 +142,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [filterSemesterMateri, setFilterSemesterMateri] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
   const [filterSemesterSoal, setFilterSemesterSoal] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
   const [filterPaketKey, setFilterPaketKey] = useState<string>('ALL');
+  const [filterJenisTes, setFilterJenisTes] = useState<string>('ALL');
+  const [filterStatusSoal, setFilterStatusSoal] = useState<'ALL' | 'Aktif' | 'Nonaktif'>('ALL');
   const [filterTipeSoal, setFilterTipeSoal] = useState<'ALL' | SoalTipeDropdownValue>('ALL');
+  const [showExportSoalModal, setShowExportSoalModal] = useState(false);
   const [togglingPaketKey, setTogglingPaketKey] = useState<string | null>(null);
   const [togglingSoalId, setTogglingSoalId] = useState<string | null>(null);
   const [durasiDrafts, setDurasiDrafts] = useState<Record<string, string>>({});
@@ -365,17 +369,26 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
   const displayedSoal = useMemo(() => {
     return filteredSoal.filter((item) => {
+      const jenis = (normalizeJenisTes(item.Jenis_Tes) || 'UH').toUpperCase();
+      const paket = normalizePaketSoal(item.Paket_Soal);
       if (filterPaketKey !== 'ALL') {
-        const jenis = (normalizeJenisTes(item.Jenis_Tes) || 'UH').toUpperCase();
-        const paket = normalizePaketSoal(item.Paket_Soal);
         if (`${jenis}::${paket}` !== filterPaketKey) return false;
+      }
+      if (filterJenisTes !== 'ALL' && jenis !== filterJenisTes.toUpperCase()) {
+        return false;
+      }
+      if (filterStatusSoal === 'Aktif' && !isSoalStatusAktif(item.Status)) {
+        return false;
+      }
+      if (filterStatusSoal === 'Nonaktif' && isSoalStatusAktif(item.Status)) {
+        return false;
       }
       if (filterTipeSoal !== 'ALL' && !isPackageFilterMatch(item.Tipe_Soal, filterTipeSoal)) {
         return false;
       }
       return true;
     });
-  }, [filteredSoal, filterPaketKey, filterTipeSoal]);
+  }, [filteredSoal, filterPaketKey, filterJenisTes, filterStatusSoal, filterTipeSoal]);
 
   const resetMateriForm = (overrideSemester?: 'Semester 1' | 'Semester 2') => {
     setEditingMateriId(null);
@@ -3082,6 +3095,28 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 </h2>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
+                    aria-label="Filter jenis tes"
+                    value={filterJenisTes}
+                    onChange={(e) => setFilterJenisTes(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                  >
+                    <option value="ALL">Semua Jenis</option>
+                    <option value="UH">UH</option>
+                    <option value="STS">STS</option>
+                    <option value="SAS">SAS</option>
+                    <option value="SAT">SAT</option>
+                  </select>
+                  <select
+                    aria-label="Filter status soal"
+                    value={filterStatusSoal}
+                    onChange={(e) => setFilterStatusSoal(e.target.value as 'ALL' | 'Aktif' | 'Nonaktif')}
+                    className="px-2.5 py-1.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+                  >
+                    <option value="ALL">Semua Status</option>
+                    <option value="Aktif">Aktif</option>
+                    <option value="Nonaktif">Nonaktif</option>
+                  </select>
+                  <select
                     aria-label="Filter tipe soal"
                     value={filterTipeSoal}
                     onChange={(e) => setFilterTipeSoal(e.target.value as 'ALL' | SoalTipeDropdownValue)}
@@ -3094,6 +3129,18 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => setShowExportSoalModal(true)}
+                    className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl ${
+                      isGuruMapel
+                        ? 'text-white bg-[#C2410C] border-[#9A3412] hover:bg-[#9A3412]'
+                        : 'text-white bg-emerald-700 border-emerald-600 hover:bg-emerald-800'
+                    }`}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Unduh Soal &amp; Kunci</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowBulkImportModal(true)}
@@ -3337,6 +3384,29 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         }}
         onNotify={onNotify}
       />
+
+      {showExportSoalModal && (
+        <GuruExportSoalModal
+          soal={soal}
+          allowedMapel={mapelOptions}
+          isGuruMapel={isGuruMapel}
+          pengaturan={pengaturan}
+          initialMapel={selectedMapel}
+          initialSemester={filterSemesterSoal}
+          initialJenisTes={
+            filterPaketKey !== 'ALL'
+              ? filterPaketKey.split('::')[0] || filterJenisTes
+              : filterJenisTes
+          }
+          initialPaketSoal={
+            filterPaketKey !== 'ALL' ? filterPaketKey.split('::')[1] || 'ALL' : 'ALL'
+          }
+          initialStatus={filterStatusSoal}
+          initialTipe={filterTipeSoal}
+          onClose={() => setShowExportSoalModal(false)}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 };

@@ -1,5 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Download, ExternalLink, Eye, FileText, Folder, Link as LinkIcon, Trash2, Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Download,
+  ExternalLink,
+  Eye,
+  FileText,
+  Folder,
+  Link as LinkIcon,
+  Loader2,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   ADMIN_CATEGORIES,
   DEFAULT_MAPEL_LIST,
@@ -28,13 +40,154 @@ function isLikelyImageDoc(doc: AdministrasiDocItem): boolean {
   return /\.(jpg|jpeg|png|gif|webp|bmp|svg)(?:$|\?)/i.test(url) || /\.(jpg|jpeg|png|gif|webp)$/i.test(title);
 }
 
-function getDriveDownloadUrl(rawUrl?: string): string {
-  if (!rawUrl) return '';
-  const id = extractGoogleDriveId(rawUrl);
-  if (id) {
-    return `https://drive.google.com/uc?export=download&id=${id}`;
+interface DirectDownloadMeta {
+  downloadUrl: string;
+  openUrl: string;
+  fileName: string;
+  kind: 'gdoc' | 'gsheet' | 'gslide' | 'gdrive' | 'data' | 'external' | 'missing';
+  formatLabel: string;
+}
+
+function sanitizeDownloadFileName(rawTitle: string, fallbackExt = ''): string {
+  const cleaned = String(rawTitle || 'dokumen-administrasi')
+    .replace(/[\\/:*?"<>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 90);
+  const base = cleaned || 'dokumen-administrasi';
+  if (!fallbackExt) return base;
+  return base.toLowerCase().endsWith(fallbackExt.toLowerCase()) ? base : `${base}${fallbackExt}`;
+}
+
+function getDirectDownloadMeta(rawUrl?: string, title?: string): DirectDownloadMeta {
+  const url = String(rawUrl || '').trim();
+  const safeTitle = String(title || 'dokumen-administrasi').trim();
+  if (!url) {
+    return {
+      downloadUrl: '',
+      openUrl: '',
+      fileName: sanitizeDownloadFileName(safeTitle),
+      kind: 'missing',
+      formatLabel: '',
+    };
   }
-  return toDriveFileOpenUrl(rawUrl);
+
+  if (url.startsWith('data:')) {
+    return {
+      downloadUrl: url,
+      openUrl: url,
+      fileName: sanitizeDownloadFileName(safeTitle),
+      kind: 'data',
+      formatLabel: 'File',
+    };
+  }
+
+  const gdocMatch = url.match(/docs\.google\.com\/document\/d\/([a-zA-Z0-9_-]+)/i);
+  if (gdocMatch) {
+    const id = gdocMatch[1];
+    return {
+      downloadUrl: `https://docs.google.com/document/d/${id}/export?format=pdf`,
+      openUrl: toDriveFileOpenUrl(url),
+      fileName: sanitizeDownloadFileName(safeTitle, '.pdf'),
+      kind: 'gdoc',
+      formatLabel: 'PDF',
+    };
+  }
+
+  const gsheetMatch = url.match(/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/i);
+  if (gsheetMatch) {
+    const id = gsheetMatch[1];
+    return {
+      downloadUrl: `https://docs.google.com/spreadsheets/d/${id}/export?format=xlsx`,
+      openUrl: toDriveFileOpenUrl(url),
+      fileName: sanitizeDownloadFileName(safeTitle, '.xlsx'),
+      kind: 'gsheet',
+      formatLabel: 'XLSX',
+    };
+  }
+
+  const gslideMatch = url.match(/docs\.google\.com\/presentation\/d\/([a-zA-Z0-9_-]+)/i);
+  if (gslideMatch) {
+    const id = gslideMatch[1];
+    return {
+      downloadUrl: `https://docs.google.com/presentation/d/${id}/export?format=pdf`,
+      openUrl: toDriveFileOpenUrl(url),
+      fileName: sanitizeDownloadFileName(safeTitle, '.pdf'),
+      kind: 'gslide',
+      formatLabel: 'PDF',
+    };
+  }
+
+  const fileId = extractGoogleDriveId(url);
+  if (fileId) {
+    return {
+      downloadUrl: `https://drive.google.com/uc?export=download&id=${fileId}`,
+      openUrl: toDriveFileOpenUrl(url),
+      fileName: sanitizeDownloadFileName(safeTitle),
+      kind: 'gdrive',
+      formatLabel: 'Drive',
+    };
+  }
+
+  return {
+    downloadUrl: url,
+    openUrl: toDriveFileOpenUrl(url),
+    fileName: sanitizeDownloadFileName(safeTitle),
+    kind: 'external',
+    formatLabel: 'Tautan',
+  };
+}
+
+function triggerInPlaceDownload(meta: DirectDownloadMeta): boolean {
+  if (!meta.downloadUrl || meta.kind === 'missing') return false;
+  try {
+    if (meta.kind === 'data') {
+      const a = document.createElement('a');
+      a.href = meta.downloadUrl;
+      a.download = meta.fileName;
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return true;
+    }
+
+    if (
+      meta.kind === 'gdrive' ||
+      meta.kind === 'gdoc' ||
+      meta.kind === 'gsheet' ||
+      meta.kind === 'gslide'
+    ) {
+      const iframe = document.createElement('iframe');
+      iframe.style.display = 'none';
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.setAttribute('title', `Unduh ${meta.fileName}`);
+      iframe.src = meta.downloadUrl;
+      document.body.appendChild(iframe);
+      window.setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 25000);
+      return true;
+    }
+
+    const a = document.createElement('a');
+    a.href = meta.downloadUrl;
+    a.download = meta.fileName;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 interface GuruAdminDriveTabProps {
@@ -61,6 +214,24 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   const [saving, setSaving] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<AdministrasiDocItem | null>(null);
   const [previewForceEmbed, setPreviewForceEmbed] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadingBulk, setDownloadingBulk] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{
+    current: number;
+    total: number;
+    currentTitle: string;
+  } | null>(null);
+  const [downloadFallbacks, setDownloadFallbacks] = useState<
+    Array<{
+      id: string;
+      title: string;
+      downloadUrl: string;
+      openUrl: string;
+      formatLabel: string;
+      reason: string;
+    }>
+  >([]);
+  const cancelBulkRef = useRef(false);
 
   // Upload form state
   const [tahunPreset, setTahunPreset] = useState<string>(TAHUN_PELAJARAN_PRESETS[0]);
@@ -109,6 +280,213 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
       return true;
     });
   }, [administrasi, filterTahun, filterSemester, filterKategori, isGuruMapel]);
+
+  const downloadableFilteredDocs = useMemo(() => {
+    return filteredDocs.filter((doc) => {
+      const url = String(doc.Link_Drive || doc.File_URL || '').trim();
+      return Boolean(url);
+    });
+  }, [filteredDocs]);
+
+  const handleDownloadSingleDoc = async (doc: AdministrasiDocItem) => {
+    const title = String(doc.Judul_Dokumen || doc.Judul || 'Dokumen Administrasi').trim();
+    const rawUrl = String(doc.Link_Drive || doc.File_URL || '').trim();
+    const meta = getDirectDownloadMeta(rawUrl, title);
+
+    if (meta.kind === 'missing') {
+      onNotify('warning', 'Tautan berkas belum tersedia', `${title} belum memiliki tautan Google Drive.`);
+      return;
+    }
+
+    setDownloadingId(doc.ID_Admin);
+    try {
+      // Try blob download only for data URLs or same-origin URLs to avoid noisy CORS failures on Drive.
+      if (meta.kind === 'data') {
+        const ok = triggerInPlaceDownload(meta);
+        if (!ok) {
+          throw new Error('Peramban menolak unduhan otomatis.');
+        }
+        onNotify('success', 'Mengunduh dokumen', title);
+        return;
+      }
+
+      const isSameOrigin = (() => {
+        try {
+          return new URL(meta.downloadUrl, window.location.href).origin === window.location.origin;
+        } catch {
+          return false;
+        }
+      })();
+
+      if (isSameOrigin) {
+        const resp = await fetch(meta.downloadUrl);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const blob = await resp.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = meta.fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+        onNotify('success', 'Dokumen berhasil diunduh', title);
+        return;
+      }
+
+      const started = triggerInPlaceDownload(meta);
+      if (!started) {
+        throw new Error('Unduhan otomatis diblokir peramban.');
+      }
+
+      const extraNote =
+        meta.kind === 'gdoc' || meta.kind === 'gslide'
+          ? 'Mengekspor langsung sebagai PDF. Jika belum mulai, gunakan tautan fallback di bawah.'
+          : meta.kind === 'gsheet'
+          ? 'Mengekspor langsung sebagai Excel (.xlsx). Jika belum mulai, gunakan tautan fallback di bawah.'
+          : 'Mengunduh langsung dari Google Drive. Jika file dibatasi izin/CORS, gunakan tautan fallback di bawah.';
+
+      setDownloadFallbacks((prev) => {
+        const filtered = prev.filter((item) => item.id !== doc.ID_Admin);
+        return [
+          {
+            id: doc.ID_Admin,
+            title,
+            downloadUrl: meta.downloadUrl,
+            openUrl: meta.openUrl,
+            formatLabel: meta.formatLabel,
+            reason:
+              meta.kind === 'external'
+                ? 'Jika unduhan tidak berjalan otomatis, klik tombol Unduh atau Buka.'
+                : 'Jika unduhan diblokir izin Drive/browser, klik tautan manual ini.',
+          },
+          ...filtered,
+        ].slice(0, 8);
+      });
+      onNotify('info', `Unduhan dimulai: ${title}`, extraNote);
+    } catch (err) {
+      setDownloadFallbacks((prev) => {
+        const filtered = prev.filter((item) => item.id !== doc.ID_Admin);
+        return [
+          {
+            id: doc.ID_Admin,
+            title,
+            downloadUrl: meta.downloadUrl,
+            openUrl: meta.openUrl,
+            formatLabel: meta.formatLabel,
+            reason: err instanceof Error ? err.message : 'Unduhan otomatis gagal, gunakan tautan manual.',
+          },
+          ...filtered,
+        ].slice(0, 8);
+      });
+      onNotify(
+        'warning',
+        'Gunakan tautan unduhan cadangan',
+        `Unduhan otomatis untuk "${title}" tertahan. Silakan klik tautan manual di bagian bawah daftar.`
+      );
+    } finally {
+      window.setTimeout(() => {
+        setDownloadingId((curr) => (curr === doc.ID_Admin ? null : curr));
+      }, 450);
+    }
+  };
+
+  const handleDownloadFiltered = async () => {
+    if (filteredDocs.length === 0) {
+      onNotify('warning', 'Tidak ada arsip untuk diunduh', 'Ubah filter agar terdapat minimal 1 dokumen.');
+      return;
+    }
+
+    if (downloadableFilteredDocs.length === 0) {
+      onNotify(
+        'warning',
+        'Tautan berkas belum tersedia',
+        'Seluruh dokumen pada filter aktif belum memiliki tautan Google Drive.'
+      );
+      return;
+    }
+
+    if (downloadableFilteredDocs.length === 1) {
+      await handleDownloadSingleDoc(downloadableFilteredDocs[0]);
+      return;
+    }
+
+    cancelBulkRef.current = false;
+    setDownloadingBulk(true);
+    setBulkProgress({
+      current: 0,
+      total: downloadableFilteredDocs.length,
+      currentTitle: '',
+    });
+
+    const missingCount = filteredDocs.length - downloadableFilteredDocs.length;
+    const fallbacks: Array<{
+      id: string;
+      title: string;
+      downloadUrl: string;
+      openUrl: string;
+      formatLabel: string;
+      reason: string;
+    }> = [];
+    let startedCount = 0;
+
+    try {
+      for (let i = 0; i < downloadableFilteredDocs.length; i += 1) {
+        if (cancelBulkRef.current) break;
+        const doc = downloadableFilteredDocs[i];
+        const title = String(doc.Judul_Dokumen || doc.Judul || `Dokumen ${i + 1}`).trim();
+        const rawUrl = String(doc.Link_Drive || doc.File_URL || '').trim();
+        const meta = getDirectDownloadMeta(rawUrl, title);
+
+        setBulkProgress({
+          current: i + 1,
+          total: downloadableFilteredDocs.length,
+          currentTitle: title,
+        });
+
+        const ok = triggerInPlaceDownload(meta);
+        if (ok) {
+          startedCount += 1;
+        }
+        fallbacks.push({
+          id: doc.ID_Admin,
+          title,
+          downloadUrl: meta.downloadUrl,
+          openUrl: meta.openUrl,
+          formatLabel: meta.formatLabel,
+          reason: ok
+            ? 'Cadangan unduhan manual jika diblokir izin Drive/browser'
+            : 'Unduhan otomatis diblokir; klik manual',
+        });
+
+        if (i < downloadableFilteredDocs.length - 1 && !cancelBulkRef.current) {
+          await sleep(850);
+        }
+      }
+
+      setDownloadFallbacks(fallbacks);
+
+      if (cancelBulkRef.current) {
+        onNotify(
+          'info',
+          'Unduhan massal dihentikan',
+          `${startedCount} dari ${downloadableFilteredDocs.length} dokumen sempat dipicu.`
+        );
+      } else {
+        onNotify(
+          'success',
+          `Memulai unduhan ${startedCount} dokumen`,
+          missingCount > 0
+            ? `${missingCount} dokumen tanpa tautan dilewati. Tautan cadangan tersedia di bawah jika browser menahan multi-unduhan.`
+            : 'Jika peramban membatasi unduhan otomatis massal, gunakan daftar tautan cadangan di bawah.'
+        );
+      }
+    } finally {
+      setDownloadingBulk(false);
+      setBulkProgress(null);
+      cancelBulkRef.current = false;
+    }
+  };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -523,52 +901,81 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               const docTitle = doc.Judul_Dokumen || doc.Judul;
               const docNote = doc.Catatan || doc.Keterangan;
               const docUrl = doc.Link_Drive || doc.File_URL;
+              const dlMeta = getDirectDownloadMeta(docUrl, docTitle);
+              const isRowDownloading = downloadingId === doc.ID_Admin;
               return (
-                <div key={doc.ID_Admin} className="py-4 flex items-start justify-between gap-4">
-                  <div className="min-w-0">
+                <div
+                  key={doc.ID_Admin}
+                  className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4"
+                >
+                  <div className="min-w-0 flex-1">
                     <p
-                      className={`text-xs font-medium mb-1 tabular-nums ${
+                      className={`text-xs font-medium mb-1 tabular-nums break-words ${
                         isGuruMapel ? 'text-orange-700' : 'text-blue-700'
                       }`}
                     >
                       {doc.Tahun_Pelajaran} / {doc.Semester} / {doc.Kategori.replace(/_/g, ' ')}
                       {doc.Waktu ? ` · ${formatWaktuIndo(doc.Waktu)}` : ''}
                     </p>
-                    <h3 className="text-sm font-bold text-slate-900">{docTitle}</h3>
+                    <h3 className="text-sm font-bold text-slate-900 break-words">{docTitle}</h3>
                     {docNote && (
-                      <p className="text-xs text-slate-600 mt-1">{docNote}</p>
+                      <p className="text-xs text-slate-600 mt-1 break-words">{docNote}</p>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
                         setPreviewForceEmbed(false);
                         setPreviewDoc(doc);
                       }}
-                      className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl ${
+                      className={`btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold border rounded-xl whitespace-nowrap ${
                         isGuruMapel
-                          ? 'text-orange-800 bg-orange-50 hover:bg-orange-100 border-orange-200'
+                          ? 'text-[#7C2D12] bg-[#FFEDD5] hover:bg-[#FED7AA] border-[#FB923C]'
                           : 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200'
                       }`}
                     >
-                      <Eye className="w-3.5 h-3.5" />
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
                       <span>Preview</span>
                     </button>
+                    {docUrl && (
+                      <button
+                        type="button"
+                        disabled={isRowDownloading || downloadingBulk}
+                        onClick={() => handleDownloadSingleDoc(doc)}
+                        title={
+                          dlMeta.formatLabel
+                            ? `Unduh langsung (${dlMeta.formatLabel})`
+                            : 'Unduh langsung'
+                        }
+                        className={`btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold border rounded-xl whitespace-nowrap disabled:opacity-60 ${
+                          isGuruMapel
+                            ? 'text-white bg-[#C2410C] hover:bg-[#9A3412] border-[#9A3412]'
+                            : 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-300'
+                        }`}
+                      >
+                        {isRowDownloading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>Unduh</span>
+                      </button>
+                    )}
                     {docUrl && (
                       <a
                         href={toDriveFileOpenUrl(docUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white border rounded-xl ${
+                        className={`btn-depth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white border rounded-xl whitespace-nowrap ${
                           isGuruMapel
-                            ? 'bg-orange-600 hover:bg-orange-700 border-orange-700'
+                            ? 'bg-amber-700 hover:bg-amber-800 border-amber-800'
                             : 'bg-blue-700 hover:bg-blue-800 border-blue-600'
                         }`}
                       >
                         <span>Buka</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                       </a>
                     )}
                     <button
@@ -576,7 +983,8 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                       disabled={saving}
                       onClick={() => handleDeleteDoc(doc)}
                       title="Hapus dokumen"
-                      className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth"
+                      aria-label={`Hapus ${docTitle}`}
+                      className="p-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 ui-smooth shrink-0"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -586,6 +994,175 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
             })}
           </div>
         )}
+
+        {/* Bottom bar: Unduh Arsip Terfilter */}
+        {filteredDocs.length > 0 && (
+          <div
+            className={`pt-4 border-t space-y-3 ${
+              isGuruMapel ? 'border-[#F59E0B]/60' : 'border-slate-200'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <p className={`text-xs font-medium ${isGuruMapel ? 'text-[#7C2D12]' : 'text-slate-600'}`}>
+                Menampilkan <strong className="tabular-nums">{filteredDocs.length}</strong> arsip
+                {downloadableFilteredDocs.length < filteredDocs.length
+                  ? ` (${downloadableFilteredDocs.length} siap diunduh)`
+                  : ' siap diunduh langsung'}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {downloadingBulk && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cancelBulkRef.current = true;
+                    }}
+                    className="btn-depth inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 whitespace-nowrap"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Hentikan</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={downloadingBulk || downloadableFilteredDocs.length === 0}
+                  onClick={handleDownloadFiltered}
+                  className={`btn-depth w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-white border rounded-xl whitespace-nowrap disabled:opacity-50 ${
+                    isGuruMapel
+                      ? 'bg-[#C2410C] hover:bg-[#9A3412] border-[#9A3412]'
+                      : 'bg-blue-700 hover:bg-blue-800 border-blue-800'
+                  }`}
+                >
+                  {downloadingBulk ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <Download className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {downloadingBulk && bulkProgress
+                      ? `Mengunduh ${bulkProgress.current}/${bulkProgress.total}...`
+                      : `Unduh Arsip Terfilter (${downloadableFilteredDocs.length})`}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {downloadingBulk && bulkProgress && (
+              <div
+                className={`rounded-xl border p-3 space-y-1.5 ${
+                  isGuruMapel
+                    ? 'bg-[#FFFBEB] border-[#F59E0B] text-[#7C2D12]'
+                    : 'bg-blue-50 border-blue-200 text-blue-900'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                  <span className="truncate">Memproses: {bulkProgress.currentTitle}</span>
+                  <span className="tabular-nums shrink-0">
+                    {bulkProgress.current}/{bulkProgress.total}
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-black/10 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ui-smooth ${
+                      isGuruMapel ? 'bg-[#C2410C]' : 'bg-blue-700'
+                    }`}
+                    style={{
+                      width: `${Math.round((bulkProgress.current / Math.max(1, bulkProgress.total)) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {downloadFallbacks.length > 0 && (
+              <div
+                className={`rounded-xl border p-3 space-y-2 ${
+                  isGuruMapel
+                    ? 'bg-[#FFEDD5] border-[#FB923C]'
+                    : 'bg-amber-50/90 border-amber-300'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <AlertCircle
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        isGuruMapel ? 'text-[#C2410C]' : 'text-amber-700'
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <p
+                        className={`text-xs font-bold ${
+                          isGuruMapel ? 'text-[#7C2D12]' : 'text-amber-900'
+                        }`}
+                      >
+                        Tautan Unduhan Cadangan (CORS / Izin Drive)
+                      </p>
+                      <p
+                        className={`text-[11px] ${
+                          isGuruMapel ? 'text-[#9A3412]' : 'text-amber-800'
+                        }`}
+                      >
+                        Jika browser membatasi unduhan otomatis atau file perlu izin Google Drive, klik langsung tautan di bawah.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDownloadFallbacks([])}
+                    aria-label="Tutup daftar tautan cadangan"
+                    className="p-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-white/60 shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="space-y-1.5 max-h-44 overflow-y-auto pr-0.5">
+                  {downloadFallbacks.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`rounded-lg border px-2.5 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                        isGuruMapel
+                          ? 'bg-[#FFFBEB] border-[#F59E0B]/70'
+                          : 'bg-white border-amber-200'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 truncate">{item.title}</p>
+                        <p className="text-[10px] text-slate-600 truncate">{item.reason}</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <a
+                          href={item.downloadUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          download
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-white whitespace-nowrap ${
+                            isGuruMapel
+                              ? 'bg-[#C2410C] hover:bg-[#9A3412]'
+                              : 'bg-emerald-700 hover:bg-emerald-800'
+                          }`}
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Unduh{item.formatLabel ? ` (${item.formatLabel})` : ''}</span>
+                        </a>
+                        <a
+                          href={item.openUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 whitespace-nowrap"
+                        >
+                          <span>Buka</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Modal Preview Dokumen Drive */}
@@ -593,7 +1170,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
         const previewUrl = String(previewDoc.Link_Drive || previewDoc.File_URL || '').trim();
         const showAsImage = Boolean(previewUrl) && !previewForceEmbed && isLikelyImageDoc(previewDoc);
         const imageCandidates = showAsImage ? buildDriveImageCandidates(previewUrl) : [];
-        const downloadHref = getDriveDownloadUrl(previewUrl);
+        const previewDlMeta = getDirectDownloadMeta(previewUrl, previewDoc.Judul_Dokumen || previewDoc.Judul);
         return (
           <div
             role="dialog"
@@ -607,7 +1184,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
             >
               <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-blue-700">
+                  <p className={`text-xs font-semibold ${isGuruMapel ? 'text-[#C2410C]' : 'text-blue-700'}`}>
                     {previewDoc.Tahun_Pelajaran} · {previewDoc.Semester} · {previewDoc.Kategori.replace(/_/g, ' ')}
                   </p>
                   <h3 className="text-base font-bold text-slate-900 truncate">
@@ -618,20 +1195,28 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                   {previewUrl && (
                     <>
                       <a
-                        href={downloadHref}
+                        href={previewDlMeta.downloadUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        download
-                        className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-xl"
+                        download={previewDlMeta.fileName}
+                        className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold border rounded-xl ${
+                          isGuruMapel
+                            ? 'text-[#7C2D12] bg-[#FFEDD5] border-[#FB923C] hover:bg-[#FED7AA]'
+                            : 'text-slate-800 bg-white border-slate-300 hover:bg-slate-50'
+                        }`}
                       >
-                        <Download className="w-3.5 h-3.5 text-blue-700" />
+                        <Download className={`w-3.5 h-3.5 ${isGuruMapel ? 'text-[#C2410C]' : 'text-blue-700'}`} />
                         <span>Unduh</span>
                       </a>
                       <a
                         href={toDriveFileOpenUrl(previewUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl"
+                        className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white rounded-xl ${
+                          isGuruMapel
+                            ? 'bg-[#C2410C] hover:bg-[#9A3412]'
+                            : 'bg-blue-700 hover:bg-blue-800'
+                        }`}
                       >
                         <span>Buka di Drive</span>
                         <ExternalLink className="w-3.5 h-3.5" />

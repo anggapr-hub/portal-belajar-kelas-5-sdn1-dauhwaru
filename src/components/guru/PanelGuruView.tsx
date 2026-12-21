@@ -1141,6 +1141,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                     <GuruGasingTab
                       gasingSoal={data.gasingSoal}
                       hasilGasing={data.hasilGasing}
+                      pengaturan={data.pengaturan}
                       onGasingSoalChange={onGasingSoalChange}
                       onHasilGasingChange={onHasilGasingChange}
                       onRefreshData={onRefreshData}

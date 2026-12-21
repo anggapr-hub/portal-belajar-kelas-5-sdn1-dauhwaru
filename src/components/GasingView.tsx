@@ -4,6 +4,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   EyeOff,
   Image as ImageIcon,
@@ -41,6 +42,7 @@ import {
 } from '../services/gasApi';
 import { GasingSoalItem, HasilGasingItem, PengaturanData } from '../types';
 import { DriveImage } from './DriveImage';
+import { GasingExportModal } from './GasingExportModal';
 
 interface GasingViewProps {
   gasingSoal: GasingSoalItem[];
@@ -82,6 +84,7 @@ export const GasingView: React.FC<GasingViewProps> = ({
     activeIdx: number;
     zoom: number;
   } | null>(null);
+  const [showExportModal, setShowExportModal] = useState(false);
   const questionsSectionRef = useRef<HTMLDivElement>(null);
 
   const paketActiveMap = useMemo(() => {
@@ -529,10 +532,24 @@ export const GasingView: React.FC<GasingViewProps> = ({
             {currentPaket && (
               <div ref={questionsSectionRef} className="surface-card rounded-2xl p-6 scroll-mt-24">
                 <div className="pb-4 mb-5 border-b border-slate-100">
-                  <p className="text-xs font-mono font-bold text-amber-700 mb-1">
-                    Paket {getGasingPackageId(currentPaket) || '-'}
-                  </p>
-                  <h3 className="text-xl font-bold text-slate-900">{currentPaket.Judul}</h3>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-mono font-bold text-amber-700 mb-1">
+                        Paket {getGasingPackageId(currentPaket) || '-'}
+                      </p>
+                      <h3 className="text-xl font-bold text-slate-900 break-words">
+                        {currentPaket.Judul}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowExportModal(true)}
+                      className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#115E59] bg-[#F0FDFA] hover:bg-[#CCFBF1] border border-[#5EEAD4] shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Unduh Paket Soal</span>
+                    </button>
+                  </div>
                   {currentInstruksi && (
                     <div className="mt-3.5 rounded-xl bg-[#F0FDFA] border border-[#5EEAD4] px-4 py-3 flex items-start gap-2.5 text-left">
                       <Info className="w-4 h-4 text-[#0D9488] shrink-0 mt-0.5" />
@@ -1100,6 +1117,14 @@ export const GasingView: React.FC<GasingViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {showExportModal && currentPaket && (
+        <GasingExportModal
+          packages={[currentPaket]}
+          pengaturan={pengaturan}
+          onClose={() => setShowExportModal(false)}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );
