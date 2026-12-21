@@ -14,11 +14,13 @@ import {
   deduplicateLogEvaluasi,
   fetchAllPortalData,
   filterRaportRowsByDeleted,
+  setActiveGuruPin,
 } from './services/gasApi';
 import {
   AdministrasiDocItem,
   AppView,
   GasingSoalItem,
+  GuruSession,
   HasilGasingItem,
   LogEvaluasiItem,
   MateriItem,
@@ -32,7 +34,7 @@ import {
 
 const INITIAL_DATA: PortalData = {
   pengaturan: {
-    PIN_GURU: 123456,
+    PIN_GURU: '',
     KKTP: 75,
     TOKEN_GLOBAL: '',
     NAMA_KEPSEK: '',
@@ -88,6 +90,7 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
   const [lastSyncText, setLastSyncText] = useState<string>('');
   const [guruUnlocked, setGuruUnlocked] = useState(false);
+  const [guruSession, setGuruSession] = useState<GuruSession | null>(null);
   const [examLocked, setExamLocked] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -306,6 +309,7 @@ export default function App() {
   };
 
   const canGoBack = activeView !== 'beranda' && history.length > 1 && !examLocked;
+  const isGuruMapelActive = activeView === 'guru' && guruSession?.role === 'GURU_MAPEL';
 
   const handleGoBack = () => {
     if (!canGoBack) return;
@@ -318,7 +322,9 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col bg-pastel-canvas ${VIEW_BACKGROUNDS[activeView]}`}
+      className={`min-h-screen flex flex-col bg-pastel-canvas ${
+        isGuruMapelActive ? 'bg-pastel-guru-mapel theme-guru-mapel' : VIEW_BACKGROUNDS[activeView]
+      }`}
     >
       {!examLocked && (
         <TopBar
@@ -328,6 +334,7 @@ export default function App() {
           syncStatus={syncStatus}
           lastSyncText={lastSyncText}
           examLocked={examLocked}
+          warmTheme={isGuruMapelActive}
         />
       )}
 
@@ -371,9 +378,21 @@ export default function App() {
             <PanelGuruView
               data={data}
               isUnlocked={guruUnlocked}
+              guruSession={guruSession}
               guruArea={guruArea}
               onGuruAreaChange={handleGuruAreaChange}
-              onUnlockChange={setGuruUnlocked}
+              onUnlockChange={(unlocked) => {
+                setGuruUnlocked(unlocked);
+                if (!unlocked) {
+                  setGuruSession(null);
+                  setActiveGuruPin('');
+                }
+              }}
+              onGuruSessionChange={(session) => {
+                setGuruSession(session);
+                setActiveGuruPin(session?.pin || '');
+                setGuruUnlocked(Boolean(session));
+              }}
               onPengaturanChange={handlePengaturanChange}
               onMateriChange={handleMateriChange}
               onSoalChange={handleSoalChange}
@@ -394,7 +413,11 @@ export default function App() {
         <button
           type="button"
           onClick={handleGoBack}
-          className="no-print fixed bottom-5 left-5 z-40 inline-flex items-center gap-2.5 px-5 py-3 text-xs sm:text-sm font-bold text-[#0F172A] bg-white/95 backdrop-blur-md border border-[#CBD5E1] shadow-[0_12px_28px_-6px_rgba(15,23,42,0.24),0_4px_10px_-2px_rgba(15,23,42,0.1)] rounded-full hover:bg-[#0F172A] hover:text-white hover:border-transparent hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-6px_rgba(15,23,42,0.34)] active:scale-[0.98] ui-smooth"
+          className={`no-print fixed bottom-5 left-5 z-40 inline-flex items-center gap-2.5 px-5 py-3 text-xs sm:text-sm font-bold backdrop-blur-md border shadow-[0_12px_28px_-6px_rgba(15,23,42,0.24),0_4px_10px_-2px_rgba(15,23,42,0.1)] rounded-full hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-6px_rgba(15,23,42,0.34)] active:scale-[0.98] ui-smooth ${
+            isGuruMapelActive
+              ? 'text-amber-950 bg-amber-50/95 border-amber-300 hover:bg-orange-600 hover:text-white hover:border-transparent'
+              : 'text-[#0F172A] bg-white/95 border-[#CBD5E1] hover:bg-[#0F172A] hover:text-white hover:border-transparent'
+          }`}
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Kembali ke Halaman Sebelumnya</span>
@@ -402,8 +425,18 @@ export default function App() {
       )}
 
       {!examLocked && (
-        <footer className="no-print border-t border-slate-200/60 bg-white/50 backdrop-blur-xs mt-10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-xs text-slate-600">
+        <footer
+          className={`no-print border-t backdrop-blur-xs mt-10 ${
+            isGuruMapelActive
+              ? 'border-amber-200/90 bg-amber-50/70'
+              : 'border-slate-200/60 bg-white/50'
+          }`}
+        >
+          <div
+            className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-xs ${
+              isGuruMapelActive ? 'text-amber-900/80' : 'text-slate-600'
+            }`}
+          >
             © I G N Pt. Angga Pr.
           </div>
         </footer>

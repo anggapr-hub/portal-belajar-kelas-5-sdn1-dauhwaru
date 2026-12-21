@@ -9,8 +9,11 @@ export const DEFAULT_MAPEL_LIST: string[] = [
   'KKA_Kls_5',
   'KKA_Kls_6',
   'Seni_Rupa',
+  'Agama',
   'Bahasa_Bali',
 ];
+
+export const GURU_MAPEL_ALLOWED_CODES: string[] = ['Agama', 'Bahasa_Bali'];
 
 export const MAPEL_LABELS: Record<string, string> = {
   Bhs_Indonesia: 'Bahasa Indonesia',
@@ -20,8 +23,24 @@ export const MAPEL_LABELS: Record<string, string> = {
   KKA_Kls_5: 'KKA Kelas 5',
   KKA_Kls_6: 'KKA Kelas 6',
   Seni_Rupa: 'Seni Rupa',
+  Agama: 'Pendidikan Agama & Budi Pekerti',
   Bahasa_Bali: 'Bahasa Bali',
 };
+
+export function isAgamaOrBahasaBaliMapel(code?: string): boolean {
+  const norm = String(code || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ');
+  return (
+    norm === 'agama' ||
+    norm === 'bahasa bali' ||
+    norm === 'bhs bali' ||
+    norm.includes('agama') ||
+    norm.includes('budi pekerti') ||
+    norm.includes('bali')
+  );
+}
 
 export function getMapelLabel(code: string): string {
   if (!code) return '-';

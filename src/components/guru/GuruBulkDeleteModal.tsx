@@ -49,6 +49,7 @@ interface GuruBulkDeleteModalProps {
   open: boolean;
   onClose: () => void;
   data: PortalData;
+  isGuruMapel?: boolean;
   initialCategory?: BulkDeleteCategoryId;
   onMateriChange?: (updater: MateriItem[] | ((prev: MateriItem[]) => MateriItem[])) => void;
   onSoalChange?: (updater: SoalItem[] | ((prev: SoalItem[]) => SoalItem[])) => void;
@@ -114,6 +115,7 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
   open,
   onClose,
   data,
+  isGuruMapel = false,
   initialCategory = 'evaluasi',
   onMateriChange,
   onSoalChange,
@@ -155,17 +157,23 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
   const mapelOptions =
     data.daftarMapel && data.daftarMapel.length > 0 ? data.daftarMapel : DEFAULT_MAPEL_LIST;
 
-  const isSelected = (cat: BulkDeleteCategoryId) => selectedCategories.includes(cat);
+  const allowedCategories: BulkDeleteCategoryId[] = isGuruMapel
+    ? ['materi', 'soal', 'evaluasi']
+    : ALL_CATEGORIES;
+
+  const isSelected = (cat: BulkDeleteCategoryId) =>
+    allowedCategories.includes(cat) && selectedCategories.includes(cat);
 
   const toggleCategory = (cat: BulkDeleteCategoryId) => {
+    if (!allowedCategories.includes(cat)) return;
     setSelectedCategories((prev) =>
       prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
     );
   };
 
-  const allSelected = ALL_CATEGORIES.every((c) => selectedCategories.includes(c));
+  const allSelected = allowedCategories.every((c) => selectedCategories.includes(c));
   const toggleSelectAll = () => {
-    setSelectedCategories(allSelected ? [] : [...ALL_CATEGORIES]);
+    setSelectedCategories(allSelected ? [] : [...allowedCategories]);
   };
 
   const resetAndClose = () => {
@@ -778,7 +786,9 @@ export const GuruBulkDeleteModal: React.FC<GuruBulkDeleteModalProps> = ({
 
               {/* Category Checkboxes */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {categoryCards.map((cat) => {
+                {categoryCards
+                  .filter((cat) => allowedCategories.includes(cat.id))
+                  .map((cat) => {
                   const active = isSelected(cat.id);
                   const Icon = cat.icon;
                   return (

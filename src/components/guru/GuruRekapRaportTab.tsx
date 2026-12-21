@@ -13,7 +13,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { DEFAULT_MAPEL_LIST, TAHUN_PELAJARAN_PRESETS, getMapelLabel } from '../../constants';
+import { DEFAULT_MAPEL_LIST, TAHUN_PELAJARAN_PRESETS, getMapelLabel, isAgamaOrBahasaBaliMapel } from '../../constants';
 import {
   buildRaportRowsFromEvaluasi,
   clearDeletedCategory,
@@ -23,6 +23,7 @@ import {
   filterRaportRowsByDeleted,
   formatWaktuIndo,
   gasPost,
+  getActiveGuruPin,
   getAdminDocSyncKeys,
   getEvaluasiCompositeKey,
   getEvaluasiSyncKeys,
@@ -102,6 +103,7 @@ interface GuruRekapRaportTabProps {
   administrasi?: AdministrasiDocItem[];
   pengaturan: PengaturanData;
   daftarMapel: string[];
+  isGuruMapel?: boolean;
   onAdministrasiChange?: (
     updater: AdministrasiDocItem[] | ((prev: AdministrasiDocItem[]) => AdministrasiDocItem[])
   ) => void;
@@ -122,6 +124,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   administrasi = [],
   pengaturan,
   daftarMapel,
+  isGuruMapel = false,
   onAdministrasiChange,
   onLogEvaluasiChange,
   onRefreshData,
@@ -173,6 +176,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const [arsipSemester, setArsipSemester] = useState<'Semester 1' | 'Semester 2'>(
     initialSection === 'raport2' ? 'Semester 2' : 'Semester 1'
   );
+  const [arsipMapel, setArsipMapel] = useState<string>(isGuruMapel ? mapelList[0] || 'Agama' : 'Umum');
   const [arsipJudul, setArsipJudul] = useState('');
   const [arsipCatatan, setArsipCatatan] = useState('');
   const [arsipFile, setArsipFile] = useState<File | null>(null);
@@ -183,13 +187,37 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     if (section === 'raport2') setArsipSemester('Semester 2');
   }, [section]);
 
+  useEffect(() => {
+    if (
+      filterMapel !== 'Semua' &&
+      !mapelList.some((m) => normalizeMapelCode(m) === normalizeMapelCode(filterMapel))
+    ) {
+      setFilterMapel('Semua');
+    }
+  }, [mapelList, filterMapel]);
+
+  useEffect(() => {
+    if (isGuruMapel && !mapelList.includes(arsipMapel)) {
+      setArsipMapel(mapelList[0] || 'Agama');
+    }
+  }, [isGuruMapel, mapelList, arsipMapel]);
+
   const nilaiArchives = useMemo(() => {
-    return administrasi.filter(
-      (doc) =>
+    return administrasi.filter((doc) => {
+      const isNilai =
         doc.Kategori === 'Daftar_Nilai' ||
-        /nilai|raport|evaluasi|ulangan/i.test(`${doc.Judul_Dokumen || doc.Judul} ${doc.Kategori}`)
-    );
-  }, [administrasi]);
+        /nilai|raport|evaluasi|ulangan/i.test(`${doc.Judul_Dokumen || doc.Judul} ${doc.Kategori}`);
+      if (!isNilai) return false;
+      if (isGuruMapel) {
+        const docMapel = String(doc.Mapel ?? doc.mapel ?? '');
+        return (
+          isAgamaOrBahasaBaliMapel(docMapel) ||
+          isAgamaOrBahasaBaliMapel(`${doc.Judul_Dokumen || doc.Judul} ${doc.Catatan || doc.Keterangan || ''}`)
+        );
+      }
+      return true;
+    });
+  }, [administrasi, isGuruMapel]);
 
   const availableAnalisisPakets = useMemo(() => {
     const set = new Set<string>();
@@ -386,14 +414,20 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       const catatan = gradingCatatanGuru.trim();
       const serializedDetail = JSON.stringify(updatedDetails);
 
+      const targetSemester = normalizeSemester(gradingRow.Semester || 'Semester 1');
+      const targetMapel = normalizeMapelCode(gradingRow.Mapel || '');
+      const activePin = getActiveGuruPin();
       const gradePayload = {
         ID_Hasil: gradingRow.ID_Hasil,
         id: gradingRow.ID_Hasil,
         Waktu: gradingRow.Waktu || '',
         Nama_Siswa: gradingRow.Nama_Siswa || '',
         No_Absen: gradingRow.No_Absen || '',
+        Semester: targetSemester,
+        semester: targetSemester,
         Jenis_Tes: gradingRow.Jenis_Tes || '',
-        Mapel: normalizeMapelCode(gradingRow.Mapel || ''),
+        Mapel: targetMapel,
+        mapel: targetMapel,
         Paket_Soal: gradingRow.Paket_Soal || '',
         Skor: finalScore,
         Detail_Jawaban: serializedDetail,
@@ -413,11 +447,14 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         ) {
           await gasPost('submitEvaluasi', {
             ...gradingRow,
+            ...(activePin ? { pin: activePin } : {}),
             ID_Hasil: gradingRow.ID_Hasil,
             Waktu: gradingRow.Waktu || new Date().toISOString(),
-            Semester: gradingRow.Semester || 'Semester 1',
+            Semester: targetSemester,
+            semester: targetSemester,
             Jenis_Tes: gradingRow.Jenis_Tes || 'UH',
-            Mapel: normalizeMapelCode(gradingRow.Mapel || ''),
+            Mapel: targetMapel,
+            mapel: targetMapel,
             Paket_Soal: gradingRow.Paket_Soal || 'Paket 1',
             Nama_Siswa: gradingRow.Nama_Siswa || '',
             No_Absen: gradingRow.No_Absen || '',
@@ -506,10 +543,24 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     setSavingAction(true);
     try {
       const enc = await fileToBase64(arsipFile);
+      const selectedMapelCode =
+        arsipMapel && arsipMapel !== 'Umum' ? normalizeMapelCode(arsipMapel) : '';
+      const isSpecialMapel = Boolean(selectedMapelCode && isAgamaOrBahasaBaliMapel(selectedMapelCode));
+      const targetFolder = isSpecialMapel
+        ? `05_Mapel_Agama_Bahasa_Bali/${selectedMapelCode}/${arsipSemester}/Daftar_Nilai`
+        : '02_Administrasi_Guru';
       const res = await gasPost<Record<string, unknown>>('uploadAdminDoc', {
         Tahun_Pelajaran: arsipTahun,
         Semester: arsipSemester,
+        semester: arsipSemester,
         Kategori: 'Daftar_Nilai',
+        ...(selectedMapelCode
+          ? {
+              Mapel: selectedMapelCode,
+              mapel: selectedMapelCode,
+              mata_pelajaran: selectedMapelCode,
+            }
+          : {}),
         Judul_Dokumen: arsipJudul.trim(),
         Judul: arsipJudul.trim(),
         Catatan: arsipCatatan.trim(),
@@ -519,7 +570,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         fileBase64: enc.base64,
         fileName: enc.fileName,
         mimeType: enc.mimeType,
-        targetFolder: '02_Administrasi_Guru',
+        targetFolder,
+        folderPath: `WEB SDN1 DAUHWARU/${targetFolder}`,
       });
 
       const returnedUrl = String(res.data?.Link_Drive ?? res.data?.File_URL ?? res.data?.url ?? '').trim();
@@ -529,6 +581,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         Tahun_Pelajaran: arsipTahun,
         Semester: arsipSemester,
         Kategori: 'Daftar_Nilai',
+        ...(selectedMapelCode ? { Mapel: selectedMapelCode } : {}),
         Judul_Dokumen: arsipJudul.trim(),
         Judul: arsipJudul.trim(),
         Link_Drive: returnedUrl,
@@ -555,10 +608,20 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     try {
       const docUrl = doc.Link_Drive || doc.File_URL || '';
       const fileId = extractGoogleDriveId(docUrl) || '';
+      const docMapel = doc.Mapel || doc.mapel ? normalizeMapelCode(String(doc.Mapel || doc.mapel)) : '';
+      const docSemester = doc.Semester || 'Semester 1';
       await gasPost('deleteAdminDoc', {
         id: doc.ID_Admin,
         ID_Admin: doc.ID_Admin,
         kode: doc.ID_Admin,
+        Semester: docSemester,
+        semester: docSemester,
+        ...(docMapel
+          ? {
+              Mapel: docMapel,
+              mapel: docMapel,
+            }
+          : {}),
         fileId,
         linkDrive: docUrl,
         Link_Drive: docUrl,
@@ -809,7 +872,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             onClick={() => setSection('evaluasi')}
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'evaluasi'
-                ? 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                ? isGuruMapel
+                  ? 'bg-[#EA580C] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(234,88,12,0.3)]'
+                  : 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
           >
@@ -820,7 +885,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             onClick={() => setSection('analisis')}
             className={`tab-capsule inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'analisis'
-                ? 'bg-[#4F46E5] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                ? isGuruMapel
+                  ? 'bg-[#D97706] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(217,119,6,0.3)]'
+                  : 'bg-[#4F46E5] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
           >
@@ -834,7 +901,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             }}
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'raport1' || section === 'raport2'
-                ? 'bg-[#E11D48] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                ? isGuruMapel
+                  ? 'bg-[#C2410C] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(194,65,12,0.3)]'
+                  : 'bg-[#E11D48] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
           >
@@ -844,7 +913,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             aria-label="Pilih semester raport"
             value={section === 'raport2' ? 'raport2' : 'raport1'}
             onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
-            className="px-3.5 py-2 text-xs sm:text-sm font-bold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#E11D48]"
+            className={`px-3.5 py-2 text-xs sm:text-sm font-bold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
+              isGuruMapel ? 'focus:border-[#EA580C]' : 'focus:border-[#E11D48]'
+            }`}
           >
             <option value="raport1">Semester 1</option>
             <option value="raport2">Semester 2</option>
@@ -857,7 +928,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               type="button"
               disabled={savingAction}
               onClick={handleHitungUlangRaport}
-              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-transparent rounded-xl disabled:opacity-50"
+              className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white border border-transparent rounded-xl disabled:opacity-50 ${
+                isGuruMapel
+                  ? 'bg-[#EA580C] hover:bg-[#C2410C]'
+                  : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+              }`}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${savingAction ? 'animate-spin' : ''}`} />
               <span>Hitung Ulang Raport</span>
@@ -866,9 +941,13 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           <button
             type="button"
             onClick={handleExportExcel}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-xl"
+            className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border rounded-xl ${
+              isGuruMapel
+                ? 'text-amber-950 bg-amber-100 border-amber-300 hover:bg-amber-200'
+                : 'text-emerald-900 bg-emerald-50 border-emerald-300 hover:bg-emerald-100'
+            }`}
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+            <FileSpreadsheet className={`w-3.5 h-3.5 ${isGuruMapel ? 'text-orange-700' : 'text-emerald-700'}`} />
             <span>Excel (.xlsx)</span>
           </button>
           <button
@@ -906,7 +985,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           <button
             type="button"
             onClick={handleDownloadDoc}
-            className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0F172A] hover:bg-[#1E293B] border border-transparent rounded-xl"
+            className={`btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white border border-transparent rounded-xl ${
+              isGuruMapel
+                ? 'bg-amber-950 hover:bg-amber-900'
+                : 'bg-[#0F172A] hover:bg-[#1E293B]'
+            }`}
           >
             <FileText className="w-3.5 h-3.5" />
             <span>Unduh Detail (.doc)</span>
@@ -1105,7 +1188,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                       onClick={() => setSelectedStudentKey(st.key)}
                       className={`ui-smooth w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-center justify-between ${
                         active
-                          ? 'bg-indigo-700 text-white shadow-[0_6px_14px_-3px_rgba(67,56,202,0.4)]'
+                          ? isGuruMapel
+                            ? 'bg-[#C2410C] text-white shadow-[0_6px_14px_-3px_rgba(194,65,12,0.4)]'
+                            : 'bg-indigo-700 text-white shadow-[0_6px_14px_-3px_rgba(67,56,202,0.4)]'
+                          : isGuruMapel
+                          ? 'hover:bg-[#FFEDD5] text-[#1C1917]'
                           : 'hover:bg-slate-50 text-slate-800'
                       }`}
                     >
@@ -1256,7 +1343,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 Rekap Raport {section === 'raport1' ? 'Semester 1' : 'Semester 2'}
               </h2>
               <p className="text-xs text-slate-500">
-                KKTP Kelas 5: {kktp} · Menampilkan nilai per mata pelajaran dan rata-rata semester.
+                {isGuruMapel
+                  ? `KKTP Kelas 5: ${kktp} · Mode Guru Agama & Bahasa Bali (khusus kolom Agama & Bahasa Bali; nilai tetap masuk rekap penuh Wali Kelas).`
+                  : `KKTP Kelas 5: ${kktp} · Menampilkan nilai per mata pelajaran dan rata-rata semester.`}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5 no-print">
@@ -1392,7 +1481,22 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               <option value="Semester 2">Semester 2</option>
             </select>
           </div>
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Mata Pelajaran</label>
+            <select
+              value={arsipMapel}
+              onChange={(e) => setArsipMapel(e.target.value)}
+              className="w-full px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            >
+              {!isGuruMapel && <option value="Umum">Umum / Semua</option>}
+              {mapelList.map((m) => (
+                <option key={m} value={m}>
+                  {getMapelLabel(m)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="lg:col-span-2">
             <label className="block text-xs font-semibold text-slate-700 mb-1">Judul Arsip</label>
             <input
               type="text"
@@ -1417,14 +1521,18 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               />
             </label>
           </div>
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-1">
             <button
               type="submit"
               disabled={savingAction}
-              className="btn-depth w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl disabled:opacity-50"
+              className={`btn-depth w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-bold text-white rounded-xl disabled:opacity-50 ${
+                isGuruMapel
+                  ? 'bg-orange-600 hover:bg-orange-700'
+                  : 'bg-blue-700 hover:bg-blue-800'
+              }`}
             >
               <Upload className="w-4 h-4" />
-              <span>{savingAction ? 'Mengunggah...' : 'Unggah'}</span>
+              <span>{savingAction ? '...' : 'Unggah'}</span>
             </button>
           </div>
           <div className="lg:col-span-12">
@@ -1444,7 +1552,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             Belum ada arsip dokumen hasil evaluasi atau raport yang diunggah.
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className={`divide-y ${isGuruMapel ? 'divide-amber-100' : 'divide-slate-100'}`}>
             {nilaiArchives.map((doc) => {
               const docTitle = doc.Judul_Dokumen || doc.Judul;
               const docNote = doc.Catatan || doc.Keterangan;
@@ -1452,7 +1560,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               return (
                 <div key={doc.ID_Admin} className="py-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-blue-700 tabular-nums">
+                    <p
+                      className={`text-xs font-medium tabular-nums ${
+                        isGuruMapel ? 'text-orange-700' : 'text-blue-700'
+                      }`}
+                    >
                       {doc.Tahun_Pelajaran} · {doc.Semester}
                       {doc.Waktu ? ` · ${formatWaktuIndo(doc.Waktu)}` : ''}
                     </p>
@@ -1465,7 +1577,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                         <button
                           type="button"
                           onClick={() => setPreviewArsipDoc(doc)}
-                          className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl"
+                          className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl ${
+                            isGuruMapel
+                              ? 'text-orange-800 bg-orange-50 hover:bg-orange-100 border-orange-200'
+                              : 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200'
+                          }`}
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>Preview</span>
@@ -1474,7 +1590,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                           href={toDriveFileOpenUrl(docUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl"
+                          className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white rounded-xl ${
+                            isGuruMapel
+                              ? 'bg-orange-600 hover:bg-orange-700'
+                              : 'bg-blue-700 hover:bg-blue-800'
+                          }`}
                         >
                           <span>Buka</span>
                           <ExternalLink className="w-3.5 h-3.5" />
@@ -1696,7 +1816,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   type="button"
                   disabled={savingAction}
                   onClick={handleSaveEssayGrade}
-                  className="btn-depth px-4 py-2 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg disabled:opacity-50"
+                  className={`btn-depth px-4 py-2 text-sm font-semibold text-white rounded-lg disabled:opacity-50 ${
+                    isGuruMapel
+                      ? 'bg-orange-600 hover:bg-orange-700'
+                      : 'bg-emerald-700 hover:bg-emerald-800'
+                  }`}
                 >
                   {savingAction ? 'Menyimpan...' : 'Simpan Hasil Koreksi'}
                 </button>
@@ -1824,7 +1948,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                     href={toDriveFileOpenUrl(previewArsipDoc.Link_Drive || previewArsipDoc.File_URL)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl"
+                    className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white rounded-xl ${
+                      isGuruMapel
+                        ? 'bg-[#C2410C] hover:bg-[#9A3412]'
+                        : 'bg-blue-700 hover:bg-blue-800'
+                    }`}
                   >
                     <span>Buka di Drive</span>
                     <ExternalLink className="w-3.5 h-3.5" />

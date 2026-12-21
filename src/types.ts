@@ -4,8 +4,17 @@ export type SyncStatus = 'connected' | 'syncing' | 'error';
 
 export type JenisTes = 'UH' | 'STS' | 'SAS' | 'SAT';
 
+export type GuruRole = 'GURU_KELAS' | 'GURU_MAPEL';
+
+export interface GuruSession {
+  role: GuruRole;
+  allowedMapel: string[];
+  pin: string;
+}
+
 export interface PengaturanData {
   PIN_GURU: string | number;
+  PIN_GURU_MAPEL?: string | number;
   KKTP: number;
   TOKEN_GLOBAL: string;
   NAMA_KEPSEK: string;

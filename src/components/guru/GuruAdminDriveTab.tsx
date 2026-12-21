@@ -1,6 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, ExternalLink, Eye, FileText, Folder, Link as LinkIcon, Trash2, Upload, X } from 'lucide-react';
-import { ADMIN_CATEGORIES, TAHUN_PELAJARAN_PRESETS } from '../../constants';
+import {
+  ADMIN_CATEGORIES,
+  DEFAULT_MAPEL_LIST,
+  TAHUN_PELAJARAN_PRESETS,
+  getMapelLabel,
+  isAgamaOrBahasaBaliMapel,
+} from '../../constants';
 import {
   buildDriveImageCandidates,
   extractGoogleDriveId,
@@ -9,6 +15,7 @@ import {
   gasPost,
   getAdminDocSyncKeys,
   markItemsDeleted,
+  normalizeMapelCode,
   toDriveFileOpenUrl,
   toDrivePreviewUrl,
 } from '../../services/gasApi';
@@ -32,6 +39,8 @@ function getDriveDownloadUrl(rawUrl?: string): string {
 
 interface GuruAdminDriveTabProps {
   administrasi: AdministrasiDocItem[];
+  daftarMapel?: string[];
+  isGuruMapel?: boolean;
   onAdministrasiChange?: (
     updater: AdministrasiDocItem[] | ((prev: AdministrasiDocItem[]) => AdministrasiDocItem[])
   ) => void;
@@ -41,10 +50,14 @@ interface GuruAdminDriveTabProps {
 
 export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   administrasi,
+  daftarMapel,
+  isGuruMapel = false,
   onAdministrasiChange,
   onRefreshData,
   onNotify,
 }) => {
+  const mapelOptions =
+    daftarMapel && daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST;
   const [saving, setSaving] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<AdministrasiDocItem | null>(null);
   const [previewForceEmbed, setPreviewForceEmbed] = useState(false);
@@ -55,11 +68,18 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   const [useCustomTahun, setUseCustomTahun] = useState(false);
   const [semester, setSemester] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
   const [kategori, setKategori] = useState<string>(ADMIN_CATEGORIES[0].value);
+  const [mapel, setMapel] = useState<string>(isGuruMapel ? mapelOptions[0] || 'Agama' : 'Umum');
   const [judul, setJudul] = useState('');
   const [keterangan, setKeterangan] = useState('');
   const [uploadMode, setUploadMode] = useState<'file' | 'link'>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [driveLink, setDriveLink] = useState('');
+
+  useEffect(() => {
+    if (isGuruMapel && !mapelOptions.includes(mapel)) {
+      setMapel(mapelOptions[0] || 'Agama');
+    }
+  }, [isGuruMapel, mapelOptions, mapel]);
 
   // Browser filters (hierarchical Year -> Semester -> Category)
   const [filterTahun, setFilterTahun] = useState<string>('Semua');
@@ -76,12 +96,19 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
 
   const filteredDocs = useMemo(() => {
     return administrasi.filter((doc) => {
+      if (isGuruMapel) {
+        const docMapel = String(doc.Mapel ?? doc.mapel ?? '');
+        const textHay = `${doc.Judul_Dokumen || doc.Judul} ${doc.Catatan || doc.Keterangan || ''}`;
+        if (!isAgamaOrBahasaBaliMapel(docMapel) && !isAgamaOrBahasaBaliMapel(textHay)) {
+          return false;
+        }
+      }
       if (filterTahun !== 'Semua' && doc.Tahun_Pelajaran !== filterTahun) return false;
       if (filterSemester !== 'Semua' && doc.Semester !== filterSemester) return false;
       if (filterKategori !== 'Semua' && doc.Kategori !== filterKategori) return false;
       return true;
     });
-  }, [administrasi, filterTahun, filterSemester, filterKategori]);
+  }, [administrasi, filterTahun, filterSemester, filterKategori, isGuruMapel]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -129,10 +156,25 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
       }
 
       const linkVal = uploadMode === 'link' ? driveLink.trim() : '';
-      const nestedTargetFolder = `02_Administrasi_Guru/${tahunPelajaran}/${semester}/${kategori}`;
+      const activeMapelCode = mapel && mapel !== 'Umum' ? normalizeMapelCode(mapel) : '';
+      const isSpecialMapel = Boolean(activeMapelCode && isAgamaOrBahasaBaliMapel(activeMapelCode));
+      const nestedTargetFolder = isSpecialMapel
+        ? `05_Mapel_Agama_Bahasa_Bali/${activeMapelCode}/${semester}/${kategori}`
+        : `02_Administrasi_Guru/${tahunPelajaran}/${semester}/${kategori}`;
+      const folderHierarchy = isSpecialMapel
+        ? ['05_Mapel_Agama_Bahasa_Bali', activeMapelCode, semester, kategori]
+        : ['02_Administrasi_Guru', tahunPelajaran, semester, kategori];
       const res = await gasPost<Record<string, unknown>>('uploadAdminDoc', {
         Tahun_Pelajaran: tahunPelajaran,
         Semester: semester,
+        semester,
+        ...(activeMapelCode
+          ? {
+              Mapel: activeMapelCode,
+              mapel: activeMapelCode,
+              mata_pelajaran: activeMapelCode,
+            }
+          : {}),
         Kategori: kategori,
         Judul_Dokumen: judul.trim(),
         Judul: judul.trim(),
@@ -145,7 +187,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
         mimeType,
         targetFolder: nestedTargetFolder,
         folderPath: `WEB SDN1 DAUHWARU/${nestedTargetFolder}`,
-        folderHierarchy: ['02_Administrasi_Guru', tahunPelajaran, semester, kategori],
+        folderHierarchy,
       });
 
       const returnedUrl =
@@ -156,6 +198,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
         Tahun_Pelajaran: tahunPelajaran,
         Semester: semester,
         Kategori: kategori,
+        ...(activeMapelCode ? { Mapel: activeMapelCode } : {}),
         Judul_Dokumen: judul.trim(),
         Judul: judul.trim(),
         Link_Drive: returnedUrl,
@@ -183,10 +226,20 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
     try {
       const docUrl = doc.Link_Drive || doc.File_URL || '';
       const fileId = extractGoogleDriveId(docUrl) || '';
+      const docMapel = doc.Mapel || doc.mapel ? normalizeMapelCode(String(doc.Mapel || doc.mapel)) : '';
+      const docSemester = doc.Semester || 'Semester 1';
       await gasPost('deleteAdminDoc', {
         id: doc.ID_Admin,
         ID_Admin: doc.ID_Admin,
         kode: doc.ID_Admin,
+        Semester: docSemester,
+        semester: docSemester,
+        ...(docMapel
+          ? {
+              Mapel: docMapel,
+              mapel: docMapel,
+            }
+          : {}),
         fileId,
         linkDrive: docUrl,
         Link_Drive: docUrl,
@@ -209,11 +262,17 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
       {/* Left: Upload / Link Form */}
       <form
         onSubmit={handleUploadDoc}
-        className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 border-blue-200/80 shadow-[0_12px_28px_-10px_rgba(37,99,235,0.18)]"
+        className={`lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 ${
+          isGuruMapel
+            ? 'border-orange-300/90 shadow-[0_12px_28px_-10px_rgba(234,88,12,0.2)]'
+            : 'border-blue-200/80 shadow-[0_12px_28px_-10px_rgba(37,99,235,0.18)]'
+        }`}
       >
         <div>
-          <h2 className="text-base font-bold text-slate-900">Arsipkan Administrasi Guru</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <h2 className={`text-base font-bold ${isGuruMapel ? 'text-amber-950' : 'text-slate-900'}`}>
+            Arsipkan Administrasi Guru
+          </h2>
+          <p className={`text-xs mt-0.5 ${isGuruMapel ? 'text-amber-900/75' : 'text-slate-500'}`}>
             Unggah file maks. 15 MB atau tempel tautan Drive.
           </p>
         </div>
@@ -224,7 +283,9 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
             <button
               type="button"
               onClick={() => setUseCustomTahun((v) => !v)}
-              className="text-xs font-bold text-blue-700 hover:underline"
+              className={`text-xs font-bold hover:underline ${
+                isGuruMapel ? 'text-orange-700' : 'text-blue-700'
+              }`}
             >
               {useCustomTahun ? 'Pilih dari daftar' : '+ Ketik tahun baru'}
             </button>
@@ -252,7 +313,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Semester</label>
             <select
@@ -262,6 +323,22 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
             >
               <option value="Semester 1">Semester 1</option>
               <option value="Semester 2">Semester 2</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Mata Pelajaran</label>
+            <select
+              value={mapel}
+              onChange={(e) => setMapel(e.target.value)}
+              className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+            >
+              {!isGuruMapel && <option value="Umum">Umum / Semua</option>}
+              {mapelOptions.map((code) => (
+                <option key={code} value={code}>
+                  {getMapelLabel(code)}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -303,7 +380,9 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               onClick={() => setUploadMode('file')}
               className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
                 uploadMode === 'file'
-                  ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                  ? isGuruMapel
+                    ? 'bg-[#EA580C] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(234,88,12,0.3)]'
+                    : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                   : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
               }`}
             >
@@ -314,7 +393,9 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               onClick={() => setUploadMode('link')}
               className={`tab-capsule px-3.5 py-1.5 text-xs font-bold ${
                 uploadMode === 'link'
-                  ? 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                  ? isGuruMapel
+                    ? 'bg-[#EA580C] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(234,88,12,0.3)]'
+                    : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                   : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
               }`}
             >
@@ -323,8 +404,14 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
           </div>
 
           {uploadMode === 'file' ? (
-            <label className="flex flex-col items-center justify-center p-5 border-2 border-dashed border-blue-200 rounded-xl bg-blue-50/40 hover:bg-blue-50/80 hover:border-blue-400 ui-smooth cursor-pointer text-center">
-              <Upload className="w-6 h-6 text-blue-700 mb-1.5" />
+            <label
+              className={`flex flex-col items-center justify-center p-5 border-2 border-dashed rounded-xl ui-smooth cursor-pointer text-center ${
+                isGuruMapel
+                  ? 'border-orange-300 bg-amber-50/70 hover:bg-orange-50 hover:border-orange-500'
+                  : 'border-blue-200 bg-blue-50/40 hover:bg-blue-50/80 hover:border-blue-400'
+              }`}
+            >
+              <Upload className={`w-6 h-6 mb-1.5 ${isGuruMapel ? 'text-orange-600' : 'text-blue-700'}`} />
               <span className="text-xs sm:text-sm font-semibold text-slate-800">
                 {selectedFile ? selectedFile.name : 'Pilih Dokumen (PDF, Word, Excel, PPT, JPG/PNG)'}
               </span>
@@ -363,7 +450,11 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
         <button
           type="submit"
           disabled={saving}
-          className="btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-gradient-to-r from-[#1D4ED8] to-[#3730A3] hover:from-[#1E40AF] hover:to-[#312E81] border border-blue-600 rounded-xl disabled:opacity-50"
+          className={`btn-depth w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-bold text-white bg-gradient-to-r border rounded-xl disabled:opacity-50 ${
+            isGuruMapel
+              ? 'from-[#EA580C] to-[#D97706] hover:from-[#C2410C] hover:to-[#B45309] border-orange-700'
+              : 'from-[#1D4ED8] to-[#3730A3] hover:from-[#1E40AF] hover:to-[#312E81] border-blue-600'
+          }`}
         >
           <Upload className="w-4 h-4" />
           <span>{saving ? 'Menyimpan ke Drive...' : 'Simpan Dokumen Administrasi'}</span>
@@ -421,13 +512,13 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
 
         {filteredDocs.length === 0 ? (
           <div className="py-10 text-center">
-            <Folder className="w-9 h-9 text-blue-300 mx-auto mb-2" />
+            <Folder className={`w-9 h-9 mx-auto mb-2 ${isGuruMapel ? 'text-amber-300' : 'text-blue-300'}`} />
             <p className="text-sm text-slate-600">
               Belum ada dokumen administrasi untuk filter folder ini.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className={`divide-y ${isGuruMapel ? 'divide-amber-100' : 'divide-slate-100'}`}>
             {filteredDocs.map((doc) => {
               const docTitle = doc.Judul_Dokumen || doc.Judul;
               const docNote = doc.Catatan || doc.Keterangan;
@@ -435,7 +526,11 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               return (
                 <div key={doc.ID_Admin} className="py-4 flex items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-xs font-medium text-blue-700 mb-1 tabular-nums">
+                    <p
+                      className={`text-xs font-medium mb-1 tabular-nums ${
+                        isGuruMapel ? 'text-orange-700' : 'text-blue-700'
+                      }`}
+                    >
                       {doc.Tahun_Pelajaran} / {doc.Semester} / {doc.Kategori.replace(/_/g, ' ')}
                       {doc.Waktu ? ` · ${formatWaktuIndo(doc.Waktu)}` : ''}
                     </p>
@@ -452,7 +547,11 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                         setPreviewForceEmbed(false);
                         setPreviewDoc(doc);
                       }}
-                      className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl"
+                      className={`btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border rounded-xl ${
+                        isGuruMapel
+                          ? 'text-orange-800 bg-orange-50 hover:bg-orange-100 border-orange-200'
+                          : 'text-blue-800 bg-blue-50 hover:bg-blue-100 border-blue-200'
+                      }`}
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>Preview</span>
@@ -462,7 +561,11 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                         href={toDriveFileOpenUrl(docUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 border border-blue-600 rounded-xl"
+                        className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white border rounded-xl ${
+                          isGuruMapel
+                            ? 'bg-orange-600 hover:bg-orange-700 border-orange-700'
+                            : 'bg-blue-700 hover:bg-blue-800 border-blue-600'
+                        }`}
                       >
                         <span>Buka</span>
                         <ExternalLink className="w-3.5 h-3.5" />

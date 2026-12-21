@@ -108,6 +108,50 @@
     linear-gradient(128deg, #eef2ff 0%, #f8fafc 48%, #ecfeff 100%);
 }
 
+/* Warm cream-yellow & orange-amber theme exclusively for GURU_MAPEL (Agama & Bahasa Bali) */
+.bg-pastel-guru-mapel {
+  background-color: #fff4d6;
+  background-image:
+    radial-gradient(at 8% 12%, rgba(254, 240, 138, 0.52) 0px, transparent 52%),
+    radial-gradient(at 92% 14%, rgba(253, 186, 116, 0.38) 0px, transparent 50%),
+    radial-gradient(at 78% 86%, rgba(253, 224, 71, 0.30) 0px, transparent 52%),
+    linear-gradient(135deg, #fff4d6 0%, #fef3c7 52%, #ffedd5 100%);
+}
+
+.theme-guru-mapel .surface-card {
+  background-color: #fef3c7;
+  border: 1.5px solid #f59e0b;
+  box-shadow: 0 12px 26px -10px rgba(194, 65, 12, 0.2), 0 2px 6px -1px rgba(180, 83, 9, 0.1);
+}
+
+.theme-guru-mapel .surface-card input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.theme-guru-mapel .surface-card select,
+.theme-guru-mapel .surface-card textarea {
+  background-color: #fffbeb;
+  border-color: #f59e0b;
+  color: #1c1917;
+}
+
+.theme-guru-mapel thead tr {
+  background-color: #fde68a;
+  color: #451a03;
+}
+
+.theme-guru-mapel tbody tr {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.theme-guru-mapel input:focus,
+.theme-guru-mapel select:focus,
+.theme-guru-mapel textarea:focus {
+  border-color: #c2410c;
+  outline-color: #c2410c;
+}
+
+.theme-guru-mapel .tab-capsule {
+  border-color: #f59e0b;
+}
+
 /* Smooth view & modal reveal animations */
 @keyframes viewFadeSlide {
   from {

@@ -153,7 +153,6 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
     setSaving(true);
     try {
       const pengPayload = {
-        PIN_GURU: String(pengaturan.PIN_GURU || '123456').trim(),
         KKTP: effectiveKktp,
         TOKEN_GLOBAL: serialized,
         TOKEN_UH: active ? (mode === 'bersama' ? sharedToken : perJenis.UH).trim().toUpperCase() : '',

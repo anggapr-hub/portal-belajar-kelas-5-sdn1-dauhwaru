@@ -1,9 +1,11 @@
-import { DEFAULT_MAPEL_LIST, GAS_WEBAPP_URL } from '../constants';
+import { DEFAULT_MAPEL_LIST, GAS_WEBAPP_URL, GURU_MAPEL_ALLOWED_CODES } from '../constants';
 import {
   AdministrasiDocItem,
   DetailJawabanItem,
   GasingQuestionItem,
   GasingSoalItem,
+  GuruRole,
+  GuruSession,
   HasilGasingItem,
   LogEvaluasiItem,
   MateriItem,
@@ -224,6 +226,22 @@ export function normalizeMapelCode(val: unknown): string {
     cleaned === 'bali'
   ) {
     return 'Bahasa_Bali';
+  }
+  if (
+    cleaned === 'agama' ||
+    cleaned === 'pendidikan agama' ||
+    cleaned === 'pendidikan agama dan budi pekerti' ||
+    cleaned === 'agama dan budi pekerti' ||
+    cleaned === 'agama budi pekerti' ||
+    cleaned === 'pai' ||
+    cleaned === 'pah' ||
+    cleaned === 'pak' ||
+    cleaned === 'pab' ||
+    cleaned === 'pabp' ||
+    cleaned.startsWith('pendidikan agama') ||
+    cleaned.startsWith('agama ')
+  ) {
+    return 'Agama';
   }
   return raw;
 }
@@ -933,7 +951,45 @@ export function parseDetailJawaban(raw: string | DetailJawabanItem[] | undefined
   }
 }
 
-async function parseGasResponse<T = Record<string, unknown>>(res: Response): Promise<{ success: boolean; data?: T; message?: string; error?: string }> {
+let activeGuruPinInMemory = '';
+
+export function setActiveGuruPin(pin: string): void {
+  activeGuruPinInMemory = String(pin || '').trim();
+}
+
+export function getActiveGuruPin(): string {
+  return activeGuruPinInMemory;
+}
+
+const GURU_AUTH_ACTIONS = new Set([
+  'savePengaturan',
+  'updateGuruPins',
+  'upsertMateri',
+  'deleteMateri',
+  'upsertSoal',
+  'batchUpdateSoalStatus',
+  'deleteSoal',
+  'gradeEvaluasi',
+  'deleteEvaluasi',
+  'rekapRaport',
+  'deleteRaport',
+  'uploadAdminDoc',
+  'deleteAdminDoc',
+  'upsertGasingSoal',
+  'deleteGasingSoal',
+  'gradeGasingGuru',
+  'deleteGasingHasil',
+]);
+
+async function parseGasResponse<T = Record<string, unknown>>(
+  res: Response
+): Promise<{
+  success: boolean;
+  data?: T;
+  message?: string;
+  error?: string;
+  raw: Record<string, unknown>;
+}> {
   const text = await res.text();
   let parsed: Record<string, unknown>;
   try {
@@ -951,7 +1007,13 @@ async function parseGasResponse<T = Record<string, unknown>>(res: Response): Pro
     throw new Error(asStr(parsed.error || parsed.message, 'Permintaan gagal diproses oleh backend.'));
   }
 
-  return parsed as { success: boolean; data?: T; message?: string; error?: string };
+  return {
+    success: Boolean(parsed.success ?? true),
+    data: parsed.data as T | undefined,
+    message: typeof parsed.message === 'string' ? parsed.message : undefined,
+    error: typeof parsed.error === 'string' ? parsed.error : undefined,
+    raw: parsed,
+  };
 }
 
 export async function gasGet<T = Record<string, unknown>>(
@@ -973,15 +1035,21 @@ export async function gasGet<T = Record<string, unknown>>(
   }
 
   const parsed = await parseGasResponse<T>(res);
-  return (parsed.data ?? parsed) as T;
+  return (parsed.data ?? parsed.raw) as T;
 }
 
 export async function gasPost<T = Record<string, unknown>>(
   action: string,
   payload: Record<string, unknown> = {}
-): Promise<{ data?: T; message?: string }> {
+): Promise<{ data?: T; message?: string; raw?: Record<string, unknown> }> {
+  const shouldAttachPin =
+    GURU_AUTH_ACTIONS.has(action) &&
+    activeGuruPinInMemory !== '' &&
+    payload.pin === undefined;
+
   const bodyPayload = {
     action,
+    ...(shouldAttachPin ? { pin: activeGuruPinInMemory } : {}),
     ...payload,
   };
 
@@ -1002,6 +1070,64 @@ export async function gasPost<T = Record<string, unknown>>(
   return {
     data: parsed.data,
     message: parsed.message,
+    raw: parsed.raw,
+  };
+}
+
+export async function verifyGuruPin(pinInput: string): Promise<GuruSession> {
+  const cleanPin = String(pinInput || '').trim();
+  if (!cleanPin) {
+    throw new Error('Masukkan PIN terlebih dahulu.');
+  }
+
+  const res = await gasPost<Record<string, unknown>>('verifyPin', { pin: cleanPin });
+  const dataObj =
+    res.data && typeof res.data === 'object' ? (res.data as Record<string, unknown>) : {};
+  const rawObj = res.raw && typeof res.raw === 'object' ? res.raw : {};
+  const combined: Record<string, unknown> = { ...rawObj, ...dataObj };
+
+  if (combined.valid === false || combined.authorized === false) {
+    throw new Error(
+      asStr(combined.error || combined.message || res.message, 'PIN tidak sesuai.')
+    );
+  }
+
+  const rawRole = asStr(combined.role ?? combined.Role ?? '', '')
+    .trim()
+    .toUpperCase();
+  const role: GuruRole =
+    rawRole === 'GURU_MAPEL' || rawRole === 'MAPEL' || rawRole === 'GURU_AGAMA_BALI'
+      ? 'GURU_MAPEL'
+      : 'GURU_KELAS';
+
+  const rawAllowed = combined.allowedMapel ?? combined.allowed_mapel ?? combined.mapelDiizinkan;
+  let allowedMapel: string[] = [];
+  if (Array.isArray(rawAllowed)) {
+    allowedMapel = rawAllowed
+      .map((item) => asStr(item).trim())
+      .filter(Boolean)
+      .map((item) => (item.toUpperCase() === 'ALL' ? 'ALL' : normalizeMapelCode(item)));
+  } else if (typeof rawAllowed === 'string' && rawAllowed.trim() !== '') {
+    allowedMapel = rawAllowed
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .map((item) => (item.toUpperCase() === 'ALL' ? 'ALL' : normalizeMapelCode(item)));
+  }
+
+  if (role === 'GURU_MAPEL') {
+    const filtered = allowedMapel.filter((m) => m !== 'ALL');
+    allowedMapel = Array.from(
+      new Set(filtered.length > 0 ? filtered : GURU_MAPEL_ALLOWED_CODES)
+    );
+  } else if (allowedMapel.length === 0) {
+    allowedMapel = ['ALL'];
+  }
+
+  return {
+    role,
+    allowedMapel,
+    pin: cleanPin,
   };
 }
 
