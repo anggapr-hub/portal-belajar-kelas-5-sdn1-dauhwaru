@@ -319,21 +319,21 @@ export function printHtmlViaIframe(html: string): Promise<void> {
 function getThemeColors(isGuruMapel?: boolean) {
   if (isGuruMapel) {
     return {
-      headerBg: 'FFC2410C',
-      subHeaderBg: 'FFFEF3C7',
-      subHeaderText: 'FF7C2D12',
-      accentHex: '#C2410C',
-      accentSoft: '#FFF7ED',
-      borderHex: '#F59E0B',
-      zebraBg: 'FFFFFBEB',
+      headerBg: 'FF134E4A',
+      subHeaderBg: 'FFF4F7F6',
+      subHeaderText: 'FF134E4A',
+      accentHex: '#0D9488',
+      accentSoft: '#F4F7F6',
+      borderHex: '#D8E2DF',
+      zebraBg: 'FFF4F7F6',
     };
   }
   return {
-    headerBg: 'FF4C1D95',
-    subHeaderBg: 'FFEDE9FE',
-    subHeaderText: 'FF3B0764',
-    accentHex: '#4C1D95',
-    accentSoft: '#F5F3FF',
+    headerBg: 'FF0F172A',
+    subHeaderBg: 'FFF1F5F9',
+    subHeaderText: 'FF0F172A',
+    accentHex: '#2563EB',
+    accentSoft: '#F1F5F9',
     borderHex: '#CBD5E1',
     zebraBg: 'FFF8FAFC',
   };
@@ -1085,9 +1085,9 @@ export async function printGasingPackagesDocument(
     .instruksi-box { background: #f8fafc; border-left: 3px solid #0d9488; padding: 7px 10px; font-size: 9.2pt; margin-bottom: 12px; }
     .g-list { display: flex; flex-direction: column; gap: 8px; }
     .g-item { display: flex; gap: 10px; align-items: flex-start; border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px 10px; break-inside: avoid; page-break-inside: avoid; }
-    .g-star { background: #fffbeb; border: 1.5px solid #f59e0b; }
+    .g-star { background: #FFFBEB; border: 1.5px solid #D97706; }
     .g-num { width: 24px; height: 24px; border-radius: 6px; background: #0f766e; color: #fff; font-weight: bold; font-size: 9.5pt; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .g-star .g-num { background: #d97706; }
+    .g-star .g-num { background: #0F766E; }
     .g-content { flex: 1; min-width: 0; }
     .star-label { font-size: 8pt; font-weight: bold; color: #b45309; margin-bottom: 2px; }
     .g-text { font-size: 10.5pt; font-weight: bold; color: #0f172a; }

@@ -576,18 +576,18 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       label: 'Materi Ajar',
       subtitle: isGuruMapel ? 'Agama & Bahasa Bali' : 'Materi & video ajar',
       extraLine: materiExtraLine,
-      extraLineIdleClass: isGuruMapel ? 'text-[#7C2D12]' : 'text-[#1D4ED8]',
-      extraLineActiveClass: isGuruMapel ? 'text-[#9A3412]' : 'text-blue-50',
+      extraLineIdleClass: isGuruMapel ? 'text-[#52606D]' : 'text-[#475569]',
+      extraLineActiveClass: isGuruMapel ? 'text-[#CCFBF1]' : 'text-blue-50',
       value: scopedMateri.length,
       icon: BookOpen,
       idleStyle: isGuruMapel
-        ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#1C1917] shadow-[0_10px_22px_-8px_rgba(194,65,12,0.18)] hover:bg-[#FDE68A]/70 hover:border-[#EA580C]'
-        : 'bg-[#EFF6FF] border-[#93C5FD] text-[#0F172A] shadow-[0_10px_24px_-6px_rgba(37,99,235,0.20)] hover:bg-[#DBEAFE]/80 hover:border-[#60A5FA] hover:shadow-[0_16px_30px_-6px_rgba(37,99,235,0.32)]',
+        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]'
+        : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
       activeStyle: isGuruMapel
-        ? 'bg-[#FDE68A] border-[#C2410C] text-[#1C1917] shadow-[0_14px_26px_-8px_rgba(194,65,12,0.30)] ring-2 ring-[#F59E0B]'
-        : 'bg-gradient-to-br from-[#2563EB] to-[#1D4ED8] border-[#1D4ED8] text-white shadow-[0_16px_32px_-6px_rgba(37,99,235,0.46)] ring-2 ring-[#93C5FD]',
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40'
+        : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
       iconWrapStyle: isGuruMapel
-        ? 'bg-[#C2410C] text-white shadow-sm'
+        ? 'bg-[#0D9488] text-white shadow-sm'
         : 'bg-[#2563EB] text-white shadow-sm',
     },
     {
@@ -595,19 +595,19 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       label: 'Bank Soal & Kisi',
       subtitle: isGuruMapel ? 'Agama & Bahasa Bali' : 'Butir soal UH–SAT',
       extraLine: soalExtraLine,
-      extraLineIdleClass: isGuruMapel ? 'text-[#7C2D12]' : 'text-[#6D28D9]',
-      extraLineActiveClass: isGuruMapel ? 'text-[#9A3412]' : 'text-violet-50',
+      extraLineIdleClass: isGuruMapel ? 'text-[#52606D]' : 'text-[#475569]',
+      extraLineActiveClass: isGuruMapel ? 'text-[#CCFBF1]' : 'text-blue-50',
       value: scopedSoal.length,
       icon: FileQuestion,
       idleStyle: isGuruMapel
-        ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#1C1917] shadow-[0_10px_22px_-8px_rgba(194,65,12,0.18)] hover:bg-[#FDE68A]/70 hover:border-[#EA580C]'
-        : 'bg-[#F5F3FF] border-[#C4B5FD] text-[#0F172A] shadow-[0_10px_24px_-6px_rgba(124,58,237,0.20)] hover:bg-[#EDE9FE]/85 hover:border-[#A78BFA] hover:shadow-[0_16px_30px_-6px_rgba(124,58,237,0.32)]',
+        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]'
+        : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
       activeStyle: isGuruMapel
-        ? 'bg-[#FDE68A] border-[#C2410C] text-[#1C1917] shadow-[0_14px_26px_-8px_rgba(194,65,12,0.30)] ring-2 ring-[#F59E0B]'
-        : 'bg-gradient-to-br from-[#7C3AED] to-[#6D28D9] border-[#6D28D9] text-white shadow-[0_16px_32px_-6px_rgba(124,58,237,0.46)] ring-2 ring-[#C4B5FD]',
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40'
+        : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
       iconWrapStyle: isGuruMapel
-        ? 'bg-[#C2410C] text-white shadow-sm'
-        : 'bg-[#7C3AED] text-white shadow-sm',
+        ? 'bg-[#0D9488] text-white shadow-sm'
+        : 'bg-[#2563EB] text-white shadow-sm',
     },
     {
       id: 'rekap',
@@ -616,13 +616,13 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       value: scopedLogEvaluasi.length,
       icon: ClipboardCheck,
       idleStyle: isGuruMapel
-        ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#1C1917] shadow-[0_10px_22px_-8px_rgba(194,65,12,0.18)] hover:bg-[#FDE68A]/70 hover:border-[#EA580C]'
-        : 'bg-[#ECFDF5] border-[#6EE7B7] text-[#0F172A] shadow-[0_10px_24px_-6px_rgba(5,150,105,0.20)] hover:bg-[#D1FAE5]/85 hover:border-[#34D399] hover:shadow-[0_16px_30px_-6px_rgba(5,150,105,0.32)]',
+        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]'
+        : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
       activeStyle: isGuruMapel
-        ? 'bg-[#FDE68A] border-[#C2410C] text-[#1C1917] shadow-[0_14px_26px_-8px_rgba(194,65,12,0.30)] ring-2 ring-[#F59E0B]'
-        : 'bg-gradient-to-br from-[#059669] to-[#047857] border-[#047857] text-white shadow-[0_16px_32px_-6px_rgba(5,150,105,0.46)] ring-2 ring-[#6EE7B7]',
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40'
+        : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
       iconWrapStyle: isGuruMapel
-        ? 'bg-[#C2410C] text-white shadow-sm'
+        ? 'bg-[#0D9488] text-white shadow-sm'
         : 'bg-[#059669] text-white shadow-sm',
     },
     {
@@ -633,10 +633,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       value: data.hasilGasing.length,
       useGasingLogo: true,
       idleStyle:
-        'bg-[#F0FDFA] border-[#5EEAD4] text-[#0F172A] shadow-[0_10px_24px_-6px_rgba(13,148,136,0.22)] hover:bg-[#CCFBF1]/85 hover:border-[#2DD4BF] hover:shadow-[0_16px_30px_-6px_rgba(13,148,136,0.34)]',
+        'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]',
       activeStyle:
-        'bg-gradient-to-br from-[#0D9488] to-[#0F766E] border-[#0F766E] text-white shadow-[0_16px_32px_-6px_rgba(13,148,136,0.48)] ring-2 ring-[#5EEAD4]',
-      iconWrapStyle: 'bg-white border border-[#5EEAD4] shadow-sm p-1',
+        'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40',
+      iconWrapStyle: 'bg-white border border-[#D8E2DF] shadow-sm p-1',
     },
     {
       id: 'raport',
@@ -645,14 +645,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
       value: `${scopedRaportSem1.length + scopedRaportSem2.length}`,
       icon: Award,
       idleStyle: isGuruMapel
-        ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#1C1917] shadow-[0_10px_22px_-8px_rgba(194,65,12,0.18)] hover:bg-[#FDE68A]/70 hover:border-[#EA580C]'
-        : 'bg-[#FFF1F2] border-[#FDA4AF] text-[#0F172A] shadow-[0_10px_24px_-6px_rgba(225,29,72,0.20)] hover:bg-[#FFE4E6]/85 hover:border-[#FB7185] hover:shadow-[0_16px_30px_-6px_rgba(225,29,72,0.32)]',
+        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0D9488]'
+        : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
       activeStyle: isGuruMapel
-        ? 'bg-[#FDE68A] border-[#C2410C] text-[#1C1917] shadow-[0_14px_26px_-8px_rgba(194,65,12,0.30)] ring-2 ring-[#F59E0B]'
-        : 'bg-gradient-to-br from-[#E11D48] to-[#BE123C] border-[#BE123C] text-white shadow-[0_16px_32px_-6px_rgba(225,29,72,0.46)] ring-2 ring-[#FDA4AF]',
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0D9488]/40'
+        : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
       iconWrapStyle: isGuruMapel
-        ? 'bg-[#C2410C] text-white shadow-sm'
-        : 'bg-[#E11D48] text-white shadow-sm',
+        ? 'bg-[#0D9488] text-white shadow-sm'
+        : 'bg-[#BE123C] text-white shadow-sm',
     },
   ];
   const akademikCards = isGuruMapel
@@ -667,7 +667,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <p
               className={`text-xs font-bold tracking-wider uppercase ${
-                isGuruMapel ? 'text-amber-800' : 'text-indigo-700'
+                isGuruMapel ? 'text-[#0D9488]' : 'text-[#2563EB]'
               }`}
             >
               {isGuruMapel
@@ -675,7 +675,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 : 'Ruang Kendali Wali Kelas 5 · SD NEGERI 1 DAUH WARU'}
             </p>
             {isGuruMapel && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-orange-600 text-white border border-orange-700 shadow-xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#134E4A] text-white border border-[#0F766E] shadow-xs">
                 <ShieldCheck className="w-3 h-3" />
                 Mode Guru Agama &amp; Bahasa Bali
               </span>
@@ -683,7 +683,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           </div>
           <h1
             className={`font-display-bebas text-2xl sm:text-3xl lg:text-[2.1rem] leading-tight ${
-              isGuruMapel ? 'text-amber-950' : 'text-slate-900'
+              isGuruMapel ? 'text-[#1E293B]' : 'text-[#0F172A]'
             }`}
           >
             {guruArea === 'hub'
@@ -703,8 +703,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               onClick={() => onGuruAreaChange('hub')}
               className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap border rounded-xl ${
                 isGuruMapel
-                  ? 'text-amber-950 bg-[#fffdf5] border-amber-300 hover:bg-amber-100'
-                  : 'text-slate-800 bg-white border-slate-300 hover:bg-slate-50'
+                  ? 'text-[#1E293B] bg-[#FFFFFF] border-[#D8E2DF] hover:bg-[#F4F7F6]'
+                  : 'text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F1F5F9]'
               }`}
             >
               <span>Menu Utama Guru</span>
@@ -714,7 +714,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             <button
               type="button"
               onClick={() => setShowBulkDeleteModal(true)}
-              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-xl"
+              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-[#DC2626] bg-red-50 hover:bg-red-100 border border-red-200 rounded-xl"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Hapus Data</span>
@@ -726,8 +726,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               onClick={() => onGuruAreaChange('pengaturan')}
               className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap rounded-xl border ${
                 guruArea === 'pengaturan'
-                  ? 'bg-indigo-700 text-white border-indigo-600'
-                  : 'text-slate-800 bg-white border-slate-300 hover:bg-slate-50'
+                  ? 'bg-[#2563EB] text-white border-[#1D4ED8]'
+                  : 'text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F1F5F9]'
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
@@ -738,7 +738,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             <button
               type="button"
               onClick={() => setShowKodeGsModal(true)}
-              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl"
+              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-[#2563EB] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl"
               title="Lihat, salin, atau unduh script backend Kode.gs"
             >
               <FileCode2 className="w-3.5 h-3.5" />
@@ -756,8 +756,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             }}
             className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap border rounded-xl ${
               isGuruMapel
-                ? 'text-amber-50 bg-amber-950 hover:bg-amber-900 border-amber-900'
-                : 'text-white bg-slate-900 hover:bg-slate-800 border-slate-800'
+                ? 'text-white bg-[#134E4A] hover:bg-[#0F766E] border-[#0F766E]'
+                : 'text-white bg-[#0F172A] hover:bg-[#1E293B] border-[#0F172A]'
             }`}
           >
             <Lock className="w-3.5 h-3.5" />
@@ -786,8 +786,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               onClick={() => onGuruAreaChange('administrasi')}
               className={`group text-left rounded-2xl bg-gradient-to-br border text-white p-7 sm:p-8 transition-shadow flex flex-col justify-between min-h-[210px] ${
                 isGuruMapel
-                  ? 'from-[#EA580C] to-[#C2410C] border-orange-300/70 shadow-[0_18px_38px_-8px_rgba(194,65,12,0.44)] hover:shadow-[0_24px_46px_-8px_rgba(194,65,12,0.54)]'
-                  : 'from-[#1D4ED8] via-[#2563EB] to-[#3730A3] border-blue-400/50 shadow-[0_18px_38px_-8px_rgba(37,99,235,0.44)] hover:shadow-[0_24px_46px_-8px_rgba(37,99,235,0.54)]'
+                  ? 'from-[#115E59] to-[#0F766E] border-[#0D9488]/60 shadow-[0_18px_38px_-8px_rgba(19,78,74,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(19,78,74,0.46)]'
+                  : 'from-[#0F172A] to-[#1E3A8A] border-[#2563EB]/40 shadow-[0_18px_38px_-8px_rgba(15,23,42,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(15,23,42,0.46)]'
               }`}
             >
               <div>
@@ -799,7 +799,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 <h2 className="font-display-bebas text-2xl sm:text-[1.75rem] text-white tracking-wide mb-1.5 uppercase">
                   ADMINISTRASI GURU
                 </h2>
-                <p className={`text-xs sm:text-sm font-medium ${isGuruMapel ? 'text-orange-50' : 'text-blue-100'}`}>
+                <p className={`text-xs sm:text-sm font-medium ${isGuruMapel ? 'text-[#CCFBF1]' : 'text-blue-100'}`}>
                   Modul Ajar · ATP/Prota · Jurnal · Daftar Nilai · Kisi-Kisi
                 </p>
               </div>
@@ -818,8 +818,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               onClick={() => onGuruAreaChange('akademik')}
               className={`group text-left rounded-2xl bg-gradient-to-br border text-white p-7 sm:p-8 transition-shadow flex flex-col justify-between min-h-[210px] ${
                 isGuruMapel
-                  ? 'from-[#D97706] to-[#92400E] border-amber-300/70 shadow-[0_18px_38px_-8px_rgba(146,64,14,0.44)] hover:shadow-[0_24px_46px_-8px_rgba(146,64,14,0.54)]'
-                  : 'from-[#059669] via-[#047857] to-[#0F766E] border-emerald-400/50 shadow-[0_18px_38px_-8px_rgba(5,150,105,0.44)] hover:shadow-[0_24px_46px_-8px_rgba(5,150,105,0.54)]'
+                  ? 'from-[#134E4A] to-[#0D9488] border-[#0D9488]/60 shadow-[0_18px_38px_-8px_rgba(19,78,74,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(19,78,74,0.46)]'
+                  : 'from-[#0F172A] to-[#1E3A8A] border-[#2563EB]/40 shadow-[0_18px_38px_-8px_rgba(15,23,42,0.36)] hover:shadow-[0_24px_46px_-8px_rgba(15,23,42,0.46)]'
               }`}
             >
               <div>
@@ -831,7 +831,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 <h2 className="font-display-bebas text-2xl sm:text-[1.75rem] text-white tracking-wide mb-1.5 uppercase">
                   AKADEMIK, EVALUASI &amp; RAPORT
                 </h2>
-                <p className={`text-xs sm:text-sm font-medium ${isGuruMapel ? 'text-amber-50' : 'text-emerald-50'}`}>
+                <p className={`text-xs sm:text-sm font-medium ${isGuruMapel ? 'text-[#CCFBF1]' : 'text-blue-100'}`}>
                   {isGuruMapel
                     ? 'Materi Ajar · Bank Soal · Rekap Nilai · Raport (Agama & Bahasa Bali)'
                     : 'Materi Ajar · Bank Soal · Rekap Nilai · GASING · Raport S1–S2'}
@@ -1023,7 +1023,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                             ? card.useGasingLogo
                               ? 'bg-white p-1'
                               : isGuruMapel
-                              ? 'bg-[#C2410C] text-white shadow-sm'
+                              ? 'bg-white/20 text-white'
                               : 'bg-white/20 text-white'
                             : card.iconWrapStyle
                         }`}
@@ -1038,11 +1038,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                           Icon && <Icon className="w-5 h-5" />
                         )}
                       </div>
-                      <span
-                        className={`text-2xl font-bold font-mono tabular-nums ${
-                          isGuruMapel ? 'text-[#1C1917]' : ''
-                        }`}
-                      >
+                      <span className="text-2xl font-bold font-mono tabular-nums">
                         {card.value}
                       </span>
                     </div>
@@ -1051,10 +1047,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       <p className="text-sm font-bold leading-snug">{card.label}</p>
                       <p
                         className={`text-xs mt-0.5 ${
-                          isGuruMapel
-                            ? 'text-[#44403C]'
-                            : isActive
+                          isActive
                             ? 'text-white/90'
+                            : isGuruMapel
+                            ? 'text-[#52606D]'
                             : 'text-[#475569]'
                         }`}
                       >

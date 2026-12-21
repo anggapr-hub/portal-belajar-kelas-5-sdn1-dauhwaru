@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', 'Nunito', sans-serif;
-  --font-sans: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', 'Nunito', sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -11,7 +11,8 @@
   body {
     font-family: var(--font-sans);
     color: #0f172a;
-    background-color: #f8fafc;
+    background-color: #f1f5f9;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -33,20 +34,20 @@
 .font-display-bebas {
   font-family: var(--font-display);
   font-weight: 700;
-  letter-spacing: 0.015em;
+  letter-spacing: -0.01em;
 }
 
 .font-hero-bebas {
-  font-family: 'Bebas Neue', 'Arial Narrow', sans-serif;
-  font-weight: 400;
-  letter-spacing: 0.03em;
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.015em;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Smooth continuous gradient inspired by watercolor aqua, soft sky blue, clean white, and teal mist */
+/* Smooth continuous background transitions */
 @keyframes pastelGradientShift {
   0% {
     background-position: 0% 30%;
@@ -60,96 +61,82 @@
 }
 
 .bg-pastel-canvas {
-  background-color: #f8fafc;
-  background-image:
-    radial-gradient(at 10% 12%, rgba(207, 250, 254, 0.72) 0px, transparent 52%),
-    radial-gradient(at 88% 16%, rgba(224, 242, 254, 0.85) 0px, transparent 50%),
-    radial-gradient(at 76% 84%, rgba(204, 251, 241, 0.56) 0px, transparent 52%),
-    radial-gradient(at 18% 82%, rgba(219, 234, 254, 0.62) 0px, transparent 52%),
-    linear-gradient(125deg, #ffffff 0%, #ecfeff 32%, #e0f2fe 66%, #f0fdfa 100%);
-  background-size: 165% 165%;
-  animation: pastelGradientShift 22s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  transition: background-color 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  background-color: #f1f5f9;
+  background-image: none;
+  overflow-x: clip;
+  transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bg-pastel-beranda {
-  background-image:
-    radial-gradient(at 8% 12%, rgba(165, 243, 252, 0.34) 0px, transparent 48%),
-    radial-gradient(at 90% 16%, rgba(186, 230, 253, 0.45) 0px, transparent 50%),
-    radial-gradient(at 78% 86%, rgba(204, 251, 241, 0.52) 0px, transparent 52%),
-    linear-gradient(130deg, #ffffff 0%, #f0f9ff 34%, #ecfeff 68%, #f8fafc 100%);
+  background-color: #f4f7f6;
+  background-image: none;
+  color: #1e293b;
 }
 
 .bg-pastel-belajar {
-  background-image:
-    radial-gradient(at 12% 14%, rgba(167, 243, 208, 0.36) 0px, transparent 52%),
-    radial-gradient(at 88% 18%, rgba(186, 230, 253, 0.46) 0px, transparent 50%),
-    linear-gradient(128deg, #ecfdf5 0%, #f8fafc 46%, #e0f2fe 100%);
+  background-color: #f4f7f6;
+  background-image: none;
+  color: #1e293b;
 }
 
 .bg-pastel-evaluasi {
-  background-image:
-    radial-gradient(at 14% 16%, rgba(186, 230, 253, 0.5) 0px, transparent 52%),
-    radial-gradient(at 86% 20%, rgba(207, 250, 254, 0.46) 0px, transparent 52%),
-    linear-gradient(128deg, #eff6ff 0%, #ffffff 48%, #ecfeff 100%);
+  background-color: #f4f7f6;
+  background-image: none;
+  color: #1e293b;
 }
 
 .bg-pastel-gasing {
-  background-image:
-    radial-gradient(at 14% 16%, rgba(153, 246, 228, 0.42) 0px, transparent 52%),
-    radial-gradient(at 84% 18%, rgba(186, 230, 253, 0.48) 0px, transparent 50%),
-    linear-gradient(128deg, #f0fdfa 0%, #ffffff 48%, #e0f2fe 100%);
+  background-color: #f4f7f6;
+  background-image: none;
+  color: #1e293b;
 }
 
+/* Mode Admin / Guru Kelas */
 .bg-pastel-guru {
-  background-image:
-    radial-gradient(at 12% 14%, rgba(191, 219, 254, 0.48) 0px, transparent 50%),
-    radial-gradient(at 86% 18%, rgba(207, 250, 254, 0.45) 0px, transparent 50%),
-    linear-gradient(128deg, #eef2ff 0%, #f8fafc 48%, #ecfeff 100%);
+  background-color: #f1f5f9;
+  background-image: none;
+  color: #0f172a;
 }
 
-/* Warm cream-yellow & orange-amber theme exclusively for GURU_MAPEL (Agama & Bahasa Bali) */
+/* Mode Guru Mapel / Portal Belajar */
 .bg-pastel-guru-mapel {
-  background-color: #fff4d6;
-  background-image:
-    radial-gradient(at 8% 12%, rgba(254, 240, 138, 0.52) 0px, transparent 52%),
-    radial-gradient(at 92% 14%, rgba(253, 186, 116, 0.38) 0px, transparent 50%),
-    radial-gradient(at 78% 86%, rgba(253, 224, 71, 0.30) 0px, transparent 52%),
-    linear-gradient(135deg, #fff4d6 0%, #fef3c7 52%, #ffedd5 100%);
+  background-color: #f4f7f6;
+  background-image: none;
+  color: #1e293b;
 }
 
 .theme-guru-mapel .surface-card {
-  background-color: #fef3c7;
-  border: 1.5px solid #f59e0b;
-  box-shadow: 0 12px 26px -10px rgba(194, 65, 12, 0.2), 0 2px 6px -1px rgba(180, 83, 9, 0.1);
+  background-color: #ffffff;
+  border: 1px solid #d8e2df;
+  box-shadow: 0 8px 20px -10px rgba(19, 78, 74, 0.12), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
 }
 
 .theme-guru-mapel .surface-card input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .theme-guru-mapel .surface-card select,
 .theme-guru-mapel .surface-card textarea {
-  background-color: #fffbeb;
-  border-color: #f59e0b;
-  color: #1c1917;
+  background-color: #ffffff;
+  border-color: #d8e2df;
+  color: #1e293b;
 }
 
 .theme-guru-mapel thead tr {
-  background-color: #fde68a;
-  color: #451a03;
+  background-color: #f4f7f6;
+  color: #134e4a;
 }
 
 .theme-guru-mapel tbody tr {
-  border-color: rgba(245, 158, 11, 0.35);
+  border-color: #d8e2df;
 }
 
 .theme-guru-mapel input:focus,
 .theme-guru-mapel select:focus,
 .theme-guru-mapel textarea:focus {
-  border-color: #c2410c;
-  outline-color: #c2410c;
+  border-color: #0d9488;
+  outline-color: #0d9488;
 }
 
 .theme-guru-mapel .tab-capsule {
-  border-color: #f59e0b;
+  border-color: #d8e2df;
 }
 
 /* Smooth view & modal reveal animations */
@@ -195,16 +182,15 @@
 }
 
 .surface-card {
-  background-color: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
+  background-color: #ffffff;
   border: 1px solid #cbd5e1;
-  box-shadow: 0 10px 24px -8px rgba(15, 23, 42, 0.1), 0 2px 6px -1px rgba(15, 23, 42, 0.05);
+  box-shadow: 0 8px 20px -10px rgba(15, 23, 42, 0.1), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
 }
 
 .tab-capsule {
   border-radius: 9999px;
   border: 1px solid #cbd5e1;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
   transition:
     transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -214,8 +200,8 @@
 }
 
 .tab-capsule:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.16);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px -4px rgba(15, 23, 42, 0.14);
 }
 
 .tab-capsule:active:not(:disabled) {
@@ -223,7 +209,7 @@
 }
 
 .btn-depth {
-  box-shadow: 0 6px 14px -4px rgba(15, 23, 42, 0.2), 0 2px 4px -1px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 4px 10px -4px rgba(15, 23, 42, 0.18), 0 2px 4px -1px rgba(15, 23, 42, 0.06);
   transition:
     transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -232,8 +218,8 @@
 }
 
 .btn-depth:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 24px -5px rgba(15, 23, 42, 0.28), 0 4px 8px -2px rgba(15, 23, 42, 0.12);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 20px -5px rgba(15, 23, 42, 0.24), 0 4px 8px -2px rgba(15, 23, 42, 0.1);
 }
 
 .btn-depth:active:not(:disabled) {
@@ -264,7 +250,7 @@
 
 .font-century-gothic,
 .font-century-gothic * {
-  font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif !important;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif !important;
 }
 
 @media print {
@@ -272,11 +258,11 @@
   body {
     background: #ffffff !important;
     color: #000000 !important;
-    font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif !important;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif !important;
   }
   .print-century,
   .print-century * {
-    font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif !important;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif !important;
   }
   .no-print {
     display: none !important;

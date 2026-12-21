@@ -250,7 +250,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
   };
 
   const inputClass = isGuruMapel
-    ? 'w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-[#FFFBEB] border border-[#F59E0B] rounded-xl text-[#1C1917] focus:outline-none focus:border-[#C2410C]'
+    ? 'w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-[#FFFFFF] border border-[#D8E2DF] rounded-xl text-[#1E293B] focus:outline-none focus:border-[#0D9488]'
     : 'w-full px-3 py-2 text-xs sm:text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-violet-600 focus:bg-white';
 
   return (
@@ -263,7 +263,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
       <div
         className={`w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border shadow-2xl ${
           isGuruMapel
-            ? 'bg-[#FFF4D6] border-[#F59E0B]'
+            ? 'bg-[#F4F7F6] border-[#D8E2DF]'
             : 'bg-white border-slate-200'
         }`}
       >
@@ -271,7 +271,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
         <div
           className={`sticky top-0 z-10 px-5 py-4 border-b flex items-start justify-between gap-3 ${
             isGuruMapel
-              ? 'bg-[#FEF3C7] border-[#F59E0B]'
+              ? 'bg-[#F4F7F6] border-[#D8E2DF]'
               : 'bg-slate-50 border-slate-200'
           }`}
         >
@@ -279,19 +279,19 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <Download
                 className={`w-5 h-5 shrink-0 ${
-                  isGuruMapel ? 'text-[#C2410C]' : 'text-violet-700'
+                  isGuruMapel ? 'text-[#0D9488]' : 'text-violet-700'
                 }`}
               />
               <h2
                 id="modal-export-soal-title"
                 className={`text-base font-bold ${
-                  isGuruMapel ? 'text-[#1C1917]' : 'text-slate-900'
+                  isGuruMapel ? 'text-[#1E293B]' : 'text-slate-900'
                 }`}
               >
                 Unduh Soal, Kisi-Kisi &amp; Kunci Jawaban
               </h2>
             </div>
-            <p className={`text-xs mt-1 ${isGuruMapel ? 'text-[#7C2D12]' : 'text-slate-600'}`}>
+            <p className={`text-xs mt-1 ${isGuruMapel ? 'text-[#134E4A]' : 'text-slate-600'}`}>
               {isGuruMapel
                 ? 'Cakupan terkunci pada Mata Pelajaran Agama & Bahasa Bali.'
                 : 'Ekspor seluruh mapel kelas dalam format Excel (.xlsx) atau Cetak / Simpan PDF.'}
@@ -303,7 +303,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
             aria-label="Tutup modal unduh soal"
             className={`p-1.5 rounded-lg shrink-0 ${
               isGuruMapel
-                ? 'text-[#7C2D12] hover:bg-[#FDE68A]'
+                ? 'text-[#134E4A] hover:bg-[#CCFBF1]'
                 : 'text-slate-500 hover:bg-slate-200/70'
             }`}
           >
@@ -434,7 +434,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
               matchedSoal.length === 0
                 ? 'bg-rose-50 border-rose-200'
                 : isGuruMapel
-                ? 'bg-[#FEF3C7] border-[#F59E0B]'
+                ? 'bg-[#F4F7F6] border-[#D8E2DF]'
                 : 'bg-violet-50/70 border-violet-200'
             }`}
           >
@@ -453,7 +453,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p
                     className={`text-sm font-bold tabular-nums ${
-                      isGuruMapel ? 'text-[#1C1917]' : 'text-violet-950'
+                      isGuruMapel ? 'text-[#1E293B]' : 'text-violet-950'
                     }`}
                   >
                     Siap diunduh: {matchedSoal.length} butir soal · Total Bobot: {totalBobot}
@@ -461,7 +461,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
                   <span
                     className={`text-[11px] font-bold px-2 py-0.5 rounded-md border ${
                       isGuruMapel
-                        ? 'bg-[#FFEDD5] text-[#7C2D12] border-[#FB923C]'
+                        ? 'bg-[#F4F7F6] text-[#134E4A] border-[#0D9488]'
                         : 'bg-white text-violet-800 border-violet-200'
                     }`}
                   >
@@ -474,7 +474,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
                       key={label}
                       className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border tabular-nums ${
                         isGuruMapel
-                          ? 'bg-[#FFFBEB] border-[#F59E0B] text-[#7C2D12]'
+                          ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#134E4A]'
                           : 'bg-white border-violet-200 text-slate-700'
                       }`}
                     >
@@ -513,7 +513,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
               onClick={() => void handlePrint('siswa')}
               className={`btn-depth flex flex-col items-start gap-1.5 p-3.5 rounded-xl border text-left transition-colors disabled:opacity-50 ${
                 isGuruMapel
-                  ? 'bg-[#FFFBEB] hover:bg-[#FDE68A] text-[#1C1917] border-[#F59E0B]'
+                  ? 'bg-[#FFFFFF] hover:bg-[#CCFBF1] text-[#1E293B] border-[#D8E2DF]'
                   : 'bg-white hover:bg-slate-50 text-slate-900 border-slate-300'
               }`}
             >
@@ -527,7 +527,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
               </div>
               <p
                 className={`text-[11px] leading-snug ${
-                  isGuruMapel ? 'text-[#7C2D12]' : 'text-slate-600'
+                  isGuruMapel ? 'text-[#134E4A]' : 'text-slate-600'
                 }`}
               >
                 Lembar Soal saja (tanpa kunci &amp; kisi-kisi).
@@ -540,7 +540,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
               onClick={() => void handlePrint('guru')}
               className={`btn-depth flex flex-col items-start gap-1.5 p-3.5 rounded-xl border text-left transition-colors disabled:opacity-50 ${
                 isGuruMapel
-                  ? 'bg-[#C2410C] hover:bg-[#9A3412] text-white border-[#9A3412]'
+                  ? 'bg-[#0D9488] hover:bg-[#0F766E] text-white border-[#0F766E]'
                   : 'bg-violet-700 hover:bg-violet-800 text-white border-violet-600'
               }`}
             >
@@ -554,7 +554,7 @@ export const GuruExportSoalModal: React.FC<GuruExportSoalModalProps> = ({
               </div>
               <p
                 className={`text-[11px] leading-snug ${
-                  isGuruMapel ? 'text-orange-50' : 'text-violet-100'
+                  isGuruMapel ? 'text-[#CCFBF1]' : 'text-violet-100'
                 }`}
               >
                 Lembar Guru + Kisi-Kisi, Kunci &amp; Pengesahan.

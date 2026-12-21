@@ -74,9 +74,9 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-14">
       {/* Centered 2-line Hero Title (Bebas Neue, no logo/school badge above) + Justified Intro Paragraph */}
       <section className="max-w-5xl mx-auto text-center mb-11 sm:mb-13">
-        <h1 className="font-hero-bebas text-3xl sm:text-5xl lg:text-[3.5rem] text-[#0F172A] leading-[1.06] uppercase mb-5">
-          <span className="block">SELAMAT DATANG DI PORTAL BELAJAR KELAS 5</span>
-          <span className="block mt-1">DAN ADMINISTRASI GURU</span>
+        <h1 className="font-hero-bebas text-3xl sm:text-5xl lg:text-[3.5rem] text-[#0F172A] leading-[1.08] mb-5">
+          <span className="block">Selamat Datang di Portal Belajar Kelas 5</span>
+          <span className="block mt-1">dan Administrasi Guru</span>
         </h1>
 
         <p
@@ -91,24 +91,24 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
 
       {/* 2x2 Color-Coded Menu Cards harmonized with fresh aqua/sky palette */}
       <section aria-label="Menu Utama Portal" className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-        {/* 1. Masuk Ruang Belajar — Hijau Zamrud (#059669 / #ECFDF5) */}
-        <div className="group relative ui-smooth text-left rounded-2xl bg-[#ECFDF5] bg-gradient-to-br from-[#ECFDF5] to-[#D1FAE5]/85 border border-[#6EE7B7] text-[#0F172A] px-6 py-5 sm:px-7 sm:py-6 shadow-[0_12px_28px_-6px_rgba(5,150,105,0.22)] hover:-translate-y-[3px] hover:border-[#34D399] hover:shadow-[0_18px_36px_-6px_rgba(5,150,105,0.34)] active:scale-[0.985]">
+        {/* 1. Masuk Ruang Belajar — Putih bersih (#FFFFFF / #D8E2DF / aksen #0D9488) */}
+        <div className="group relative ui-smooth text-left rounded-2xl bg-[#FFFFFF] border border-[#D8E2DF] text-[#1E293B] px-6 py-5 sm:px-7 sm:py-6 shadow-[0_6px_18px_-8px_rgba(19,78,74,0.12)] hover:-translate-y-[3px] hover:border-[#0D9488] hover:shadow-[0_12px_24px_-8px_rgba(13,148,136,0.2)] active:scale-[0.985]">
           <button
             type="button"
             onClick={() => onNavigate('belajar')}
             aria-label="Buka Masuk Ruang Belajar"
-            className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
+            className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488]"
           />
           <div className="relative z-10 pointer-events-none flex items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-[#059669] to-[#10B981] text-white shadow-[0_8px_16px_-4px_rgba(5,150,105,0.45)] flex items-center justify-center shrink-0">
+              <div className="w-13 h-13 rounded-2xl bg-[#0D9488] text-white shadow-[0_8px_16px_-6px_rgba(13,148,136,0.38)] flex items-center justify-center shrink-0">
                 <BookOpen className="w-6 h-6 text-white" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] leading-tight">
+                <h2 className="text-lg sm:text-xl font-bold text-[#1E293B] leading-tight">
                   Masuk Ruang Belajar
                 </h2>
-                <p className="text-xs sm:text-sm text-[#475569] mt-1 truncate">
+                <p className="text-xs sm:text-sm text-[#52606D] mt-1 truncate">
                   Materi, video &amp; dokumen Semester 1–2
                 </p>
                 <div className="mt-2.5">
@@ -116,7 +116,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                     type="button"
                     onClick={() => handleCopyCardLink('belajar', 'Ruang Belajar')}
                     title="Salin tautan langsung Ruang Belajar"
-                    className="relative z-20 pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/85 hover:bg-white text-[#047857] border border-[#6EE7B7] shadow-xs ui-smooth cursor-pointer"
+                    className="relative z-20 pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#F4F7F6] hover:bg-[#CCFBF1]/60 text-[#0D9488] border border-[#D8E2DF] shadow-xs ui-smooth cursor-pointer"
                   >
                     {copiedView === 'belajar' ? (
                       <>
@@ -133,28 +133,28 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                 </div>
               </div>
             </div>
-            <div className="w-9 h-9 rounded-full bg-[#059669]/15 text-[#059669] flex items-center justify-center shrink-0 group-hover:bg-[#059669] group-hover:text-white ui-smooth">
+            <div className="w-9 h-9 rounded-full bg-[#0D9488]/10 text-[#0D9488] flex items-center justify-center shrink-0 group-hover:bg-[#0D9488] group-hover:text-white ui-smooth">
               <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 ui-smooth" />
             </div>
           </div>
         </div>
 
-        {/* 2. Evaluasi — Biru Kobalt / Biru Laut (#1D4ED8 / #EFF6FF) */}
-        <div className="group relative ui-smooth text-left rounded-2xl bg-[#EFF6FF] bg-gradient-to-br from-[#EFF6FF] to-[#DBEAFE]/85 border border-[#93C5FD] text-[#0F172A] px-6 py-5 sm:px-7 sm:py-6 shadow-[0_12px_28px_-6px_rgba(29,78,216,0.22)] hover:-translate-y-[3px] hover:border-[#60A5FA] hover:shadow-[0_18px_36px_-6px_rgba(29,78,216,0.34)] active:scale-[0.985]">
+        {/* 2. Evaluasi — Putih bersih (#FFFFFF / #D8E2DF / aksen #0D9488) */}
+        <div className="group relative ui-smooth text-left rounded-2xl bg-[#FFFFFF] border border-[#D8E2DF] text-[#1E293B] px-6 py-5 sm:px-7 sm:py-6 shadow-[0_6px_18px_-8px_rgba(19,78,74,0.12)] hover:-translate-y-[3px] hover:border-[#0D9488] hover:shadow-[0_12px_24px_-8px_rgba(13,148,136,0.2)] active:scale-[0.985]">
           <button
             type="button"
             onClick={() => onNavigate('evaluasi')}
             aria-label="Buka Evaluasi"
-            className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
+            className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488]"
           />
           <div className="relative z-10 pointer-events-none flex items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-[#1D4ED8] to-[#0284C7] text-white shadow-[0_8px_16px_-4px_rgba(29,78,216,0.45)] flex items-center justify-center shrink-0">
+              <div className="w-13 h-13 rounded-2xl bg-[#0D9488] text-white shadow-[0_8px_16px_-6px_rgba(13,148,136,0.38)] flex items-center justify-center shrink-0">
                 <GraduationCap className="w-6 h-6 text-white" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] leading-tight">Evaluasi</h2>
-                <p className="text-xs sm:text-sm text-[#475569] mt-1 truncate">
+                <h2 className="text-lg sm:text-xl font-bold text-[#1E293B] leading-tight">Evaluasi</h2>
+                <p className="text-xs sm:text-sm text-[#52606D] mt-1 truncate">
                   Kerjakan UH, STS, SAS, SAT &amp; cek nilai
                 </p>
                 <div className="mt-2.5">
@@ -162,7 +162,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                     type="button"
                     onClick={() => handleCopyCardLink('evaluasi', 'Evaluasi')}
                     title="Salin tautan langsung Evaluasi"
-                    className="relative z-20 pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/85 hover:bg-white text-[#1D4ED8] border border-[#93C5FD] shadow-xs ui-smooth cursor-pointer"
+                    className="relative z-20 pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#F4F7F6] hover:bg-[#CCFBF1]/60 text-[#0D9488] border border-[#D8E2DF] shadow-xs ui-smooth cursor-pointer"
                   >
                     {copiedView === 'evaluasi' ? (
                       <>
@@ -179,14 +179,14 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                 </div>
               </div>
             </div>
-            <div className="w-9 h-9 rounded-full bg-[#1D4ED8]/15 text-[#1D4ED8] flex items-center justify-center shrink-0 group-hover:bg-[#1D4ED8] group-hover:text-white ui-smooth">
+            <div className="w-9 h-9 rounded-full bg-[#0D9488]/10 text-[#0D9488] flex items-center justify-center shrink-0 group-hover:bg-[#0D9488] group-hover:text-white ui-smooth">
               <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 ui-smooth" />
             </div>
           </div>
         </div>
 
-        {/* 3. Matematika GASING — Toska / Aqua Cerah (#0D9488 / #F0FDFA) */}
-        <div className="group relative ui-smooth text-left rounded-2xl bg-[#F0FDFA] bg-gradient-to-br from-[#F0FDFA] to-[#CCFBF1]/85 border border-[#5EEAD4] text-[#0F172A] px-6 py-5 sm:px-7 sm:py-6 shadow-[0_12px_28px_-6px_rgba(13,148,136,0.22)] hover:-translate-y-[3px] hover:border-[#2DD4BF] hover:shadow-[0_18px_36px_-6px_rgba(13,148,136,0.34)] active:scale-[0.985]">
+        {/* 3. Matematika GASING — Putih bersih (#FFFFFF / #D8E2DF / aksen #0D9488) */}
+        <div className="group relative ui-smooth text-left rounded-2xl bg-[#FFFFFF] border border-[#D8E2DF] text-[#1E293B] px-6 py-5 sm:px-7 sm:py-6 shadow-[0_6px_18px_-8px_rgba(19,78,74,0.12)] hover:-translate-y-[3px] hover:border-[#0D9488] hover:shadow-[0_12px_24px_-8px_rgba(13,148,136,0.2)] active:scale-[0.985]">
           <button
             type="button"
             onClick={() => onNavigate('gasing')}
@@ -195,7 +195,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
           />
           <div className="relative z-10 pointer-events-none flex items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-13 h-13 rounded-2xl bg-white border-2 border-[#0D9488] p-1 shadow-[0_8px_16px_-4px_rgba(13,148,136,0.32)] flex items-center justify-center shrink-0 overflow-hidden">
+              <div className="w-13 h-13 rounded-2xl bg-white border-2 border-[#0D9488] p-1 shadow-[0_8px_16px_-6px_rgba(13,148,136,0.28)] flex items-center justify-center shrink-0 overflow-hidden">
                 <img
                   src="/assets/aistudio/Logo_Gasing_4cf24f85.jpg"
                   alt="Logo Matematika GASING"
@@ -203,10 +203,10 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                 />
               </div>
               <div className="min-w-0">
-                <h2 className="text-lg sm:text-xl font-bold text-[#0F172A] leading-tight">
+                <h2 className="text-lg sm:text-xl font-bold text-[#1E293B] leading-tight">
                   Matematika GASING
                 </h2>
-                <p className="text-xs sm:text-sm text-[#475569] mt-1 truncate">
+                <p className="text-xs sm:text-sm text-[#52606D] mt-1 truncate">
                   Latihan berhitung, unggah foto &amp; cek nilai
                 </p>
                 <div className="mt-2.5">
@@ -214,7 +214,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                     type="button"
                     onClick={() => handleCopyCardLink('gasing', 'Matematika GASING')}
                     title="Salin tautan langsung Matematika GASING"
-                    className="relative z-20 pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/85 hover:bg-white text-[#0F766E] border border-[#5EEAD4] shadow-xs ui-smooth cursor-pointer"
+                    className="relative z-20 pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#F4F7F6] hover:bg-[#CCFBF1]/60 text-[#0D9488] border border-[#D8E2DF] shadow-xs ui-smooth cursor-pointer"
                   >
                     {copiedView === 'gasing' ? (
                       <>
@@ -231,23 +231,23 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                 </div>
               </div>
             </div>
-            <div className="w-9 h-9 rounded-full bg-[#0D9488]/15 text-[#0D9488] flex items-center justify-center shrink-0 group-hover:bg-[#0D9488] group-hover:text-white ui-smooth">
+            <div className="w-9 h-9 rounded-full bg-[#0D9488]/10 text-[#0D9488] flex items-center justify-center shrink-0 group-hover:bg-[#0D9488] group-hover:text-white ui-smooth">
               <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 ui-smooth" />
             </div>
           </div>
         </div>
 
-        {/* 4. Akses Panel Guru — Nila / Biru Indigo (#4338CA / #EEF2FF) */}
-        <div className="group relative ui-smooth text-left rounded-2xl bg-[#EEF2FF] bg-gradient-to-br from-[#EEF2FF] to-[#E0E7FF]/85 border border-[#A5B4FC] text-[#0F172A] px-6 py-5 sm:px-7 sm:py-6 shadow-[0_12px_28px_-6px_rgba(67,56,202,0.22)] hover:-translate-y-[3px] hover:border-[#818CF8] hover:shadow-[0_18px_36px_-6px_rgba(67,56,202,0.34)] active:scale-[0.985]">
+        {/* 4. Akses Panel Guru — Putih bersih (#FFFFFF / #CBD5E1 / aksen #2563EB) */}
+        <div className="group relative ui-smooth text-left rounded-2xl bg-[#FFFFFF] border border-[#CBD5E1] text-[#0F172A] px-6 py-5 sm:px-7 sm:py-6 shadow-[0_6px_18px_-8px_rgba(15,23,42,0.12)] hover:-translate-y-[3px] hover:border-[#2563EB] hover:shadow-[0_12px_24px_-8px_rgba(37,99,235,0.2)] active:scale-[0.985]">
           <button
             type="button"
             onClick={() => onNavigate('guru')}
             aria-label="Buka Akses Panel Guru"
-            className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4338CA]"
+            className="absolute inset-0 z-0 rounded-2xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
           />
           <div className="relative z-10 pointer-events-none flex items-center justify-between gap-4">
             <div className="flex items-center gap-4 min-w-0">
-              <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-[#4338CA] to-[#4F46E5] text-white shadow-[0_8px_16px_-4px_rgba(67,56,202,0.45)] flex items-center justify-center shrink-0">
+              <div className="w-13 h-13 rounded-2xl bg-[#2563EB] text-white shadow-[0_8px_16px_-6px_rgba(37,99,235,0.38)] flex items-center justify-center shrink-0">
                 <Lock className="w-5 h-5 text-white" />
               </div>
               <div className="min-w-0">
@@ -262,7 +262,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                     type="button"
                     onClick={() => handleCopyCardLink('guru', 'Panel Guru')}
                     title="Salin tautan langsung Panel Guru"
-                    className="relative z-20 pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/85 hover:bg-white text-[#4338CA] border border-[#A5B4FC] shadow-xs ui-smooth cursor-pointer"
+                    className="relative z-20 pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#F1F5F9] hover:bg-[#DBEAFE]/70 text-[#2563EB] border border-[#CBD5E1] shadow-xs ui-smooth cursor-pointer"
                   >
                     {copiedView === 'guru' ? (
                       <>
@@ -279,7 +279,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onNotify }) => {
                 </div>
               </div>
             </div>
-            <div className="w-9 h-9 rounded-full bg-[#4338CA]/15 text-[#4338CA] flex items-center justify-center shrink-0 group-hover:bg-[#4338CA] group-hover:text-white ui-smooth">
+            <div className="w-9 h-9 rounded-full bg-[#2563EB]/10 text-[#2563EB] flex items-center justify-center shrink-0 group-hover:bg-[#2563EB] group-hover:text-white ui-smooth">
               <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 ui-smooth" />
             </div>
           </div>

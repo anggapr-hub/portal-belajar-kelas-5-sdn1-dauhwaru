@@ -873,7 +873,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'evaluasi'
                 ? isGuruMapel
-                  ? 'bg-[#EA580C] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(234,88,12,0.3)]'
+                  ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(13,148,136,0.3)]'
                   : 'bg-[#059669] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
@@ -886,7 +886,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             className={`tab-capsule inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'analisis'
                 ? isGuruMapel
-                  ? 'bg-[#D97706] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(217,119,6,0.3)]'
+                  ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.3)]'
                   : 'bg-[#4F46E5] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
@@ -902,7 +902,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
               section === 'raport1' || section === 'raport2'
                 ? isGuruMapel
-                  ? 'bg-[#C2410C] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(194,65,12,0.3)]'
+                  ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(13,148,136,0.3)]'
                   : 'bg-[#E11D48] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
                 : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
             }`}
@@ -914,7 +914,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             value={section === 'raport2' ? 'raport2' : 'raport1'}
             onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
             className={`px-3.5 py-2 text-xs sm:text-sm font-bold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
-              isGuruMapel ? 'focus:border-[#EA580C]' : 'focus:border-[#E11D48]'
+              isGuruMapel ? 'focus:border-[#0D9488]' : 'focus:border-[#E11D48]'
             }`}
           >
             <option value="raport1">Semester 1</option>
@@ -930,7 +930,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               onClick={handleHitungUlangRaport}
               className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white border border-transparent rounded-xl disabled:opacity-50 ${
                 isGuruMapel
-                  ? 'bg-[#EA580C] hover:bg-[#C2410C]'
+                  ? 'bg-[#0D9488] hover:bg-[#0D9488]'
                   : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
               }`}
             >
@@ -947,7 +947,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 : 'text-emerald-900 bg-emerald-50 border-emerald-300 hover:bg-emerald-100'
             }`}
           >
-            <FileSpreadsheet className={`w-3.5 h-3.5 ${isGuruMapel ? 'text-orange-700' : 'text-emerald-700'}`} />
+            <FileSpreadsheet className={`w-3.5 h-3.5 ${isGuruMapel ? 'text-[#0D9488]' : 'text-emerald-700'}`} />
             <span>Excel (.xlsx)</span>
           </button>
           <button
@@ -1189,10 +1189,10 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                       className={`ui-smooth w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-center justify-between ${
                         active
                           ? isGuruMapel
-                            ? 'bg-[#C2410C] text-white shadow-[0_6px_14px_-3px_rgba(194,65,12,0.4)]'
+                            ? 'bg-[#0D9488] text-white shadow-[0_6px_14px_-3px_rgba(13,148,136,0.4)]'
                             : 'bg-indigo-700 text-white shadow-[0_6px_14px_-3px_rgba(67,56,202,0.4)]'
                           : isGuruMapel
-                          ? 'hover:bg-[#FFEDD5] text-[#1C1917]'
+                          ? 'hover:bg-[#F4F7F6] text-[#1E293B]'
                           : 'hover:bg-slate-50 text-slate-800'
                       }`}
                     >
@@ -1552,7 +1552,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
             Belum ada arsip dokumen hasil evaluasi atau raport yang diunggah.
           </div>
         ) : (
-          <div className={`divide-y ${isGuruMapel ? 'divide-amber-100' : 'divide-slate-100'}`}>
+          <div className={`divide-y ${isGuruMapel ? 'divide-[#D8E2DF]' : 'divide-slate-100'}`}>
             {nilaiArchives.map((doc) => {
               const docTitle = doc.Judul_Dokumen || doc.Judul;
               const docNote = doc.Catatan || doc.Keterangan;
@@ -1562,7 +1562,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                   <div className="min-w-0">
                     <p
                       className={`text-xs font-medium tabular-nums ${
-                        isGuruMapel ? 'text-orange-700' : 'text-blue-700'
+                        isGuruMapel ? 'text-[#0D9488]' : 'text-blue-700'
                       }`}
                     >
                       {doc.Tahun_Pelajaran} · {doc.Semester}
@@ -1950,7 +1950,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                     rel="noopener noreferrer"
                     className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white rounded-xl ${
                       isGuruMapel
-                        ? 'bg-[#C2410C] hover:bg-[#9A3412]'
+                        ? 'bg-[#0D9488] hover:bg-[#0F766E]'
                         : 'bg-blue-700 hover:bg-blue-800'
                     }`}
                   >

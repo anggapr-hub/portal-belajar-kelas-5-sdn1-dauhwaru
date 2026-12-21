@@ -39,10 +39,10 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <div
-      className={`no-print sticky top-0 z-40 overflow-x-clip backdrop-blur-md border-b shadow-[0_4px_18px_-6px_rgba(15,23,42,0.08)] ${
+      className={`no-print sticky top-0 z-40 overflow-x-clip border-b shadow-[0_4px_18px_-6px_rgba(15,23,42,0.22)] ${
         warmTheme
-          ? 'bg-[#fffbeb]/92 border-amber-300/80'
-          : 'bg-white/88 border-slate-200/80'
+          ? 'bg-[#134E4A] border-[#0F766E]'
+          : 'bg-[#0F172A] border-[#1E293B]'
       }`}
     >
       {/* Strict 3-zone top bar */}
@@ -54,10 +54,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => setMobileMenuOpen((v) => !v)}
             disabled={examLocked}
             aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
-            className={`lg:hidden shrink-0 p-2 rounded-xl border shadow-[0_2px_6px_rgba(15,23,42,0.06)] ui-smooth disabled:opacity-50 ${
+            className={`lg:hidden shrink-0 p-2 rounded-xl border shadow-[0_2px_6px_rgba(15,23,42,0.18)] ui-smooth disabled:opacity-50 ${
               warmTheme
-                ? 'border-amber-300 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                : 'border-[#CBD5E1] bg-white text-[#334155] hover:bg-slate-50'
+                ? 'border-[#0D9488] bg-[#115E59] text-white hover:bg-[#0F766E]'
+                : 'border-[#334155] bg-[#1E293B] text-white hover:bg-[#334155]'
             }`}
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -67,12 +67,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={() => handleNav('beranda')}
             disabled={examLocked}
-            className="inline-flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial text-sm sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap lg:shrink-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-600 rounded ui-smooth hover:opacity-85 disabled:opacity-60"
+            className={`inline-flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 lg:flex-initial text-sm sm:text-lg font-bold tracking-tight text-white whitespace-nowrap lg:shrink-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 rounded ui-smooth hover:opacity-90 disabled:opacity-60 ${
+              warmTheme ? 'focus-visible:outline-[#0D9488]' : 'focus-visible:outline-[#2563EB]'
+            }`}
           >
             <img
               src="/assets/aistudio/LOGO_SDN_1_DAUH_WARU_7d80db6c.png"
               alt="Logo SD Negeri 1 Dauh Waru"
-              className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0"
+              className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0 rounded-full bg-white/95 p-0.5"
             />
             <span className="truncate">SD NEGERI 1 DAUH WARU</span>
           </button>
@@ -91,11 +93,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className={`relative py-2 text-sm font-semibold whitespace-nowrap shrink-0 ui-smooth focus-visible:outline-2 focus-visible:outline-offset-4 rounded disabled:opacity-50 ${
                   warmTheme
                     ? isActive
-                      ? 'text-[#C2410C] focus-visible:outline-[#EA580C]'
-                      : 'text-amber-950/75 hover:text-[#9A3412] focus-visible:outline-[#EA580C]'
+                      ? 'text-white focus-visible:outline-[#0D9488]'
+                      : 'text-[#CCFBF1]/85 hover:text-white focus-visible:outline-[#0D9488]'
                     : isActive
-                    ? 'text-[#2563EB] focus-visible:outline-[#2563EB]'
-                    : 'text-[#475569] hover:text-[#0F172A] focus-visible:outline-[#2563EB]'
+                    ? 'text-white focus-visible:outline-[#2563EB]'
+                    : 'text-[#CBD5E1] hover:text-white focus-visible:outline-[#2563EB]'
                 }`}
               >
                 {item.label}
@@ -103,7 +105,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span
                     aria-hidden="true"
                     className={`absolute inset-x-0 -bottom-[13px] h-0.5 rounded-full ${
-                      warmTheme ? 'bg-[#EA580C]' : 'bg-[#2563EB]'
+                      warmTheme ? 'bg-[#0D9488]' : 'bg-[#2563EB]'
                     }`}
                   />
                 )}
@@ -121,8 +123,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label="Segarkan Data"
             className={`btn-depth inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-white border rounded-xl whitespace-nowrap shrink-0 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 ${
               warmTheme
-                ? 'bg-[#C2410C] hover:bg-[#9A3412] border-[#9A3412] focus-visible:outline-[#C2410C]'
-                : 'bg-[#0F172A] hover:bg-[#1E293B] border-[#0F172A] focus-visible:outline-[#0F172A]'
+                ? 'bg-[#0D9488] hover:bg-[#0F766E] border-[#0F766E] focus-visible:outline-[#0D9488]'
+                : 'bg-[#2563EB] hover:bg-[#1D4ED8] border-[#1D4ED8] focus-visible:outline-[#2563EB]'
             }`}
           >
             <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
@@ -138,8 +140,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           aria-label="Navigasi seluler"
           className={`lg:hidden border-t px-4 py-3 flex flex-col gap-1.5 ${
             warmTheme
-              ? 'border-amber-200 bg-[#fffbeb]/98'
-              : 'border-slate-200 bg-white/95'
+              ? 'border-[#0F766E] bg-[#115E59]'
+              : 'border-[#1E293B] bg-[#0F172A]'
           }`}
         >
           {NAV_ITEMS.map((item) => {
@@ -152,11 +154,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                 className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-semibold border ui-smooth whitespace-nowrap ${
                   isActive
                     ? warmTheme
-                      ? 'bg-[#EA580C] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(234,88,12,0.3)]'
-                      : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,23,42,0.22)]'
+                      ? 'bg-[#0D9488] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(13,148,136,0.35)]'
+                      : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.35)]'
                     : warmTheme
-                    ? 'bg-[#fffdf5] text-amber-950 border-amber-200 shadow-[0_2px_6px_rgba(180,83,9,0.06)] hover:bg-amber-50'
-                    : 'bg-white text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                    ? 'bg-[#134E4A] text-[#F4F7F6] border-[#0F766E] hover:bg-[#0F766E]'
+                    : 'bg-[#1E293B] text-[#F1F5F9] border-[#334155] hover:bg-[#334155]'
                 }`}
               >
                 {item.label}
@@ -170,13 +172,13 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div
         className={`border-t ${
           warmTheme
-            ? 'border-amber-200/80 bg-[#fef3c7]/55'
-            : 'border-slate-200/60 bg-white/60'
+            ? 'border-[#D8E2DF] bg-[#F4F7F6]'
+            : 'border-[#CBD5E1] bg-[#FFFFFF]'
         }`}
       >
         <div
           className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs ${
-            warmTheme ? 'text-amber-950/80' : 'text-slate-600'
+            warmTheme ? 'text-[#52606D]' : 'text-[#475569]'
           }`}
         >
           <div className="flex items-center gap-2">
@@ -184,13 +186,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               aria-hidden="true"
               className={`w-2 h-2 rounded-full ${
                 syncStatus === 'connected'
-                  ? 'bg-emerald-600'
+                  ? 'bg-[#059669]'
                   : syncStatus === 'syncing'
-                  ? 'bg-amber-500 animate-pulse'
-                  : 'bg-rose-600'
+                  ? 'bg-[#D97706] animate-pulse'
+                  : 'bg-[#DC2626]'
               }`}
             />
-            <span className={`font-semibold ${warmTheme ? 'text-amber-950' : 'text-slate-700'}`}>
+            <span className={`font-semibold ${warmTheme ? 'text-[#1E293B]' : 'text-[#0F172A]'}`}>
               {syncStatus === 'connected'
                 ? 'Terhubung · Sinkron Otomatis'
                 : syncStatus === 'syncing'
@@ -198,7 +200,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : 'Koneksi tertunda · Gunakan Segarkan Data'}
             </span>
           </div>
-          <span className={`font-medium tabular-nums ${warmTheme ? 'text-amber-900/80' : 'text-slate-600'}`}>
+          <span className={`font-medium tabular-nums ${warmTheme ? 'text-[#52606D]' : 'text-[#475569]'}`}>
             Portal Kelas 5{lastSyncText ? ` · Pembaruan ${lastSyncText}` : ''}
           </span>
         </div>
