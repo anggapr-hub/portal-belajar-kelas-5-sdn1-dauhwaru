@@ -48,6 +48,7 @@ import {
 } from '../../types';
 import {
   buildDocHtmlDocument,
+  buildRaportDetailDocHtml,
   downloadBlob,
   exportToCsv,
   exportToJson,
@@ -835,8 +836,73 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   };
 
   const handleDownloadDoc = async () => {
-    const { title, subtitle, headers, rows } = getExportTableData();
     const kopImageDataUri = await fetchKopImageDataUri();
+    if (section === 'raport1' || section === 'raport2') {
+      const semLabel = section === 'raport1' ? 'Semester 1' : 'Semester 2';
+      const scopedDocMapelList = isGuruMapel
+        ? mapelList.filter((m) => isAgamaOrBahasaBaliMapel(m))
+        : mapelList.filter((m) => !/gasing/i.test(String(m || '')));
+
+      const title = isGuruMapel
+        ? `Rekapitulasi Nilai Raport ${semLabel} (Agama & Bahasa Bali)`
+        : `Rekapitulasi Nilai Raport ${semLabel}`;
+      const subtitle = isGuruMapel
+        ? `Mode Guru Agama & Bahasa Bali · Kelas 5 · SD Negeri 1 Dauh Waru · KKTP ${kktp}`
+        : `Kelas 5 · SD Negeri 1 Dauh Waru · KKTP ${kktp}`;
+
+      const students = filteredRaportRows.map((row) => {
+        const subjects = scopedDocMapelList.map((m) => {
+          const val = row[m];
+          const num =
+            val !== '' && val !== null && val !== undefined && !Number.isNaN(Number(val))
+              ? Number(val)
+              : null;
+          return {
+            mapelLabel: getMapelLabel(m),
+            nilai: num,
+          };
+        });
+        const numericScores = subjects
+          .map((s) => s.nilai)
+          .filter((n): n is number => n !== null && !Number.isNaN(n));
+        const rataRata =
+          numericScores.length > 0
+            ? numericScores.reduce((a, b) => a + b, 0) / numericScores.length
+            : null;
+        const nisnVal = String(
+          (row as unknown as Record<string, unknown>).NISN ??
+            (row as unknown as Record<string, unknown>).nisn ??
+            ''
+        ).trim();
+        return {
+          noAbsen: row.No_Absen,
+          namaSiswa: row.Nama_Siswa,
+          nisn: nisnVal || undefined,
+          subjects,
+          rataRata,
+        };
+      });
+
+      const html = buildRaportDetailDocHtml({
+        title,
+        subtitle,
+        semesterLabel: semLabel,
+        kktp,
+        pengaturan,
+        students,
+        kopImageDataUri,
+        isGuruMapel,
+      });
+      const roleSuffix = isGuruMapel ? '-agama-bali' : '';
+      downloadBlob(
+        html,
+        `laporan-${section}${roleSuffix}-${Date.now()}.doc`,
+        'application/msword;charset=utf-8;'
+      );
+      return;
+    }
+
+    const { title, subtitle, headers, rows } = getExportTableData();
     const html = buildDocHtmlDocument({
       title,
       subtitle,
