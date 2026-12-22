@@ -42,6 +42,8 @@ export interface MateriItem {
   Video_URL?: string;
   Link_Dokumen_Drive?: string;
   Dokumen_URL?: string;
+  Referensi_Links?: Array<{ title?: string; url: string }>;
+  referensiLinks?: Array<{ title?: string; url: string }>;
   Status?: string;
   Tanggal?: string;
   [key: string]: unknown;

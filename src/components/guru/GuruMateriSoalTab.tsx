@@ -8,10 +8,12 @@ import {
   Clock,
   Download,
   Edit3,
+  ExternalLink,
   FileQuestion,
   FileText,
   Image as ImageIcon,
   Layers,
+  Link2,
   PauseCircle,
   Plus,
   Sparkles,
@@ -87,6 +89,13 @@ import {
   serializeMateriSubSections,
   stripMateriFormattingForPreview,
 } from '../../utils/materiFormat';
+import {
+  appendReferensiToIsiMateri,
+  getReferensiDisplayLabel,
+  isValidHttpUrl,
+  MateriReferensiLink,
+  normalizeReferensiLinks,
+} from '../../utils/materiReferensi';
 import { DriveImage } from '../DriveImage';
 import { GuruBulkImportSoalModal } from './GuruBulkImportSoalModal';
 import { GuruExportSoalModal } from './GuruExportSoalModal';
@@ -186,6 +195,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [materiInputMode, setMateriInputMode] = useState<'paste' | 'sections'>('paste');
   const [materiSubSections, setMateriSubSections] = useState<MateriSubSection[]>(() => [
     { id: createMateriSectionId(), title: '', content: '' },
+  ]);
+  const [referensiDrafts, setReferensiDrafts] = useState<Array<{ id: string; title: string; url: string }>>(() => [
+    { id: createMateriSectionId(), title: '', url: '' },
   ]);
   const materiFormRef = useRef<HTMLFormElement>(null);
 
@@ -425,6 +437,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     setMateriDocxPreview(null);
     setMateriInputMode('paste');
     setMateriSubSections([{ id: createMateriSectionId(), title: '', content: '' }]);
+    setReferensiDrafts([{ id: createMateriSectionId(), title: '', url: '' }]);
   };
 
   const handleSwitchMateriInputMode = (nextMode: 'paste' | 'sections') => {
@@ -734,7 +747,38 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         return materiDocxPreview.isiMateriRich || currentText;
       };
 
+      const nonEmptyRefDrafts = referensiDrafts.filter(
+        (row) => row.title.trim() !== '' || row.url.trim() !== ''
+      );
+      const validRefLinks: MateriReferensiLink[] = [];
+      for (let i = 0; i < nonEmptyRefDrafts.length; i += 1) {
+        const row = nonEmptyRefDrafts[i];
+        const cleanUrl = row.url.trim();
+        const cleanTitle = row.title.trim();
+        if (!cleanUrl) {
+          onNotify(
+            'warning',
+            `URL Referensi #${i + 1} belum diisi`,
+            'Isi URL lengkap (diawali http:// atau https://) atau hapus baris referensi tersebut.'
+          );
+          setSaving(false);
+          return;
+        }
+        if (!isValidHttpUrl(cleanUrl)) {
+          onNotify(
+            'warning',
+            `URL Referensi #${i + 1} tidak valid`,
+            'URL harus diawali dengan http:// atau https://.'
+          );
+          setSaving(false);
+          return;
+        }
+        validRefLinks.push(cleanTitle ? { title: cleanTitle, url: cleanUrl } : { url: cleanUrl });
+      }
+      const normalizedRefLinks = normalizeReferensiLinks(validRefLinks);
+
       const finalIsiMateri = resolveFinalIsiMateri();
+      const isiMateriForPayload = appendReferensiToIsiMateri(finalIsiMateri, normalizedRefLinks);
 
       const payload = {
         isEdit: editingMateriId !== null,
@@ -760,15 +804,17 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Ringkasan_Materi: materiForm.Ringkasan_Materi.trim(),
         ringkasan_materi: materiForm.Ringkasan_Materi.trim(),
         Ringkasan: materiForm.Ringkasan_Materi.trim(),
-        Isi_Materi: finalIsiMateri,
-        isi_materi: finalIsiMateri,
-        Isi: finalIsiMateri,
+        Isi_Materi: isiMateriForPayload,
+        isi_materi: isiMateriForPayload,
+        Isi: isiMateriForPayload,
         Link_Video_Youtube: materiForm.Video_URL.trim(),
         link_video_youtube: materiForm.Video_URL.trim(),
         Video_URL: materiForm.Video_URL.trim(),
         Link_Dokumen_Drive: materiForm.Dokumen_URL.trim(),
         link_dokumen_drive: materiForm.Dokumen_URL.trim(),
         Dokumen_URL: materiForm.Dokumen_URL.trim(),
+        Referensi_Links: normalizedRefLinks.length > 0 ? JSON.stringify(normalizedRefLinks) : '',
+        referensiLinks: normalizedRefLinks,
         Status: materiForm.Status,
         status: materiForm.Status,
         ...fileFields,
@@ -792,6 +838,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Video_URL: materiForm.Video_URL.trim(),
         Link_Dokumen_Drive: returnedDocUrl,
         Dokumen_URL: returnedDocUrl,
+        Referensi_Links: normalizedRefLinks,
+        referensiLinks: normalizedRefLinks,
         Status: materiForm.Status,
       };
 
@@ -858,15 +906,29 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         Ringkasan_Materi: item.Ringkasan_Materi || '',
         ringkasan_materi: item.Ringkasan_Materi || '',
         Ringkasan: item.Ringkasan_Materi || '',
-        Isi_Materi: item.Isi_Materi || '',
-        isi_materi: item.Isi_Materi || '',
-        Isi: item.Isi_Materi || '',
+        Isi_Materi: appendReferensiToIsiMateri(
+          item.Isi_Materi || '',
+          normalizeReferensiLinks(item.Referensi_Links ?? item.referensiLinks)
+        ),
+        isi_materi: appendReferensiToIsiMateri(
+          item.Isi_Materi || '',
+          normalizeReferensiLinks(item.Referensi_Links ?? item.referensiLinks)
+        ),
+        Isi: appendReferensiToIsiMateri(
+          item.Isi_Materi || '',
+          normalizeReferensiLinks(item.Referensi_Links ?? item.referensiLinks)
+        ),
         Link_Video_Youtube: item.Link_Video_Youtube || item.Video_URL || '',
         link_video_youtube: item.Link_Video_Youtube || item.Video_URL || '',
         Video_URL: item.Link_Video_Youtube || item.Video_URL || '',
         Link_Dokumen_Drive: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
         link_dokumen_drive: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
         Dokumen_URL: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
+        Referensi_Links:
+          normalizeReferensiLinks(item.Referensi_Links ?? item.referensiLinks).length > 0
+            ? JSON.stringify(normalizeReferensiLinks(item.Referensi_Links ?? item.referensiLinks))
+            : '',
+        referensiLinks: normalizeReferensiLinks(item.Referensi_Links ?? item.referensiLinks),
         Status: nextStatus,
         status: nextStatus,
       };
@@ -2298,6 +2360,82 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               />
             </div>
 
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-slate-700">
+                  Tautan Web / Referensi Lainnya (Opsional)
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setReferensiDrafts((prev) => [
+                      ...prev,
+                      { id: createMateriSectionId(), title: '', url: '' },
+                    ])
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap ${
+                    isGuruMapel
+                      ? 'text-[#0F766E] bg-[#ECFDF5] border-[#A7F3D0] hover:bg-[#D1FAE5]'
+                      : 'text-[#2563EB] bg-[#EFF6FF] border-[#BFDBFE] hover:bg-[#DBEAFE]'
+                  }`}
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Tambah Referensi</span>
+                </button>
+              </div>
+              <div className="space-y-2">
+                {referensiDrafts.map((refRow, rIdx) => (
+                  <div
+                    key={refRow.id}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={refRow.title}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setReferensiDrafts((prev) =>
+                            prev.map((row) => (row.id === refRow.id ? { ...row, title: val } : row))
+                          );
+                        }}
+                        placeholder="Judul / Nama Sumber (opsional)"
+                        className="flex-1 min-w-0 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                      />
+                      {referensiDrafts.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReferensiDrafts((prev) => prev.filter((row) => row.id !== refRow.id))
+                          }
+                          title={`Hapus referensi #${rIdx + 1}`}
+                          aria-label={`Hapus referensi #${rIdx + 1}`}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="url"
+                      value={refRow.url}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setReferensiDrafts((prev) =>
+                          prev.map((row) => (row.id === refRow.id ? { ...row, url: val } : row))
+                        );
+                      }}
+                      placeholder="https://... (contoh: artikel, Rumah Belajar, buku digital)"
+                      className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                    />
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Boleh dikosongkan. Jika diisi, URL harus diawali <span className="font-mono">http://</span> atau <span className="font-mono">https://</span>.
+              </p>
+            </div>
+
             <button
               type="submit"
               disabled={saving}
@@ -2360,6 +2498,31 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       <p className="text-xs text-slate-600 mt-1 line-clamp-2">
                         {item.Ringkasan_Materi || stripMateriFormattingForPreview(item.Isi_Materi)}
                       </p>
+                      {(() => {
+                        const itemRefs = normalizeReferensiLinks(
+                          item.Referensi_Links ?? item.referensiLinks
+                        );
+                        if (itemRefs.length === 0) return null;
+                        return (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            {itemRefs.map((refItem, refIdx) => (
+                              <a
+                                key={`${itemId}-ref-${refIdx}`}
+                                href={refItem.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#F1F5F9] text-[#0F172A] border border-[#CBD5E1] hover:bg-[#ECFDF5] hover:border-[#A7F3D0] hover:text-[#047857] transition-colors max-w-full"
+                              >
+                                <Link2 className="w-3 h-3 shrink-0" />
+                                <span className="truncate max-w-[180px]">
+                                  {getReferensiDisplayLabel(refItem)}
+                                </span>
+                                <ExternalLink className="w-3 h-3 shrink-0 opacity-70" />
+                              </a>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -2450,6 +2613,18 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             ]);
                             setMateriInputMode('paste');
                           }
+                          const existingRefs = normalizeReferensiLinks(
+                            item.Referensi_Links ?? item.referensiLinks
+                          );
+                          setReferensiDrafts(
+                            existingRefs.length > 0
+                              ? existingRefs.map((r) => ({
+                                  id: createMateriSectionId(),
+                                  title: r.title || '',
+                                  url: r.url,
+                                }))
+                              : [{ id: createMateriSectionId(), title: '', url: '' }]
+                          );
                           setMateriForm({
                             ID_Materi: targetId,
                             Semester: normalizeSemester(item.Semester),

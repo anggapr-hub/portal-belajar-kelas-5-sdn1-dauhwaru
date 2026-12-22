@@ -14,6 +14,10 @@ import {
   RaportRow,
   SoalItem,
 } from '../types';
+import {
+  extractReferensiFromIsiMateri,
+  normalizeReferensiLinks,
+} from '../utils/materiReferensi';
 
 function pick(obj: Record<string, unknown>, keys: string[], fallback: unknown = ''): unknown {
   for (const k of keys) {
@@ -442,6 +446,12 @@ export function normalizeMateri(raw: Record<string, unknown>, idx: number): Mate
   const dokumenUrl = asStr(
     pick(raw, ['Link_Dokumen_Drive', 'link_dokumen_drive', 'Dokumen_URL', 'Link_Drive', 'Link_Dokumen', 'Dokumen', 'Drive_URL'], '')
   );
+  const rawIsi = asStr(pick(raw, ['Isi_Materi', 'isi_materi', 'Isi', 'isi', 'Konten', 'konten', 'Materi', 'Uraian'], ''));
+  const { cleanIsi, links: embeddedRefLinks } = extractReferensiFromIsiMateri(rawIsi);
+  const directRefLinks = normalizeReferensiLinks(
+    pick(raw, ['Referensi_Links', 'referensi_links', 'referensiLinks', 'Link_Referensi', 'link_referensi'], [])
+  );
+  const mergedRefLinks = normalizeReferensiLinks([...directRefLinks, ...embeddedRefLinks]);
   return {
     ...raw,
     ID_Materi: asStr(pick(raw, ['ID_Materi', 'id_materi', 'Kode_Materi', 'kode', 'Kode', 'id', 'ID'], `MTR-${idx + 1}`)),
@@ -453,11 +463,13 @@ export function normalizeMateri(raw: Record<string, unknown>, idx: number): Mate
     Topik: topik,
     Judul_Materi: asStr(pick(raw, ['Judul_Materi', 'judul_materi', 'Judul', 'judul', 'title', 'Nama_Materi'], 'Materi Tanpa Judul')),
     Ringkasan_Materi: asStr(pick(raw, ['Ringkasan_Materi', 'ringkasan_materi', 'Ringkasan', 'ringkasan', 'Deskripsi'], '')),
-    Isi_Materi: asStr(pick(raw, ['Isi_Materi', 'isi_materi', 'Isi', 'isi', 'Konten', 'konten', 'Materi', 'Uraian'], '')),
+    Isi_Materi: cleanIsi,
     Link_Video_Youtube: videoUrl,
     Video_URL: videoUrl,
     Link_Dokumen_Drive: dokumenUrl,
     Dokumen_URL: dokumenUrl,
+    Referensi_Links: mergedRefLinks,
+    referensiLinks: mergedRefLinks,
     Status: asStr(pick(raw, ['Status', 'status'], 'Aktif')),
     Tanggal: asStr(pick(raw, ['Tanggal', 'Waktu', 'Updated_At'], '')),
   };

@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Eye,
   FileText,
+  Link2,
   PlayCircle,
   RefreshCw,
   Search,
@@ -31,6 +32,11 @@ import {
   splitInlineBold,
   stripMateriFormattingForPreview,
 } from '../utils/materiFormat';
+import {
+  getReferensiDisplayLabel,
+  getReferensiHostname,
+  normalizeReferensiLinks,
+} from '../utils/materiReferensi';
 
 interface RuangBelajarViewProps {
   materi: MateriItem[];
@@ -136,6 +142,13 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
 
   const selectedVideoUrl = selectedMateri?.Link_Video_Youtube || selectedMateri?.Video_URL || '';
   const selectedDocUrl = selectedMateri?.Link_Dokumen_Drive || selectedMateri?.Dokumen_URL || '';
+  const selectedReferensiLinks = useMemo(
+    () =>
+      selectedMateri
+        ? normalizeReferensiLinks(selectedMateri.Referensi_Links ?? selectedMateri.referensiLinks)
+        : [],
+    [selectedMateri]
+  );
   const embedUrl = extractYouTubeEmbedUrl(selectedVideoUrl);
   const selectedMateriSections = useMemo(
     () => (selectedMateri ? parseMateriSubSections(selectedMateri.Isi_Materi) : { introText: '', sections: [], source: 'none' as const }),
@@ -404,6 +417,8 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
             const topikText = item.Bab_Topik || item.Topik || '';
             const hasVideo = Boolean(item.Link_Video_Youtube || item.Video_URL);
             const hasDoc = Boolean(item.Link_Dokumen_Drive || item.Dokumen_URL);
+            const hasReferensi =
+              normalizeReferensiLinks(item.Referensi_Links ?? item.referensiLinks).length > 0;
             return (
               <article
                 key={`${item.Mapel}-${item.ID_Materi}`}
@@ -448,6 +463,12 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F1F5F9] text-[#0F172A] border border-[#CBD5E1]">
                         <FileText className="w-3.5 h-3.5" />
                         Dokumen
+                      </span>
+                    )}
+                    {hasReferensi && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]">
+                        <Link2 className="w-3.5 h-3.5" />
+                        Referensi
                       </span>
                     )}
                   </div>
@@ -726,6 +747,40 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       />
                     </div>
                   )}
+                </section>
+              )}
+
+              {selectedReferensiLinks.length > 0 && (
+                <section className="pt-2 border-t border-slate-100 space-y-3">
+                  <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    Tautan Web / Referensi Lainnya
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {selectedReferensiLinks.map((refItem, refIdx) => (
+                      <a
+                        key={`${refItem.url}-${refIdx}`}
+                        href={refItem.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn-depth flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white text-[#0F172A] border border-[#CBD5E1] hover:bg-[#ECFDF5] hover:border-[#A7F3D0] hover:text-[#047857] transition-colors"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="p-1.5 rounded-lg bg-[#ECFDF5] text-[#0F766E] border border-[#A7F3D0] shrink-0">
+                            <Link2 className="w-4 h-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-bold truncate">
+                              {getReferensiDisplayLabel(refItem)}
+                            </p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {getReferensiHostname(refItem.url)}
+                            </p>
+                          </div>
+                        </div>
+                        <ExternalLink className="w-4 h-4 shrink-0 opacity-70" />
+                      </a>
+                    ))}
+                  </div>
                 </section>
               )}
             </div>
