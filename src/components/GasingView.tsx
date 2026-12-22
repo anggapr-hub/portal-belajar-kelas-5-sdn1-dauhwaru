@@ -27,6 +27,7 @@ import {
   gasPost,
   getGasingPackageId,
   getGasingSoalSyncKeys,
+  hasGasingStar100,
   isExternalHttpUrl,
   isItemMarkedDeleted,
   isLegacyGasingExampleId,
@@ -837,12 +838,33 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                 <span>Sudah Dikoreksi · Menunggu Paket Ditutup</span>
                               </span>
                             ) : (
-                              <div className="px-3 py-1.5 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0]">
-                                <p className="text-[11px] font-semibold text-[#047857]">Nilai Guru</p>
-                                <p className="text-2xl font-bold font-mono tabular-nums text-[#047857] leading-none mt-0.5">
-                                  {nilaiStr}
-                                </p>
-                              </div>
+                              (() => {
+                                const isStar100 = hasGasingStar100(item);
+                                return (
+                                  <div
+                                    className={`px-3 py-1.5 rounded-xl border ${
+                                      isStar100
+                                        ? 'bg-[#FEF3C7] border-[#F59E0B]'
+                                        : 'bg-[#ECFDF5] border-[#A7F3D0]'
+                                    }`}
+                                  >
+                                    <p
+                                      className={`text-[11px] font-semibold ${
+                                        isStar100 ? 'text-[#92400E]' : 'text-[#047857]'
+                                      }`}
+                                    >
+                                      Nilai Guru
+                                    </p>
+                                    <p
+                                      className={`text-2xl font-bold font-mono tabular-nums leading-none mt-0.5 ${
+                                        isStar100 ? 'text-[#92400E]' : 'text-[#047857]'
+                                      }`}
+                                    >
+                                      {isStar100 ? '100 ⭐' : nilaiStr}
+                                    </p>
+                                  </div>
+                                );
+                              })()
                             )
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFBEB] border border-[#FDE68A] text-xs font-bold text-[#B45309]">

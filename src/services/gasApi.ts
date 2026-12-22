@@ -863,6 +863,17 @@ export function resolveGasingFotoKoreksi(item: unknown): string {
   return list[0] || '';
 }
 
+export function hasGasingStar100(item?: Partial<HasilGasingItem> | null): boolean {
+  if (!item) return false;
+  const rawNilai = String(item.Nilai_Guru ?? '').trim();
+  if (rawNilai === '') return false;
+  const nilaiNum = Number(rawNilai);
+  if (Number.isNaN(nilaiNum) || nilaiNum !== 100) return false;
+  if (typeof item.Bintang_100 === 'boolean') return item.Bintang_100;
+  const statusStr = String(item.Status ?? '');
+  return statusStr.includes('⭐') || statusStr.toLowerCase().includes('bintang');
+}
+
 export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number): HasilGasingItem {
   const rawNilai = deepPick(raw, ['Nilai_Guru', 'nilai_guru', 'Nilai', 'Skor'], '');
   const rawFotoField = asStr(deepPick(raw, GASING_FOTO_SISWA_KEYS, ''), '').trim();
@@ -874,6 +885,15 @@ export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number):
   const storedLinkKoreksi = koreksiList.length > 1 ? koreksiList.join(' | ') : fotoKoreksi;
   const noAbsen = resolveGasingNoAbsen(raw);
   const namaSiswa = resolveGasingNamaSiswa(raw);
+  const normalizedNilai = typeof rawNilai === 'number' ? rawNilai : asStr(rawNilai, '');
+  const normalizedStatus = asStr(deepPick(raw, ['Status', 'status'], ''));
+  const rawBintang = raw.Bintang_100 ?? raw.bintang_100 ?? raw.bintang100;
+  const bintang100 =
+    Number(String(normalizedNilai).trim()) === 100 &&
+    (rawBintang === true ||
+      String(rawBintang || '').toLowerCase() === 'true' ||
+      normalizedStatus.includes('⭐') ||
+      normalizedStatus.toLowerCase().includes('bintang'));
   return {
     ...raw,
     ID_Gasing: asStr(
@@ -887,13 +907,14 @@ export function normalizeHasilGasing(raw: Record<string, unknown>, idx: number):
     Link_Foto_Drive: storedLinkFoto,
     Foto_Siswa_URL: fotoSiswa,
     File_URL: fotoSiswa,
-    Nilai_Guru: typeof rawNilai === 'number' ? rawNilai : asStr(rawNilai, ''),
+    Nilai_Guru: normalizedNilai,
+    Bintang_100: bintang100,
     Catatan_Guru: asStr(
       deepPick(raw, ['Catatan_Guru', 'catatan_guru', 'Catatan', 'Feedback', 'catatan'], '')
     ),
     Link_Foto_Koreksi: storedLinkKoreksi,
     Foto_Koreksi_URL: fotoKoreksi,
-    Status: asStr(deepPick(raw, ['Status', 'status'], '')),
+    Status: normalizedStatus,
   };
 }
 
@@ -1613,6 +1634,12 @@ function mergeTwoHasilGasing(prev: HasilGasingItem, row: HasilGasingItem): Hasil
 
   const canonicalId = getGasingBaseSubmissionId(asStr(primary.ID_Gasing).trim()) || asStr(primary.ID_Gasing).trim();
   const hasNilai = asStr(resolvedNilai).trim() !== '';
+  const resolvedBintang =
+    primaryNilai !== ''
+      ? hasGasingStar100(primary)
+      : secondaryNilai !== ''
+      ? hasGasingStar100(secondary)
+      : false;
 
   return {
     ...secondary,
@@ -1622,11 +1649,14 @@ function mergeTwoHasilGasing(prev: HasilGasingItem, row: HasilGasingItem): Hasil
     Foto_Siswa_URL: mergedFotos[0] || '',
     File_URL: mergedFotos[0] || '',
     Nilai_Guru: resolvedNilai,
+    Bintang_100: resolvedBintang,
     Catatan_Guru: resolvedCatatan,
     Link_Foto_Koreksi: mergedLinkKoreksi,
     Foto_Koreksi_URL: mergedKoreksiList[0] || '',
     Status: hasNilai
-      ? 'Sudah Dikoreksi'
+      ? resolvedBintang
+        ? 'Sudah Dikoreksi ⭐'
+        : 'Sudah Dikoreksi'
       : asStr(primary.Status || secondary.Status || 'Belum Dikoreksi'),
     _mergedIds: Array.from(mergedIdSet),
   };
@@ -2738,7 +2768,8 @@ export async function fetchAllPortalData(): Promise<PortalData> {
           (serverKoreksi.length > 0 && serverKoreksi[0] === entryKoreksi[0]);
         const sameGrade =
           String(serverHg.Nilai_Guru ?? '').trim() === String(entry.item.Nilai_Guru ?? '').trim() &&
-          String(serverHg.Catatan_Guru ?? '').trim() === String(entry.item.Catatan_Guru ?? '').trim();
+          String(serverHg.Catatan_Guru ?? '').trim() === String(entry.item.Catatan_Guru ?? '').trim() &&
+          hasGasingStar100(serverHg) === hasGasingStar100(entry.item);
         if ((samePhotos && sameGrade && sameKoreksi) || now - entry.savedAt > PENDING_EVAL_TTL_MS) {
           return;
         }

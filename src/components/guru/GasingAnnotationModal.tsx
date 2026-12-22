@@ -18,6 +18,7 @@ import {
 import {
   buildDriveImageCandidates,
   fileToBase64,
+  hasGasingStar100,
   isExternalHttpUrl,
   resolveGasingFotoKoreksiList,
   resolveGasingFotoSiswaList,
@@ -34,6 +35,7 @@ interface GasingAnnotationModalProps {
   onClose: () => void;
   onSubmit: (payload: {
     nilaiGuru: string;
+    bintang100: boolean;
     catatanGuru: string;
     fileBase64: string;
     fileName: string;
@@ -182,6 +184,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   onSubmit,
 }) => {
   const [nilaiGuru, setNilaiGuru] = useState(String(item.Nilai_Guru ?? ''));
+  const [bintang100, setBintang100] = useState<boolean>(() => hasGasingStar100(item));
   const [catatanGuru, setCatatanGuru] = useState(item.Catatan_Guru || '');
   const [tool, setTool] = useState<DrawTool>('pen');
   const [interactionMode, setInteractionMode] = useState<'draw' | 'scroll'>('draw');
@@ -632,14 +635,12 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const handleZoomIn = () => setZoomPercent((z) => Math.min(MAX_ZOOM, z + ZOOM_STEP));
   const handleZoomReset = () => setZoomPercent(MIN_ZOOM);
 
+  const isNumericHundred = nilaiGuru.trim() !== '' && Number(nilaiGuru.trim()) === 100;
+  const showStar100Badge = isNumericHundred && bintang100;
+
   const handlePresetHundredStar = () => {
     setNilaiGuru('100');
-    setCatatanGuru((prev) => {
-      const trimmed = prev.trim();
-      if (!trimmed) return '⭐';
-      if (trimmed.includes('⭐')) return prev;
-      return `${trimmed} ⭐`;
-    });
+    setBintang100(true);
   };
 
   const handleLocalPhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -771,6 +772,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
 
     await onSubmit({
       nilaiGuru: nilaiGuru.trim(),
+      bintang100: showStar100Badge,
       catatanGuru: catatanGuru.trim(),
       fileBase64,
       fileName,
@@ -1184,38 +1186,73 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Nilai Guru (0–100) <span className="text-[#B91C1C]">*</span>
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  required
-                  value={nilaiGuru}
-                  onChange={(e) => setNilaiGuru(e.target.value)}
-                  placeholder="0 - 100"
-                  className="w-full px-3.5 py-2.5 text-lg font-bold font-mono bg-white border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#0F766E]"
-                />
+                <div className="relative">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    required
+                    value={nilaiGuru}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      setNilaiGuru(nextVal);
+                      if (nextVal.trim() === '' || Number(nextVal.trim()) !== 100) {
+                        setBintang100(false);
+                      }
+                    }}
+                    placeholder="0 - 100"
+                    className={`w-full px-3.5 py-2.5 text-lg font-bold font-mono bg-white border rounded-xl focus:outline-none ${
+                      showStar100Badge
+                        ? 'pr-24 border-[#F59E0B] bg-[#FFFBEB]/60 focus:border-[#D97706]'
+                        : 'border-[#CBD5E1] focus:border-[#0F766E]'
+                    }`}
+                  />
+                  {showStar100Badge && (
+                    <span
+                      title="Nilai 100 ⭐ (Benar semua termasuk soal tantangan)"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEF3C7] border border-[#F59E0B] text-xs font-bold text-[#92400E] shadow-xs pointer-events-none"
+                    >
+                      <span>⭐</span>
+                      <span className="font-mono">100</span>
+                    </span>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap gap-1.5 mt-2">
-                  {[100, 95, 90, 85, 80, 75, 70].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setNilaiGuru(String(preset))}
-                      className={`px-2.5 py-1 text-xs font-mono font-semibold rounded-lg border transition-colors ${
-                        nilaiGuru === String(preset)
-                          ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                          : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
+                  {[100, 95, 90, 85, 80, 75, 70].map((preset) => {
+                    const isActivePreset =
+                      preset === 100
+                        ? isNumericHundred && !bintang100
+                        : nilaiGuru.trim() === String(preset);
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setNilaiGuru(String(preset));
+                          setBintang100(false);
+                        }}
+                        title={
+                          preset === 100
+                            ? 'Set nilai 100 tanpa bintang (mis. bonus/pembulatan/salah soal tantangan)'
+                            : `Set nilai ${preset}`
+                        }
+                        className={`px-2.5 py-1 text-xs font-mono font-semibold rounded-lg border transition-colors ${
+                          isActivePreset
+                            ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                            : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
                   <button
                     type="button"
                     onClick={handlePresetHundredStar}
-                    title="Set nilai 100 dan tambahkan tanda ⭐ pada catatan tanpa menghapus teks yang sudah ada"
+                    title="Set nilai 100 ⭐ (benar semua termasuk soal tantangan) tanpa mengubah catatan manual"
                     className={`px-2.5 py-1 text-xs font-mono font-semibold rounded-lg border transition-colors ${
-                      nilaiGuru === '100' && catatanGuru.includes('⭐')
+                      showStar100Badge
                         ? 'bg-[#D97706] text-white border-[#D97706]'
                         : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
                     }`}
@@ -1223,6 +1260,13 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                     100 ⭐
                   </button>
                 </div>
+                {isNumericHundred && (
+                  <p className="mt-1.5 text-[11px] font-medium text-slate-600">
+                    {showStar100Badge
+                      ? 'Mode: 100 ⭐ (sempurna termasuk soal tantangan). Klik "100" jika tanpa bintang.'
+                      : 'Mode: 100 tanpa bintang. Klik "100 ⭐" jika sempurna termasuk soal tantangan.'}
+                  </p>
+                )}
               </div>
 
               <div>

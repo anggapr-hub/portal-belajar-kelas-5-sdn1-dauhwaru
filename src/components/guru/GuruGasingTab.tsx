@@ -25,6 +25,7 @@ import {
   getGasingHasilSyncKeys,
   getGasingPackageId,
   getGasingSoalSyncKeys,
+  hasGasingStar100,
   isExternalHttpUrl,
   isLegacyGasingExampleId,
   isSoalStatusAktif,
@@ -343,6 +344,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
 
   const handleAnnotationSubmit = async (payload: {
     nilaiGuru: string;
+    bintang100?: boolean;
     catatanGuru: string;
     fileBase64: string;
     fileName: string;
@@ -361,12 +363,18 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             .filter(Boolean)
         )
       );
+      const isStar100 =
+        payload.nilaiGuru.trim() !== '' &&
+        Number(payload.nilaiGuru.trim()) === 100 &&
+        Boolean(payload.bintang100);
+      const statusText = isStar100 ? 'Sudah Dikoreksi ⭐' : 'Sudah Dikoreksi';
 
       const res = await gasPost<Record<string, unknown>>('gradeGasingGuru', {
         ID_Gasing: primaryId,
         Nilai_Guru: payload.nilaiGuru,
+        Bintang_100: isStar100,
         Catatan_Guru: payload.catatanGuru,
-        Status: 'Sudah Dikoreksi',
+        Status: statusText,
         fileBase64: payload.fileBase64,
         fileName: payload.fileName,
         mimeType: payload.mimeType,
@@ -407,8 +415,9 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             gasPost('gradeGasingGuru', {
               ID_Gasing: extraId,
               Nilai_Guru: payload.nilaiGuru,
+              Bintang_100: isStar100,
               Catatan_Guru: payload.catatanGuru,
-              Status: 'Sudah Dikoreksi',
+              Status: statusText,
               ...(returnedUrls[0] ? { Link_Foto_Koreksi: returnedUrls[0] } : {}),
               targetFolder: '04_Aset_Soal_&_GASING/GASING_02_Sudah_Dinilai_Guru',
             }).catch(() => {})
@@ -419,8 +428,9 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
       const updatedItem: HasilGasingItem = {
         ...gradingItem,
         Nilai_Guru: payload.nilaiGuru,
+        Bintang_100: isStar100,
         Catatan_Guru: payload.catatanGuru,
-        Status: 'Sudah Dikoreksi',
+        Status: statusText,
         ...(unifiedKoreksiUrl
           ? {
               Link_Foto_Koreksi: unifiedKoreksiUrl,
@@ -440,8 +450,9 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
             ? {
                 ...h,
                 Nilai_Guru: payload.nilaiGuru,
+                Bintang_100: isStar100,
                 Catatan_Guru: payload.catatanGuru,
-                Status: 'Sudah Dikoreksi',
+                Status: statusText,
                 ...(unifiedKoreksiUrl
                   ? {
                       Link_Foto_Koreksi: unifiedKoreksiUrl,
@@ -456,7 +467,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
       onNotify(
         'success',
         'Koreksi GASING disimpan',
-        `Nilai ${payload.nilaiGuru} untuk ${namaSiswa} berhasil dikirim.`
+        `Nilai ${isStar100 ? '100 ⭐' : payload.nilaiGuru} untuk ${namaSiswa} berhasil dikirim.`
       );
       setGradingItem(null);
       await onRefreshData();
@@ -698,10 +709,20 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                         <td className="py-3 px-4">
                           {sudahDinilai ? (
                             <div>
-                              <span className="inline-flex items-center gap-1 font-mono font-bold text-[#047857] tabular-nums">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                {item.Nilai_Guru}
-                              </span>
+                              {hasGasingStar100(item) ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FEF3C7] border border-[#F59E0B] font-mono font-bold text-[#92400E] tabular-nums"
+                                  title="Nilai 100 ⭐ (Benar semua termasuk soal tantangan)"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#D97706]" />
+                                  <span>100 ⭐</span>
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 font-mono font-bold text-[#047857] tabular-nums">
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {item.Nilai_Guru}
+                                </span>
+                              )}
                               {item.Catatan_Guru && (
                                 <p className="text-xs text-slate-500 truncate max-w-xs">
                                   {item.Catatan_Guru}

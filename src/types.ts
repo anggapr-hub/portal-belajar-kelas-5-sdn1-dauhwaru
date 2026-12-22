@@ -150,6 +150,7 @@ export interface HasilGasingItem {
   Foto_Siswa_URL?: string;
   File_URL?: string;
   Nilai_Guru?: string | number;
+  Bintang_100?: boolean;
   Catatan_Guru?: string;
   Link_Foto_Koreksi?: string;
   Foto_Koreksi_URL?: string;
