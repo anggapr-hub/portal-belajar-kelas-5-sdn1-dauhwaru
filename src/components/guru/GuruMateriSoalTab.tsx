@@ -2842,8 +2842,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           </form>
 
           {/* List Materi */}
-          <div className="surface-card rounded-2xl p-6">
-            <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="surface-card rounded-2xl p-5 lg:sticky lg:top-20 lg:max-h-[75vh] lg:flex lg:flex-col">
+            <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
               <h2 className="text-base font-bold text-slate-900">
                 Daftar Materi {getMapelLabel(selectedMapel)} · {filterSemesterMateri} ({filteredMateri.length})
               </h2>
@@ -2855,16 +2855,16 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                 <p className="text-sm text-slate-600">Belum ada materi untuk mata pelajaran ini.</p>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
                 {filteredMateri.map((item) => {
                   const itemId = String(item.ID_Materi || item.id || item.kode || '').trim();
                   const isActiveMateri =
                     String(item.Status || 'Aktif').trim().toLowerCase() !== 'nonaktif';
                   const isToggling = togglingMateriId === itemId;
                   return (
-                  <div key={item.ID_Materi} className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div key={item.ID_Materi} className="py-2.5 flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-xs text-slate-500 mb-1 flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs text-slate-500 mb-0.5 flex flex-wrap items-center gap-1.5">
                         <span>
                           <span className="font-mono">{item.ID_Materi}</span> · {item.Semester}
                           {(item.Bab_Topik || item.Topik) ? ` · ${item.Bab_Topik || item.Topik}` : ''}
@@ -2879,8 +2879,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           {isActiveMateri ? 'Aktif' : 'Nonaktif'}
                         </span>
                       </p>
-                      <h3 className="text-sm font-bold text-slate-900">{item.Judul_Materi}</h3>
-                      <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                      <h3 className="text-sm font-bold text-slate-900 leading-snug">{item.Judul_Materi}</h3>
+                      <p className="text-xs text-slate-600 mt-0.5 line-clamp-1">
                         {item.Ringkasan_Materi || stripMateriFormattingForPreview(item.Isi_Materi)}
                       </p>
                       {(() => {
@@ -2889,7 +2889,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         );
                         if (itemRefs.length === 0) return null;
                         return (
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                             {itemRefs.map((refItem, refIdx) => (
                               <a
                                 key={`${itemId}-ref-${refIdx}`}
