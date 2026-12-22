@@ -456,15 +456,21 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                     </span>
                   </div>
 
-                  <h2 className="text-lg font-bold text-[#0F172A] leading-snug mb-1.5">
-                    {item.Judul_Materi}
-                  </h2>
-
                   {topikText && (
-                    <p className="text-xs font-semibold text-[#0F766E] mb-2 truncate">
+                    <h2 className="text-base sm:text-[17px] font-extrabold text-[#0F766E] leading-snug mb-1.5 line-clamp-2">
                       {topikText}
-                    </p>
+                    </h2>
                   )}
+
+                  <h3
+                    className={
+                      topikText
+                        ? 'text-sm sm:text-[15px] font-semibold text-[#1E293B] leading-snug mb-2'
+                        : 'text-base sm:text-[17px] font-bold text-[#0F172A] leading-snug mb-2'
+                    }
+                  >
+                    {item.Judul_Materi}
+                  </h3>
 
                   <p className="text-xs sm:text-sm text-[#475569] line-clamp-2 leading-relaxed mb-4">
                     {item.Ringkasan_Materi ||
