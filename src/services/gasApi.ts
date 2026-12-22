@@ -2266,6 +2266,146 @@ export async function saveDurasiPaketToServer(
   return jsonStr;
 }
 
+const KKTP_MAPEL_STORAGE_KEY = 'sdn1_kktp_per_mapel_v1';
+
+interface PendingKktpMapelEntry {
+  value: number | null;
+  savedAt: number;
+}
+
+function readPendingKktpMapel(): Record<string, PendingKktpMapelEntry> {
+  try {
+    const raw = localStorage.getItem(KKTP_MAPEL_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, PendingKktpMapelEntry>;
+    const now = Date.now();
+    const out: Record<string, PendingKktpMapelEntry> = {};
+    Object.entries(parsed || {}).forEach(([k, v]) => {
+      if (v && now - Number(v.savedAt || 0) <= 60_000) {
+        out[normalizeMapelCode(k)] = v;
+      }
+    });
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writePendingKktpMapel(updates: Record<string, number | null>): void {
+  try {
+    const current = readPendingKktpMapel();
+    const now = Date.now();
+    Object.entries(updates).forEach(([k, v]) => {
+      current[normalizeMapelCode(k)] = { value: v, savedAt: now };
+    });
+    localStorage.setItem(KKTP_MAPEL_STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function parseKktpPerMapelMap(
+  pengaturan?: PengaturanData | Record<string, unknown>
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  const applyObj = (obj: unknown) => {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+    Object.entries(obj as Record<string, unknown>).forEach(([k, v]) => {
+      if (v === null || v === undefined || String(v).trim() === '') return;
+      const n = Number(v);
+      if (!Number.isNaN(n) && Number.isFinite(n)) {
+        out[normalizeMapelCode(k)] = Math.min(100, Math.max(0, Math.round(n)));
+      }
+    });
+  };
+
+  const localRaw = readLocalPengaturan().KKTP_PER_MAPEL_JSON;
+  if (typeof localRaw === 'string' && localRaw.trim()) {
+    try {
+      applyObj(JSON.parse(localRaw));
+    } catch {
+      // Ignore invalid local JSON
+    }
+  } else if (localRaw && typeof localRaw === 'object') {
+    applyObj(localRaw);
+  }
+
+  const raw = pengaturan ? (pengaturan as Record<string, unknown>).KKTP_PER_MAPEL_JSON : undefined;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      applyObj(JSON.parse(raw));
+    } catch {
+      // Ignore invalid server JSON
+    }
+  } else if (raw && typeof raw === 'object') {
+    applyObj(raw);
+  }
+
+  const pending = readPendingKktpMapel();
+  Object.entries(pending).forEach(([k, entry]) => {
+    if (entry.value === null) {
+      delete out[k];
+    } else if (typeof entry.value === 'number' && !Number.isNaN(entry.value)) {
+      out[k] = Math.min(100, Math.max(0, Math.round(entry.value)));
+    }
+  });
+
+  return out;
+}
+
+export function getKktpForMapel(
+  pengaturan: PengaturanData | undefined,
+  mapel?: string
+): number {
+  const fallback = Number(pengaturan?.KKTP || 75);
+  const safeFallback = !Number.isNaN(fallback) && fallback >= 0 && fallback <= 100 ? fallback : 75;
+  const rawMapel = String(mapel || '').trim();
+  if (!rawMapel || rawMapel.toLowerCase() === 'semua' || rawMapel.toLowerCase() === 'all') {
+    return safeFallback;
+  }
+  const map = parseKktpPerMapelMap(pengaturan);
+  const code = normalizeMapelCode(rawMapel);
+  if (map[code] !== undefined) {
+    return map[code];
+  }
+  return safeFallback;
+}
+
+export async function saveKktpPerMapelToServer(
+  pengaturan: PengaturanData | undefined,
+  updates: Record<string, number | null>,
+  defaultKktp?: number
+): Promise<string> {
+  const currentMap = parseKktpPerMapelMap(pengaturan);
+  Object.entries(updates).forEach(([k, v]) => {
+    const code = normalizeMapelCode(k);
+    if (v === null || v === undefined || Number.isNaN(Number(v))) {
+      delete currentMap[code];
+    } else {
+      currentMap[code] = Math.min(100, Math.max(0, Math.round(Number(v))));
+    }
+  });
+  const jsonStr = JSON.stringify(currentMap);
+  writePendingKktpMapel(updates);
+  writeLocalPengaturan({
+    KKTP_PER_MAPEL_JSON: jsonStr,
+    ...(defaultKktp !== undefined ? { KKTP: defaultKktp } : {}),
+  });
+
+  const pengPayload: Record<string, unknown> = {
+    ...(pengaturan || {}),
+    KKTP_PER_MAPEL_JSON: jsonStr,
+    ...(defaultKktp !== undefined ? { KKTP: defaultKktp } : {}),
+  };
+
+  await gasPost('savePengaturan', {
+    pengaturan: pengPayload,
+    ...pengPayload,
+  });
+
+  return jsonStr;
+}
+
 function parsePengaturanObject(rawVal: unknown): Record<string, unknown> {
   if (!rawVal) return {};
   if (Array.isArray(rawVal)) {
@@ -2347,11 +2487,16 @@ export async function fetchAllPortalData(): Promise<PortalData> {
     ''
   ).trim() || asStr(localPengaturan.NIP_GURU, '');
 
+  const resolvedKktpPerMapelJson =
+    asStr(rawPengaturan.KKTP_PER_MAPEL_JSON, '').trim() ||
+    asStr(localPengaturan.KKTP_PER_MAPEL_JSON, '').trim();
+
   const pengaturan: PengaturanData = {
     ...localPengaturan,
     ...rawPengaturan,
     PIN_GURU: resolvedPin,
     KKTP: asNum(rawPengaturan.KKTP ?? localPengaturan.KKTP, 75),
+    ...(resolvedKktpPerMapelJson ? { KKTP_PER_MAPEL_JSON: resolvedKktpPerMapelJson } : {}),
     TOKEN_GLOBAL: asStr(rawPengaturan.TOKEN_GLOBAL, ''),
     NAMA_KEPSEK: resolvedKepsek,
     NIP_KEPSEK: resolvedNipKepsek,

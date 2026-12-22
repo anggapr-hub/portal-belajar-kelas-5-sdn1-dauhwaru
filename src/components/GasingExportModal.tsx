@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
-import { Download, FileCode2, FileText, Loader2, Printer, X } from 'lucide-react';
+import { Download, Loader2, Printer, X } from 'lucide-react';
 import { getGasingPackageId } from '../services/gasApi';
 import { GasingSoalItem, PengaturanData } from '../types';
 import {
   buildGasingExportRecords,
-  exportGasingPackagesJson,
-  exportGasingPackagesTxt,
   printGasingPackagesDocument,
 } from '../utils/soalAndGasingExport';
 
@@ -26,34 +24,6 @@ export const GasingExportModal: React.FC<GasingExportModalProps> = ({
   const records = buildGasingExportRecords(packages);
   const isSingle = records.length === 1;
   const totalQuestions = records.reduce((s, r) => s + r.Daftar_Soal_10_Plus_1.length, 0);
-
-  const handleTxt = () => {
-    try {
-      const fileName = exportGasingPackagesTxt(packages);
-      onNotify(
-        'success',
-        'Paket GASING diunduh (TXT)',
-        `${records.length} paket disimpan sebagai ${fileName}.`
-      );
-      onClose();
-    } catch (err) {
-      onNotify('error', 'Gagal mengunduh TXT', err instanceof Error ? err.message : undefined);
-    }
-  };
-
-  const handleJson = () => {
-    try {
-      const fileName = exportGasingPackagesJson(packages);
-      onNotify(
-        'success',
-        'Paket GASING diunduh (JSON)',
-        `${records.length} paket disimpan sebagai ${fileName}.`
-      );
-      onClose();
-    } catch (err) {
-      onNotify('error', 'Gagal mengunduh JSON', err instanceof Error ? err.message : undefined);
-    }
-  };
 
   const handlePrint = async () => {
     setPrinting(true);
@@ -130,53 +100,23 @@ export const GasingExportModal: React.FC<GasingExportModalProps> = ({
             <strong>Daftar_Soal_10_Plus_1</strong>.
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <button
-              type="button"
-              disabled={printing || packages.length === 0}
-              onClick={handleTxt}
-              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-[#CBD5E1] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#0F172A] text-left disabled:opacity-50"
-            >
-              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0F172A]">
-                <FileText className="w-4 h-4 text-[#0F766E]" />
-                TXT
-              </span>
-              <span className="text-[11px] text-[#475569] leading-snug">
-                Teks rapi siap salin atau baca.
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={printing || packages.length === 0}
-              onClick={handleJson}
-              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-[#CBD5E1] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#0F172A] text-left disabled:opacity-50"
-            >
-              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0F172A]">
-                <FileCode2 className="w-4 h-4 text-[#0F766E]" />
-                JSON
-              </span>
-              <span className="text-[11px] text-[#475569] leading-snug">
-                Data terstruktur untuk arsip/impor.
-              </span>
-            </button>
-
+          <div className="grid grid-cols-1 gap-2.5">
             <button
               type="button"
               disabled={printing || packages.length === 0}
               onClick={() => void handlePrint()}
-              className="btn-depth flex flex-col items-start gap-1.5 p-3 rounded-xl border border-[#CBD5E1] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-[#0F172A] text-left disabled:opacity-50"
+              className="btn-depth w-full flex flex-col items-center justify-center gap-1.5 p-3.5 rounded-xl border border-transparent bg-[#0F766E] hover:bg-[#115E59] text-white text-center disabled:opacity-50"
             >
-              <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#0F172A]">
+              <span className="inline-flex items-center gap-2 text-sm font-bold">
                 {printing ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
+                  <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  <Printer className="w-4 h-4 text-[#0F766E]" />
+                  <Printer className="w-4 h-4" />
                 )}
                 Cetak / PDF
               </span>
-              <span className="text-[11px] text-[#475569] leading-snug">
-                Lembar latihan siap cetak.
+              <span className="text-[11px] text-teal-50/90 leading-snug">
+                Lembar latihan siap cetak atau simpan sebagai PDF.
               </span>
             </button>
           </div>

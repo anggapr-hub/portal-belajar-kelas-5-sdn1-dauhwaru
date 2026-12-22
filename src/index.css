@@ -254,11 +254,17 @@
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 1.5cm;
+  }
   html,
   body {
     background: #ffffff !important;
     color: #000000 !important;
     font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .print-century,
   .print-century * {
@@ -269,5 +275,20 @@
   }
   .print-only {
     display: block !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .print-page-break {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+  .print-kop-img {
+    width: 100% !important;
+    max-width: 17cm !important;
+    height: auto !important;
+    display: block !important;
+    margin: 0 auto !important;
   }
 }

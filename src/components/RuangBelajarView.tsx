@@ -104,7 +104,10 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
   const filteredMateri = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return materi.filter((item) => {
-      if (String(item.Status || 'Aktif').toLowerCase() === 'nonaktif') return false;
+      const normalizedStatus = String(item.Status || 'Aktif').trim().toLowerCase();
+      if (['nonaktif', 'tidak aktif', 'draft', 'arsip', '0', 'false'].includes(normalizedStatus)) {
+        return false;
+      }
       if (semesterFilter !== 'Semua' && normalizeSemester(item.Semester) !== semesterFilter) {
         return false;
       }

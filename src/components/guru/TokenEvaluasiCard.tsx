@@ -154,6 +154,9 @@ export const TokenEvaluasiCard: React.FC<TokenEvaluasiCardProps> = ({
     try {
       const pengPayload = {
         KKTP: effectiveKktp,
+        ...(pengaturan.KKTP_PER_MAPEL_JSON
+          ? { KKTP_PER_MAPEL_JSON: pengaturan.KKTP_PER_MAPEL_JSON }
+          : {}),
         TOKEN_GLOBAL: serialized,
         TOKEN_UH: active ? (mode === 'bersama' ? sharedToken : perJenis.UH).trim().toUpperCase() : '',
         TOKEN_STS: active ? (mode === 'bersama' ? sharedToken : perJenis.STS).trim().toUpperCase() : '',

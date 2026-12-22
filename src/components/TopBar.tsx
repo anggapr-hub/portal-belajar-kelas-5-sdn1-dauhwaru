@@ -181,26 +181,26 @@ export const TopBar: React.FC<TopBarProps> = ({
             warmTheme ? 'text-[#52606D]' : 'text-[#475569]'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <span
               aria-hidden="true"
-              className={`w-2 h-2 rounded-full ${
+              className={`w-2 h-2 rounded-full shrink-0 ${
                 syncStatus === 'connected'
                   ? 'bg-[#059669]'
                   : syncStatus === 'syncing'
-                  ? 'bg-[#D97706] animate-pulse'
+                  ? 'bg-[#D97706]'
                   : 'bg-[#DC2626]'
               }`}
             />
-            <span className={`font-semibold ${warmTheme ? 'text-[#1E293B]' : 'text-[#0F172A]'}`}>
-              {syncStatus === 'connected'
-                ? 'Terhubung · Sinkron Otomatis'
+            <span className={`font-semibold truncate ${warmTheme ? 'text-[#1E293B]' : 'text-[#0F172A]'}`}>
+              {syncStatus === 'error'
+                ? 'Koneksi tertunda · Gunakan Segarkan Data'
                 : syncStatus === 'syncing'
-                ? 'Menyinkronkan data dengan server...'
-                : 'Koneksi tertunda · Gunakan Segarkan Data'}
+                ? 'Menyegarkan data...'
+                : 'Terhubung · Cache Aktif'}
             </span>
           </div>
-          <span className={`font-medium tabular-nums ${warmTheme ? 'text-[#52606D]' : 'text-[#475569]'}`}>
+          <span className={`font-medium tabular-nums shrink-0 whitespace-nowrap ${warmTheme ? 'text-[#52606D]' : 'text-[#475569]'}`}>
             Portal Kelas 5{lastSyncText ? ` · Pembaruan ${lastSyncText}` : ''}
           </span>
         </div>

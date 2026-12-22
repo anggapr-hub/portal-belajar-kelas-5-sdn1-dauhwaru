@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect } from 'react';
+import { useCallback, useRef, useState, useEffect } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { EvaluasiView } from './components/EvaluasiView';
 import { GasingView } from './components/GasingView';
@@ -80,14 +80,78 @@ function buildInitialHistory(): HistoryEntry[] {
   ];
 }
 
+const PORTAL_CACHE_KEY = 'sdn1dw_portal_data_cache_v1';
+
+function computePortalSignature(portal: PortalData): string {
+  const str = JSON.stringify(portal);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < str.length; i += 1) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${str.length}:${(hash >>> 0).toString(16)}`;
+}
+
+function readCachedPortalData(): PortalData | null {
+  try {
+    const raw = window.localStorage.getItem(PORTAL_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PortalData>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      ...INITIAL_DATA,
+      ...parsed,
+      pengaturan: { ...INITIAL_DATA.pengaturan, ...(parsed.pengaturan || {}) },
+      siswa: Array.isArray(parsed.siswa) ? parsed.siswa : [],
+      logEvaluasi: Array.isArray(parsed.logEvaluasi) ? parsed.logEvaluasi : [],
+      hasilGasing: Array.isArray(parsed.hasilGasing) ? parsed.hasilGasing : [],
+      administrasi: Array.isArray(parsed.administrasi) ? parsed.administrasi : [],
+      raportSem1: Array.isArray(parsed.raportSem1) ? parsed.raportSem1 : [],
+      raportSem2: Array.isArray(parsed.raportSem2) ? parsed.raportSem2 : [],
+      materi: Array.isArray(parsed.materi) ? parsed.materi : [],
+      soal: Array.isArray(parsed.soal) ? parsed.soal : [],
+      gasingSoal: Array.isArray(parsed.gasingSoal) ? parsed.gasingSoal : [],
+      daftarMapel:
+        Array.isArray(parsed.daftarMapel) && parsed.daftarMapel.length > 0
+          ? parsed.daftarMapel
+          : DEFAULT_MAPEL_LIST,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedPortalData(portal: PortalData): void {
+  try {
+    window.localStorage.setItem(PORTAL_CACHE_KEY, JSON.stringify(portal));
+  } catch {
+    // Ignore storage quota errors silently
+  }
+}
+
 export default function App() {
   const [history, setHistory] = useState<HistoryEntry[]>(buildInitialHistory);
   const currentEntry = history[history.length - 1];
   const activeView = currentEntry.view;
   const guruArea = currentEntry.guruArea;
 
-  const [data, setData] = useState<PortalData>(INITIAL_DATA);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
+  const initialCacheRef = useRef<{ data: PortalData; hasCache: boolean; sig: string } | null>(null);
+  if (initialCacheRef.current === null) {
+    const cached = readCachedPortalData();
+    const bootData = cached || INITIAL_DATA;
+    initialCacheRef.current = {
+      data: bootData,
+      hasCache: Boolean(cached),
+      sig: cached ? computePortalSignature(cached) : '',
+    };
+  }
+
+  const [data, setData] = useState<PortalData>(initialCacheRef.current.data);
+  const dataSigRef = useRef<string>(initialCacheRef.current.sig);
+  const hasLoadedRef = useRef<boolean>(initialCacheRef.current.hasCache);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
+    initialCacheRef.current.hasCache ? 'connected' : 'connected'
+  );
   const [lastSyncText, setLastSyncText] = useState<string>('');
   const [guruUnlocked, setGuruUnlocked] = useState(false);
   const [guruSession, setGuruSession] = useState<GuruSession | null>(null);
@@ -111,22 +175,49 @@ export default function App() {
 
   const refreshData = useCallback(
     async (silent = true) => {
-      setSyncStatus('syncing');
+      if (!silent) {
+        setSyncStatus('syncing');
+      }
       try {
         const fresh = await fetchAllPortalData();
-        setData(fresh);
+        const nextSig = computePortalSignature(fresh);
+        const changed = nextSig !== dataSigRef.current;
+
+        if (changed) {
+          dataSigRef.current = nextSig;
+          setData(fresh);
+          writeCachedPortalData(fresh);
+          setLastSyncText(
+            new Date().toLocaleTimeString('id-ID', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          );
+        } else if (!silent) {
+          setLastSyncText(
+            new Date().toLocaleTimeString('id-ID', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          );
+        }
+
+        hasLoadedRef.current = true;
         setSyncStatus('connected');
-        setLastSyncText(
-          new Date().toLocaleTimeString('id-ID', {
-            hour: '2-digit',
-            minute: '2-digit',
-          })
-        );
+
         if (!silent) {
-          notify('success', 'Data berhasil disegarkan', 'Seluruh data terbaru telah dimuat.');
+          notify(
+            'success',
+            changed ? 'Data berhasil disegarkan' : 'Data sudah mutakhir',
+            changed
+              ? 'Seluruh data terbaru telah dimuat.'
+              : 'Tidak ada perubahan baru dari server.'
+          );
         }
       } catch (err) {
-        setSyncStatus('error');
+        if (!silent || !hasLoadedRef.current) {
+          setSyncStatus('error');
+        }
         if (!silent) {
           notify(
             'error',
@@ -142,15 +233,6 @@ export default function App() {
   useEffect(() => {
     refreshData(true);
   }, [refreshData]);
-
-  // Automatic background sync every 60s when not in active exam
-  useEffect(() => {
-    if (examLocked) return;
-    const timer = window.setInterval(() => {
-      refreshData(true);
-    }, 60000);
-    return () => window.clearInterval(timer);
-  }, [examLocked, refreshData]);
 
   // Sync active view when browser URL changes (back/forward or hashchange)
   useEffect(() => {
@@ -210,13 +292,17 @@ export default function App() {
   );
 
   const handlePengaturanChange = useCallback((patch: Partial<PengaturanData>) => {
-    setData((prev) => ({
-      ...prev,
-      pengaturan: {
-        ...prev.pengaturan,
-        ...patch,
-      },
-    }));
+    setData((prev) => {
+      const next: PortalData = {
+        ...prev,
+        pengaturan: {
+          ...prev.pengaturan,
+          ...patch,
+        },
+      };
+      writeCachedPortalData(next);
+      return next;
+    });
   }, []);
 
   const handleGasingSoalChange = useCallback(

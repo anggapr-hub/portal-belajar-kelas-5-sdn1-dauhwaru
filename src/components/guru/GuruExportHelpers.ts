@@ -72,7 +72,13 @@ export function buildDocHtmlDocument(options: {
     .join('');
 
   const kopBlock = kopImageDataUri
-    ? `<div class="kop-img-wrap"><img src="${kopImageDataUri}" alt="KOP Surat SD Negeri 1 Dauh Waru" style="width:100%;max-width:680px;height:auto;" /></div>`
+    ? `<table width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border-collapse:collapse;border:none;mso-width-source:userset;margin-bottom:14px;">
+        <tr>
+          <td align="center" style="border:none;border-bottom:3px double #111827;padding:0 0 8px 0;text-align:center;">
+            <img src="${kopImageDataUri}" alt="KOP Surat SD Negeri 1 Dauh Waru" width="640" height="186" style="width:17cm;max-width:17cm;height:auto;display:block;margin:0 auto;border:0;" />
+          </td>
+        </tr>
+      </table>`
     : `<div class="kop">
         <h2>Pemerintah Kabupaten Jembrana · Dinas Pendidikan, Kepemudaan dan Olahraga</h2>
         <h1>SD NEGERI 1 DAUH WARU</h1>
@@ -84,54 +90,72 @@ export function buildDocHtmlDocument(options: {
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
+  <!--[if gte mso 9]>
+  <xml>
+    <w:WordDocument>
+      <w:View>Print</w:View>
+      <w:Zoom>100</w:Zoom>
+      <w:DoNotOptimizeForBrowser/>
+    </w:WordDocument>
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="425" w:footer="425" w:gutter="0"/>
+    </w:sectPr>
+  </xml>
+  <![endif]-->
   <style>
-    body { font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; font-size: 11pt; color: #111827; margin: 24px; }
-    .kop-img-wrap { text-align: center; border-bottom: 3px double #111827; padding-bottom: 8px; margin-bottom: 16px; }
-    .kop { font-family: "Times New Roman", serif; text-align: center; border-bottom: 3px double #111827; padding-bottom: 10px; margin-bottom: 16px; }
+    @page WordSection1 { size: 21cm 29.7cm; mso-page-orientation: portrait; margin: 1.5cm 1.5cm 1.5cm 1.5cm; }
+    @page { size: A4 portrait; margin: 1.5cm 1.5cm 1.5cm 1.5cm; }
+    div.WordSection1 { page: WordSection1; }
+    body { font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; font-size: 10.5pt; color: #111827; margin: 0; padding: 0; }
+    .kop-img-wrap { text-align: center; border-bottom: 3px double #111827; padding-bottom: 8px; margin-bottom: 14px; }
+    .kop { font-family: "Times New Roman", serif; text-align: center; border-bottom: 3px double #111827; padding-bottom: 10px; margin-bottom: 14px; }
     .kop h2 { margin: 0; font-size: 13pt; text-transform: uppercase; letter-spacing: 0.5px; }
     .kop h1 { margin: 2px 0; font-size: 15pt; text-transform: uppercase; }
     .kop p { margin: 2px 0 0; font-size: 10pt; color: #374151; }
     .doc-body { font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
-    .doc-title { text-align: center; margin: 14px 0 18px; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
-    .doc-title h3 { margin: 0; font-size: 13pt; text-transform: uppercase; text-decoration: underline; }
-    .doc-title p { margin: 4px 0 0; font-size: 10.5pt; }
-    table.data { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
-    table.data th, table.data td { border: 1px solid #374151; padding: 6px 8px; font-size: 10pt; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
-    table.data th { background: #f1f5f9; font-weight: bold; text-align: left; }
-    table.ttd { width: 100%; margin-top: 28px; border: none; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
-    table.ttd td { width: 50%; text-align: center; vertical-align: top; border: none; padding: 8px; font-size: 11pt; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
-    .ttd-space { height: 64px; }
+    .doc-title { text-align: center; margin: 12px 0 16px; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
+    .doc-title h3 { margin: 0; font-size: 12.5pt; text-transform: uppercase; text-decoration: underline; }
+    .doc-title p { margin: 4px 0 0; font-size: 9.5pt; color: #334155; }
+    table.data { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
+    table.data th, table.data td { border: 1px solid #374151; padding: 5px 7px; font-size: 9.5pt; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
+    table.data th { background: #F1F5F9; font-weight: bold; text-align: left; }
+    table.ttd { width: 100%; margin-top: 24px; border: none; border-collapse: collapse; page-break-inside: avoid; break-inside: avoid; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
+    table.ttd td { width: 50%; text-align: center; vertical-align: top; border: none; padding: 6px 8px; font-size: 10.5pt; font-family: 'Century Gothic', 'Tw Cen MT', 'Futura', 'Poppins', sans-serif; }
+    .ttd-space { height: 60px; }
   </style>
 </head>
 <body>
-  ${kopBlock}
-  <div class="doc-body">
-    <div class="doc-title">
-      <h3>${escapeHtml(title)}</h3>
-      <p>${escapeHtml(subtitle)}</p>
+  <div class="WordSection1">
+    ${kopBlock}
+    <div class="doc-body">
+      <div class="doc-title">
+        <h3>${escapeHtml(title)}</h3>
+        <p>${escapeHtml(subtitle)}</p>
+      </div>
+      <table class="data">
+        <thead><tr>${thead}</tr></thead>
+        <tbody>${tbody}</tbody>
+      </table>
+      <table class="ttd" style="width:100%;border-collapse:collapse;border:none;margin-top:24px;page-break-inside:avoid;break-inside:avoid;">
+        <tr style="page-break-inside:avoid;break-inside:avoid;">
+          <td style="width:50%;text-align:center;vertical-align:top;border:none;padding:6px 8px;">
+            Mengetahui,<br/>
+            Kepala SD NEGERI 1 DAUH WARU
+            <div class="ttd-space" style="height:60px;line-height:60px;font-size:1px;">&nbsp;</div>
+            <strong><u>${escapeHtml(kepsekNama)}</u></strong><br/>
+            <span style="font-size:9.5pt;">${escapeHtml(kepsekNip)}</span>
+          </td>
+          <td style="width:50%;text-align:center;vertical-align:top;border:none;padding:6px 8px;">
+            Dauh Waru, ${escapeHtml(tanggalCetak)}<br/>
+            Wali Kelas 5
+            <div class="ttd-space" style="height:60px;line-height:60px;font-size:1px;">&nbsp;</div>
+            <strong><u>${escapeHtml(guruNama)}</u></strong><br/>
+            <span style="font-size:9.5pt;">${escapeHtml(guruNip)}</span>
+          </td>
+        </tr>
+      </table>
     </div>
-    <table class="data">
-      <thead><tr>${thead}</tr></thead>
-      <tbody>${tbody}</tbody>
-    </table>
-    <table class="ttd" style="width:100%;border-collapse:collapse;border:none;margin-top:28px;">
-      <tr>
-        <td style="width:50%;text-align:center;vertical-align:top;border:none;padding:8px;">
-          Mengetahui,<br/>
-          Kepala SD NEGERI 1 DAUH WARU
-          <div class="ttd-space" style="height:64px;line-height:64px;">&nbsp;</div>
-          <strong><u>${escapeHtml(kepsekNama)}</u></strong><br/>
-          ${escapeHtml(kepsekNip)}
-        </td>
-        <td style="width:50%;text-align:center;vertical-align:top;border:none;padding:8px;">
-          Dauh Waru, ${escapeHtml(tanggalCetak)}<br/>
-          Wali Kelas 5
-          <div class="ttd-space" style="height:64px;line-height:64px;">&nbsp;</div>
-          <strong><u>${escapeHtml(guruNama)}</u></strong><br/>
-          ${escapeHtml(guruNip)}
-        </td>
-      </tr>
-    </table>
   </div>
 </body>
 </html>`;
@@ -144,8 +168,10 @@ export interface RaportDetailDocStudent {
   subjects: Array<{
     mapelLabel: string;
     nilai: number | null;
+    kktp?: number;
   }>;
   rataRata: number | null;
+  rataRataKktp?: number;
 }
 
 export function buildRaportDetailDocHtml(options: {
@@ -153,6 +179,7 @@ export function buildRaportDetailDocHtml(options: {
   subtitle: string;
   semesterLabel: string;
   kktp: number;
+  kktpLabel?: string;
   pengaturan: PengaturanData;
   students: RaportDetailDocStudent[];
   kopImageDataUri?: string | null;
@@ -163,6 +190,7 @@ export function buildRaportDetailDocHtml(options: {
     subtitle,
     semesterLabel,
     kktp,
+    kktpLabel,
     pengaturan,
     students,
     kopImageDataUri,
@@ -181,9 +209,13 @@ export function buildRaportDetailDocHtml(options: {
   });
 
   const kopBlock = kopImageDataUri
-    ? `<div class="kop-img-wrap" style="text-align:center;border-bottom:3px double #111827;padding-bottom:8px;margin-bottom:14px;">
-        <img src="${kopImageDataUri}" alt="KOP Surat SD Negeri 1 Dauh Waru" width="640" style="width:100%;max-width:640px;height:auto;display:block;margin:0 auto;" />
-      </div>`
+    ? `<table width="100%" cellspacing="0" cellpadding="0" style="width:100%;table-layout:fixed;border-collapse:collapse;border:none;mso-width-source:userset;margin-bottom:14px;">
+        <tr>
+          <td align="center" style="border:none;border-bottom:3px double #111827;padding:0 0 8px 0;text-align:center;">
+            <img src="${kopImageDataUri}" alt="KOP Surat SD Negeri 1 Dauh Waru" width="640" height="186" style="width:17cm;max-width:17cm;height:auto;display:block;margin:0 auto;border:0;" />
+          </td>
+        </tr>
+      </table>`
     : `<div class="kop" style="font-family:'Times New Roman',serif;text-align:center;border-bottom:3px double #111827;padding-bottom:10px;margin-bottom:14px;">
         <h2 style="margin:0;font-size:13pt;text-transform:uppercase;letter-spacing:0.5px;">Pemerintah Kabupaten Jembrana · Dinas Pendidikan, Kepemudaan dan Olahraga</h2>
         <h1 style="margin:2px 0;font-size:15pt;text-transform:uppercase;">SD NEGERI 1 DAUH WARU</h1>
@@ -191,30 +223,30 @@ export function buildRaportDetailDocHtml(options: {
       </div>`;
 
   const signatureBlock = `
-    <table style="width:100%;border-collapse:collapse;border:none;margin-top:28px;font-family:${fontStack};">
-      <tr>
+    <table style="width:100%;border-collapse:collapse;border:none;margin-top:24px;page-break-inside:avoid;break-inside:avoid;font-family:${fontStack};">
+      <tr style="page-break-inside:avoid;break-inside:avoid;">
         <td style="width:50%;text-align:center;vertical-align:top;border:none;padding:6px 8px;font-size:10.5pt;font-family:${fontStack};color:#111827;">
           Mengetahui,<br/>
           Kepala SD NEGERI 1 DAUH WARU
-          <div style="height:64px;line-height:64px;font-size:1px;">&nbsp;</div>
+          <div style="height:60px;line-height:60px;font-size:1px;">&nbsp;</div>
           <strong><u>${escapeHtml(kepsekNama)}</u></strong><br/>
           <span style="font-size:9.5pt;">${escapeHtml(kepsekNip)}</span>
         </td>
         <td style="width:50%;text-align:center;vertical-align:top;border:none;padding:6px 8px;font-size:10.5pt;font-family:${fontStack};color:#111827;">
           Dauh Waru, ${escapeHtml(tanggalCetak)}<br/>
           Wali Kelas 5
-          <div style="height:64px;line-height:64px;font-size:1px;">&nbsp;</div>
+          <div style="height:60px;line-height:60px;font-size:1px;">&nbsp;</div>
           <strong><u>${escapeHtml(guruNama)}</u></strong><br/>
           <span style="font-size:9.5pt;">${escapeHtml(guruNip)}</span>
         </td>
       </tr>
     </table>`;
 
-  const renderKet = (nilai: number | null): { label: string; color: string } => {
+  const renderKet = (nilai: number | null, threshold: number = kktp): { label: string; color: string } => {
     if (nilai === null || Number.isNaN(nilai)) {
       return { label: '-', color: '#475569' };
     }
-    return nilai >= kktp
+    return nilai >= threshold
       ? { label: 'Tuntas', color: '#047857' }
       : { label: 'Belum Tuntas / Perlu Bimbingan', color: '#B45309' };
   };
@@ -223,13 +255,14 @@ export function buildRaportDetailDocHtml(options: {
     const subjectRowsHtml = student.subjects
       .map((subj, sIdx) => {
         const hasScore = subj.nilai !== null && !Number.isNaN(subj.nilai);
-        const ket = renderKet(subj.nilai);
+        const subjKktp = subj.kktp !== undefined && !Number.isNaN(subj.kktp) ? subj.kktp : kktp;
+        const ket = renderKet(subj.nilai, subjKktp);
         const rowBg = sIdx % 2 === 1 ? '#F8FAFC' : '#FFFFFF';
         return `
           <tr style="background:${rowBg};">
             <td style="border:1px solid #374151;padding:6px 8px;text-align:center;font-size:10pt;font-family:${fontStack};">${sIdx + 1}</td>
             <td style="border:1px solid #374151;padding:6px 10px;text-align:left;font-size:10pt;font-family:${fontStack};">${escapeHtml(subj.mapelLabel)}</td>
-            <td style="border:1px solid #374151;padding:6px 8px;text-align:center;font-size:10pt;font-family:${fontStack};">${kktp}</td>
+            <td style="border:1px solid #374151;padding:6px 8px;text-align:center;font-size:10pt;font-family:${fontStack};">${subjKktp}</td>
             <td style="border:1px solid #374151;padding:6px 8px;text-align:center;font-size:10pt;font-weight:bold;font-family:${fontStack};">${hasScore ? subj.nilai : '-'}</td>
             <td style="border:1px solid #374151;padding:6px 10px;text-align:left;font-size:9.5pt;font-weight:bold;color:${ket.color};font-family:${fontStack};">${escapeHtml(ket.label)}</td>
           </tr>`;
@@ -237,7 +270,11 @@ export function buildRaportDetailDocHtml(options: {
       .join('');
 
     const hasAvg = student.rataRata !== null && !Number.isNaN(student.rataRata);
-    const avgKet = renderKet(student.rataRata);
+    const avgKktp =
+      student.rataRataKktp !== undefined && !Number.isNaN(student.rataRataKktp)
+        ? student.rataRataKktp
+        : kktp;
+    const avgKet = renderKet(student.rataRata, avgKktp);
     const avgDisplay = hasAvg ? student.rataRata!.toFixed(1) : '-';
 
     return `
@@ -272,7 +309,7 @@ export function buildRaportDetailDocHtml(options: {
               <td style="padding:2px 4px;border:none;">${isGuruMapel ? 'Agama &amp; Bahasa Bali' : 'Seluruh Mata Pelajaran Raport'}</td>
               <td style="padding:2px 4px;border:none;font-weight:bold;">KKTP</td>
               <td style="padding:2px 2px;border:none;">:</td>
-              <td style="padding:2px 4px;border:none;">${kktp}</td>
+              <td style="padding:2px 4px;border:none;">${escapeHtml(kktpLabel || String(kktp))}</td>
             </tr>
           </table>
 
@@ -290,7 +327,7 @@ export function buildRaportDetailDocHtml(options: {
               ${subjectRowsHtml}
               <tr style="background:#EFF6FF;">
                 <td colspan="2" style="border:1px solid #374151;padding:7px 10px;text-align:left;font-size:10pt;font-weight:bold;font-family:${fontStack};">Rata-rata Semester</td>
-                <td style="border:1px solid #374151;padding:7px 6px;text-align:center;font-size:10pt;font-weight:bold;font-family:${fontStack};">${kktp}</td>
+                <td style="border:1px solid #374151;padding:7px 6px;text-align:center;font-size:10pt;font-weight:bold;font-family:${fontStack};">${avgKktp}</td>
                 <td style="border:1px solid #374151;padding:7px 6px;text-align:center;font-size:10.5pt;font-weight:bold;font-family:${fontStack};">${escapeHtml(avgDisplay)}</td>
                 <td style="border:1px solid #374151;padding:7px 10px;text-align:left;font-size:9.5pt;font-weight:bold;color:${avgKet.color};font-family:${fontStack};">${escapeHtml(avgKet.label)}</td>
               </tr>
@@ -352,16 +389,24 @@ export function buildRaportDetailDocHtml(options: {
       <w:Zoom>100</w:Zoom>
       <w:DoNotOptimizeForBrowser/>
     </w:WordDocument>
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850" w:header="425" w:footer="425" w:gutter="0"/>
+    </w:sectPr>
   </xml>
   <![endif]-->
   <style>
+    @page WordSection1 { size: 21cm 29.7cm; mso-page-orientation: portrait; margin: 1.5cm 1.5cm 1.5cm 1.5cm; }
     @page { size: A4 portrait; margin: 1.5cm 1.5cm 1.5cm 1.5cm; }
+    div.WordSection1 { page: WordSection1; }
     body { font-family: ${fontStack}; font-size: 10.5pt; color: #111827; margin: 0; padding: 0; }
     .student-page { width: 100%; }
   </style>
 </head>
 <body>
-  ${bodyContent}
+  <div class="WordSection1">
+    ${bodyContent}
+  </div>
 </body>
 </html>`;
 }

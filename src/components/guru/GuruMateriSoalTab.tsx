@@ -20,6 +20,7 @@ import {
   extractGoogleDriveId,
   fileToBase64,
   gasPost,
+  getActiveGuruPin,
   getDurasiPaketMenit,
   getMateriSyncKeys,
   getSoalSyncKeys,
@@ -168,6 +169,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [editingMateriId, setEditingMateriId] = useState<string | null>(null);
   const [editingMateriOriginalJudul, setEditingMateriOriginalJudul] = useState<string>('');
   const [downloadingMasterMateri, setDownloadingMasterMateri] = useState(false);
+  const [togglingMateriId, setTogglingMateriId] = useState<string | null>(null);
   const [parsingMateriDocx, setParsingMateriDocx] = useState(false);
   const [materiDocxPreview, setMateriDocxPreview] = useState<MateriDocxParseResult | null>(null);
   const materiFormRef = useRef<HTMLFormElement>(null);
@@ -707,6 +709,80 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       onNotify('error', 'Gagal menyimpan materi', err instanceof Error ? err.message : undefined);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleMateriStatus = async (item: MateriItem) => {
+    const targetId = String(item.ID_Materi || item.id || item.kode || '').trim();
+    if (!targetId) {
+      onNotify('error', 'Gagal memperbarui status materi', 'Kode/ID Materi tidak ditemukan.');
+      return;
+    }
+    const isCurrentlyActive = String(item.Status || 'Aktif').trim().toLowerCase() !== 'nonaktif';
+    const nextStatus: 'Aktif' | 'Nonaktif' = isCurrentlyActive ? 'Nonaktif' : 'Aktif';
+    const targetMapel = normalizeMapelCode(item.Mapel || selectedMapel);
+    const targetSemester = normalizeSemester(item.Semester || filterSemesterMateri);
+    const activePin = getActiveGuruPin();
+
+    setTogglingMateriId(targetId);
+    try {
+      const payload: Record<string, unknown> = {
+        ...(activePin ? { pin: activePin } : {}),
+        ID_Materi: targetId,
+        id: targetId,
+        kode: targetId,
+        Semester: targetSemester,
+        semester: targetSemester,
+        Mapel: targetMapel,
+        mapel: targetMapel,
+        mata_pelajaran: targetMapel,
+        Mata_Pelajaran: targetMapel,
+        sheetName: targetMapel,
+        tab: targetMapel,
+        Bab_Topik: item.Bab_Topik || item.Topik || '',
+        bab_topik: item.Bab_Topik || item.Topik || '',
+        Topik: item.Bab_Topik || item.Topik || '',
+        Judul_Materi: item.Judul_Materi || '',
+        judul_materi: item.Judul_Materi || '',
+        Judul: item.Judul_Materi || '',
+        Ringkasan_Materi: item.Ringkasan_Materi || '',
+        ringkasan_materi: item.Ringkasan_Materi || '',
+        Ringkasan: item.Ringkasan_Materi || '',
+        Isi_Materi: item.Isi_Materi || '',
+        isi_materi: item.Isi_Materi || '',
+        Isi: item.Isi_Materi || '',
+        Link_Video_Youtube: item.Link_Video_Youtube || item.Video_URL || '',
+        link_video_youtube: item.Link_Video_Youtube || item.Video_URL || '',
+        Video_URL: item.Link_Video_Youtube || item.Video_URL || '',
+        Link_Dokumen_Drive: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
+        link_dokumen_drive: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
+        Dokumen_URL: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
+        Status: nextStatus,
+        status: nextStatus,
+      };
+
+      await gasPost('upsertMateri', payload);
+      onMateriChange?.((prev) =>
+        prev.map((m) =>
+          String(m.ID_Materi || m.id || m.kode || '').trim() === targetId
+            ? { ...m, Status: nextStatus }
+            : m
+        )
+      );
+      onNotify(
+        'success',
+        nextStatus === 'Aktif' ? 'Materi Diaktifkan' : 'Materi Dinonaktifkan',
+        `${item.Judul_Materi} (${getMapelLabel(targetMapel)}) kini berstatus ${nextStatus}.`
+      );
+      await onRefreshData();
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal memperbarui status materi',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setTogglingMateriId(null);
     }
   };
 
@@ -1592,7 +1668,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-base font-bold text-slate-900">
-                    {editingMateriId || materiForm.ID_Materi ? 'Edit Materi' : 'Tambah Materi Baru'}
+                    {editingMateriId || materiForm.ID_Materi
+                      ? `Edit Materi ${getMapelLabel(selectedMapel)}`
+                      : `Tambah Materi ${getMapelLabel(selectedMapel)}`}
                   </h2>
                   <button
                     type="button"
@@ -1978,13 +2056,28 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {filteredMateri.map((item) => (
-                  <div key={item.ID_Materi} className="py-4 flex items-start justify-between gap-4">
+                {filteredMateri.map((item) => {
+                  const itemId = String(item.ID_Materi || item.id || item.kode || '').trim();
+                  const isActiveMateri =
+                    String(item.Status || 'Aktif').trim().toLowerCase() !== 'nonaktif';
+                  const isToggling = togglingMateriId === itemId;
+                  return (
+                  <div key={item.ID_Materi} className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs text-slate-500 mb-1">
-                        <span className="font-mono">{item.ID_Materi}</span> · {item.Semester}
-                        {(item.Bab_Topik || item.Topik) ? ` · ${item.Bab_Topik || item.Topik}` : ''} ·{' '}
-                        {item.Status || 'Aktif'}
+                      <p className="text-xs text-slate-500 mb-1 flex flex-wrap items-center gap-1.5">
+                        <span>
+                          <span className="font-mono">{item.ID_Materi}</span> · {item.Semester}
+                          {(item.Bab_Topik || item.Topik) ? ` · ${item.Bab_Topik || item.Topik}` : ''}
+                        </span>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            isActiveMateri
+                              ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                              : 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                          }`}
+                        >
+                          {isActiveMateri ? 'Aktif' : 'Nonaktif'}
+                        </span>
                       </p>
                       <h3 className="text-sm font-bold text-slate-900">{item.Judul_Materi}</h3>
                       <p className="text-xs text-slate-600 mt-1 line-clamp-2">
@@ -1993,6 +2086,24 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isToggling || saving}
+                        onClick={() => void handleToggleMateriStatus(item)}
+                        aria-pressed={isActiveMateri}
+                        title={
+                          isActiveMateri
+                            ? 'Klik untuk menonaktifkan materi agar tidak tampil di siswa'
+                            : 'Klik untuk mengaktifkan materi agar tampil di siswa'
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap disabled:opacity-50 ${
+                          isActiveMateri
+                            ? 'text-[#B45309] bg-[#FFFBEB] border-[#FDE68A] hover:bg-[#FEF3C7]'
+                            : 'text-[#047857] bg-[#ECFDF5] border-[#A7F3D0] hover:bg-[#D1FAE5]'
+                        }`}
+                      >
+                        {isToggling ? '...' : isActiveMateri ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -2063,7 +2174,8 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -2078,7 +2190,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-slate-900">
-                {editingSoalId ? 'Edit Butir Soal' : 'Tambah Soal & Kisi-Kisi'}
+                {editingSoalId
+                  ? `Edit Butir Soal ${getMapelLabel(selectedMapel)}`
+                  : `Tambah Soal & Kisi-Kisi ${getMapelLabel(selectedMapel)}`}
               </h2>
               {editingSoalId ? (
                 <button
@@ -2101,7 +2215,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Impor Massal</span>
+                  <span>Unggah Massal</span>
                 </button>
               )}
             </div>

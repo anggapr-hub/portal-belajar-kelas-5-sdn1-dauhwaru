@@ -12,6 +12,8 @@ import {
   Trash2,
   Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   buildDriveImageCandidates,
@@ -46,6 +48,9 @@ const CANVAS_WIDTH = 1200;
 const SHEET_HEADER_HEIGHT = 44;
 const SHEET_GAP = 14;
 const MAX_STAGE_HEIGHT = 5600;
+const MIN_ZOOM = 100;
+const MAX_ZOOM = 250;
+const ZOOM_STEP = 25;
 
 const COLOR_SWATCHES = [
   { name: 'Merah', value: '#DC2626' },
@@ -184,6 +189,8 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const [brushSize, setBrushSize] = useState<number>(5);
   const [hasStrokes, setHasStrokes] = useState(false);
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
+  const [zoomPercent, setZoomPercent] = useState<number>(MIN_ZOOM);
+  const [isPanning, setIsPanning] = useState(false);
 
   const resolvedAbsen = resolveGasingNoAbsen(item) || '-';
   const resolvedNama = resolveGasingNamaSiswa(item) || 'Siswa';
@@ -266,6 +273,13 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
   const hasStrokesRef = useRef(false);
+  const panStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
 
   useEffect(() => {
     hasStrokesRef.current = hasStrokes;
@@ -282,6 +296,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     setUndoStack([]);
     setHasStrokes(false);
     setInteractionMode('draw');
+    setZoomPercent(MIN_ZOOM);
     setReloadTick(0);
   }, [item.ID_Gasing, studentPhotos.length, existingKoreksiList.length]);
 
@@ -570,6 +585,63 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     }
   };
 
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (interactionMode !== 'scroll') return;
+    if (e.pointerType === 'touch') return;
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('button, a, input, label, textarea')) return;
+    const viewport = stageViewportRef.current;
+    if (!viewport) return;
+
+    panStateRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: viewport.scrollLeft,
+      scrollTop: viewport.scrollTop,
+    };
+    setIsPanning(true);
+    viewport.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panStateRef.current;
+    const viewport = stageViewportRef.current;
+    if (!pan || !viewport || pan.pointerId !== e.pointerId) return;
+    const dx = e.clientX - pan.startX;
+    const dy = e.clientY - pan.startY;
+    viewport.scrollLeft = pan.scrollLeft - dx;
+    viewport.scrollTop = pan.scrollTop - dy;
+  };
+
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const pan = panStateRef.current;
+    if (!pan || pan.pointerId !== e.pointerId) return;
+    panStateRef.current = null;
+    setIsPanning(false);
+    try {
+      stageViewportRef.current?.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer already released
+    }
+  };
+
+  const handleZoomOut = () => setZoomPercent((z) => Math.max(MIN_ZOOM, z - ZOOM_STEP));
+  const handleZoomIn = () => setZoomPercent((z) => Math.min(MAX_ZOOM, z + ZOOM_STEP));
+  const handleZoomReset = () => setZoomPercent(MIN_ZOOM);
+
+  const handlePresetHundredStar = () => {
+    setNilaiGuru('100');
+    setCatatanGuru((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return '⭐';
+      if (trimmed.includes('⭐')) return prev;
+      return `${trimmed} ⭐`;
+    });
+  };
+
   const handleLocalPhotoPick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -721,18 +793,53 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
         className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-6xl w-full max-h-[95vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
-          <div>
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
             <p className="text-xs text-slate-500">
               Koreksi Langsung GASING · Paket{' '}
               <span className="font-mono">{item.ID_Paket || '-'}</span> · Absen {resolvedAbsen}
             </p>
-            <h3 id="gasing-grade-title" className="text-lg font-bold text-slate-900">
+            <h3 id="gasing-grade-title" className="text-lg font-bold text-slate-900 truncate">
               {resolvedNama}
             </h3>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden"
+              role="group"
+              aria-label="Kontrol zoom foto"
+            >
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={zoomPercent <= MIN_ZOOM}
+                title="Perkecil foto"
+                aria-label="Perkecil foto"
+                className="p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleZoomReset}
+                title="Reset zoom ke 100%"
+                aria-label="Reset zoom ke 100%"
+                className="px-2 py-1 text-xs font-mono font-semibold text-slate-700 border-x border-slate-200 hover:bg-slate-50 min-w-[3.25rem] tabular-nums"
+              >
+                {zoomPercent}%
+              </button>
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={zoomPercent >= MAX_ZOOM}
+                title="Perbesar foto"
+                aria-label="Perbesar foto"
+                className="p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
             {primaryPhotoUrl && (
               <>
                 <button
@@ -968,11 +1075,25 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
             {/* Interactive Unified Scrollable Canvas Stage */}
             <div
               ref={stageViewportRef}
-              className="relative w-full max-h-[60vh] overflow-y-auto rounded-xl border border-slate-300 bg-slate-100 select-none"
+              onPointerDown={handleStagePointerDown}
+              onPointerMove={handleStagePointerMove}
+              onPointerUp={handleStagePointerUp}
+              onPointerCancel={handleStagePointerUp}
+              className={`relative w-full max-h-[60vh] overflow-auto rounded-xl border border-slate-300 bg-slate-100 select-none ${
+                interactionMode === 'scroll'
+                  ? isPanning
+                    ? 'cursor-grabbing'
+                    : 'cursor-grab'
+                  : ''
+              }`}
             >
               <div
-                className="relative w-full bg-white"
-                style={{ aspectRatio: `${CANVAS_WIDTH} / ${stageGeometry.totalHeight}` }}
+                className="relative bg-white"
+                style={{
+                  width: `${zoomPercent}%`,
+                  minWidth: '100%',
+                  aspectRatio: `${CANVAS_WIDTH} / ${stageGeometry.totalHeight}`,
+                }}
               >
                 {activePhotoUrls.length > 0 ? (
                   stageGeometry.layouts.map((layout, idx) => (
@@ -1089,6 +1210,18 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                       {preset}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={handlePresetHundredStar}
+                    title="Set nilai 100 dan tambahkan tanda ⭐ pada catatan tanpa menghapus teks yang sudah ada"
+                    className={`px-2.5 py-1 text-xs font-mono font-semibold rounded-lg border transition-colors ${
+                      nilaiGuru === '100' && catatanGuru.includes('⭐')
+                        ? 'bg-[#D97706] text-white border-[#D97706]'
+                        : 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B] hover:bg-[#FDE68A]'
+                    }`}
+                  >
+                    100 ⭐
+                  </button>
                 </div>
               </div>
 

@@ -6,6 +6,7 @@ import {
 } from './analisisChartImages';
 import {
   deduplicateLogEvaluasi,
+  getKktpForMapel,
   isNonPgTipe,
   isSoalStatusAktif,
   normalizeJenisTes,
@@ -710,7 +711,10 @@ export async function exportDynamicAnalisisExcel(opts: DynamicExcelExportOptions
     filterPaket,
   } = opts;
 
-  const kktp = Number(pengaturan.KKTP || 75);
+  const kktp = getKktpForMapel(
+    pengaturan,
+    filterMapel !== 'Semua' ? filterMapel : undefined
+  );
   const computation = buildAnalisisPackageMatrix({
     soal,
     logEvaluasi,
@@ -1885,12 +1889,23 @@ export async function exportRaportToExcel(
   raportRows: RaportRow[],
   mapelList: string[],
   semesterLabel: string,
-  kktp: number
+  kktp: number,
+  kktpByMapel?: Record<string, number>
 ): Promise<number> {
   const WorkbookCtor = getExcelWorkbookClass();
   const wb = new WorkbookCtor();
   wb.creator = 'Portal Belajar Kelas 5 SD Negeri 1 Dauh Waru';
   wb.created = new Date();
+
+  const getMapelThreshold = (code: string): number => {
+    const norm = normalizeMapelCode(code);
+    if (kktpByMapel && kktpByMapel[norm] !== undefined) return kktpByMapel[norm];
+    return kktp;
+  };
+  const hasCustomKktp = mapelList.some((m) => getMapelThreshold(m) !== kktp);
+  const kktpInfoLabel = hasCustomKktp
+    ? `KKTP per Mapel (Default ${kktp})`
+    : `KKTP: ${kktp}`;
 
   const totalCols = mapelList.length + 4;
   const ws = wb.addWorksheet(sanitizeSheetName(`Raport ${semesterLabel}`), {
@@ -1906,7 +1921,7 @@ export async function exportRaportToExcel(
     cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   });
 
-  setTextCell(ws, 0, 2, `KKTP: ${kktp} · Sumber: Evaluasi Resmi (UH, STS, SAS, SAT)`);
+  setTextCell(ws, 0, 2, `${kktpInfoLabel} · Sumber: Evaluasi Resmi (UH, STS, SAS, SAT)`);
   ws.mergeCells(2, 1, 2, totalCols);
   ws.getRow(2).height = 21;
   styleRange(ws, 2, 0, 2, totalCols - 1, (cell) => {

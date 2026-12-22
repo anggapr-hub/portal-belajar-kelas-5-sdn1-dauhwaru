@@ -16,6 +16,7 @@ export interface PengaturanData {
   PIN_GURU: string | number;
   PIN_GURU_MAPEL?: string | number;
   KKTP: number;
+  KKTP_PER_MAPEL_JSON?: string;
   TOKEN_GLOBAL: string;
   NAMA_KEPSEK: string;
   NIP_KEPSEK: string;

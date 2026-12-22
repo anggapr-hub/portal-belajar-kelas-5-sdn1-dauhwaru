@@ -24,6 +24,7 @@ import {
   formatWaktuIndo,
   gasPost,
   getDurasiPaketMenit,
+  getKktpForMapel,
   isItemMarkedDeleted,
   isNonPgTipe,
   isSoalStatusAktif,
@@ -192,7 +193,11 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
 
   const strictMode = Boolean(pengaturan.KEAMANAN_KETAT ?? true);
   const showAnswerKey = Boolean(pengaturan.TAMPILKAN_KUNCI ?? false);
-  const kktp = Number(pengaturan.KKTP || 75);
+  const getMapelKktp = useCallback(
+    (mapel?: string) => getKktpForMapel(pengaturan, mapel),
+    [pengaturan]
+  );
+  const activeSetupKktp = getMapelKktp(selectedMapel);
 
   useEffect(() => {
     if (lastResult && isItemMarkedDeleted('evaluasi', [`id:${lastResult.idHasil}`])) {
@@ -787,6 +792,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <span
+                className="hidden md:inline-flex items-center px-2.5 py-1 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-[11px] font-bold text-[#047857] tabular-nums"
+                title={`KKTP ${getMapelLabel(selectedMapel)}`}
+              >
+                KKTP {activeSetupKktp}
+              </span>
               {remainingSeconds !== null && (
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] sm:text-xs font-mono font-bold tabular-nums ${
@@ -839,7 +850,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               <div className="max-w-4xl mx-auto px-3 sm:px-6 py-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600">
                   <span>
-                    {semester} · {jenisTes} · {selectedPaket}
+                    {semester} · {jenisTes} · {selectedPaket} · KKTP {activeSetupKktp}
                   </span>
                   {strictMode && (
                     <span
@@ -1372,7 +1383,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             <div className="space-y-4">
               {!lastResult.hasUraian && lastResult.totalPG > 0 ? (
                 (() => {
-                  const isTuntas = lastResult.skor >= kktp;
+                  const resultKktp = getMapelKktp(lastResult.mapel);
+                  const isTuntas = lastResult.skor >= resultKktp;
                   const statusRemidi = isTuntas ? 'Tidak Remidi' : 'Remidi';
                   const keteranganTuntas = isTuntas
                     ? 'Tuntas / Lulus KKTP'
@@ -1451,7 +1463,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             Batas KKTP
                           </p>
                           <p className="text-sm sm:text-base font-bold font-mono text-slate-900 tabular-nums mt-0.5">
-                            {kktp}
+                            {resultKktp}
                           </p>
                         </div>
                         <div className="rounded-xl bg-white/90 border border-slate-200/80 px-4 py-3">
@@ -1516,7 +1528,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         {lastResult.totalPG > 0 && (
                           <span className="text-xs font-semibold text-slate-600 tabular-nums">
                             {lastResult.benarPG}/{lastResult.totalPG} soal dinilai otomatis penuh · Tab{' '}
-                            {lastResult.pelanggaran}/3
+                            {lastResult.pelanggaran}/3 · KKTP {getMapelKktp(lastResult.mapel)}
                           </span>
                         )}
                         {lastResult.hasUraian && (
@@ -1724,7 +1736,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                         ? `Durasi: ${selectedDurasiMenit} menit`
                         : 'Durasi: Tanpa batas waktu'}
                     </span>
-                    <span>KKTP: {kktp}</span>
+                    <span>KKTP: {activeSetupKktp}</span>
                   </div>
                 </div>
               </div>
@@ -1965,14 +1977,19 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       <th className="py-3.5 px-4">Jenis · Mapel</th>
                       <th className="py-3.5 px-4">Paket</th>
                       <th className="py-3.5 px-4 text-right">Skor</th>
-                      <th className="py-3.5 px-4">Keterangan (KKTP {kktp})</th>
+                      <th className="py-3.5 px-4">
+                        {filterResultMapel !== 'Semua'
+                          ? `Keterangan (KKTP ${getMapelKktp(filterResultMapel)})`
+                          : `Keterangan (KKTP Mapel)`}
+                      </th>
                       <th className="py-3.5 px-4">Catatan / Umpan Balik Guru</th>
                       {showAnswerKey && <th className="py-3.5 px-4 text-right">Kunci Jawaban</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {filteredHasil.map((row) => {
-                      const tuntas = Number(row.Skor) >= kktp;
+                      const rowKktp = getMapelKktp(row.Mapel);
+                      const tuntas = Number(row.Skor) >= rowKktp;
                       const detail = parseDetailJawaban(row.Detail_Jawaban);
                       const statusLower = String(row.Status_Koreksi || '').trim().toLowerCase();
                       const isGraded = statusLower.includes('sudah dikoreksi');
@@ -2036,8 +2053,8 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                                 {hasPendingEssay
                                   ? 'Menunggu Koreksi Guru'
                                   : tuntas
-                                  ? 'Tidak Remidi · Tuntas / Lulus KKTP'
-                                  : 'Remidi · Belum Tuntas / Perlu Remidi'}
+                                  ? `Tidak Remidi · Tuntas / Lulus KKTP (${rowKktp})`
+                                  : `Remidi · Belum Tuntas / Perlu Remidi (KKTP ${rowKktp})`}
                               </span>
                             </span>
                           </td>

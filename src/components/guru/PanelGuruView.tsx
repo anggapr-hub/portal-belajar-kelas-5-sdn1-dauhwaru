@@ -15,8 +15,9 @@ import {
   Settings,
   ShieldCheck,
   Trash2,
+  X,
 } from 'lucide-react';
-import { DEFAULT_MAPEL_LIST, GURU_MAPEL_ALLOWED_CODES } from '../../constants';
+import { DEFAULT_MAPEL_LIST, GURU_MAPEL_ALLOWED_CODES, getMapelLabel } from '../../constants';
 import {
   buildRaportRowsFromEvaluasi,
   filterRaportRowsByDeleted,
@@ -24,6 +25,8 @@ import {
   normalizeJenisTes,
   normalizeMapelCode,
   normalizeSemester,
+  parseKktpPerMapelMap,
+  saveKktpPerMapelToServer,
   setActiveGuruPin,
   verifyGuruPin,
   writeLocalEvalFlags,
@@ -110,6 +113,8 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [savingPin, setSavingPin] = useState(false);
   const [savingEvalFlags, setSavingEvalFlags] = useState(false);
+  const [savingKktpMapel, setSavingKktpMapel] = useState(false);
+  const [showKktpModal, setShowKktpModal] = useState(false);
   const sectionContentRef = useRef<HTMLDivElement>(null);
 
   const isGuruMapel = guruSession?.role === 'GURU_MAPEL';
@@ -126,6 +131,15 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
     return Array.from(new Set([...base.map((m) => normalizeMapelCode(m)), 'Agama', 'Bahasa_Bali']));
   }, [isGuruMapel, guruSession?.allowedMapel, data.daftarMapel]);
 
+  const editableKktpMapelList = useMemo(() => {
+    if (isGuruMapel) {
+      return GURU_MAPEL_ALLOWED_CODES.filter((code) =>
+        allowedMapelList.some((m) => normalizeMapelCode(m) === normalizeMapelCode(code))
+      );
+    }
+    return DEFAULT_MAPEL_LIST;
+  }, [isGuruMapel, allowedMapelList]);
+
   const allowedMapelSet = useMemo(
     () => new Set(allowedMapelList.map((m) => normalizeMapelCode(m).toLowerCase())),
     [allowedMapelList]
@@ -133,6 +147,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
 
   // Settings form state
   const [kktp, setKktp] = useState<number>(Number(data.pengaturan.KKTP || 75));
+  const [kktpPerMapelInputs, setKktpPerMapelInputs] = useState<Record<string, string>>(() => {
+    const parsed = parseKktpPerMapelMap(data.pengaturan);
+    const out: Record<string, string> = {};
+    Object.entries(parsed).forEach(([k, v]) => {
+      out[k] = String(v);
+    });
+    return out;
+  });
   const [keamananKetat, setKeamananKetat] = useState<boolean>(
     Boolean(data.pengaturan.KEAMANAN_KETAT ?? true)
   );
@@ -148,6 +170,12 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
 
   useEffect(() => {
     setKktp(Number(data.pengaturan.KKTP || 75));
+    const parsed = parseKktpPerMapelMap(data.pengaturan);
+    const out: Record<string, string> = {};
+    Object.entries(parsed).forEach(([k, v]) => {
+      out[k] = String(v);
+    });
+    setKktpPerMapelInputs(out);
     setKeamananKetat(Boolean(data.pengaturan.KEAMANAN_KETAT ?? true));
     setTampilkanKunci(Boolean(data.pengaturan.TAMPILKAN_KUNCI ?? false));
     setNamaKepsek(String(data.pengaturan.NAMA_KEPSEK || ''));
@@ -228,6 +256,9 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
     const pengPayload: Record<string, unknown> = {
       ...(overrides.pinVal ? { PIN_GURU: overrides.pinVal } : {}),
       KKTP: nextKktp,
+      ...(data.pengaturan.KKTP_PER_MAPEL_JSON
+        ? { KKTP_PER_MAPEL_JSON: data.pengaturan.KKTP_PER_MAPEL_JSON }
+        : {}),
       TOKEN_GLOBAL: String(data.pengaturan.TOKEN_GLOBAL || ''),
       TOKEN_UH: String(data.pengaturan.TOKEN_UH || ''),
       TOKEN_STS: String(data.pengaturan.TOKEN_STS || ''),
@@ -295,13 +326,71 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
     e.preventDefault();
     setSavingEvalFlags(true);
     try {
-      await persistPengaturan({ kktpVal: Number(kktp || 75) });
+      const nextDefault = Math.min(100, Math.max(0, Math.round(Number(kktp || 75))));
+      setKktp(nextDefault);
+      await persistPengaturan({ kktpVal: nextDefault });
+      writeLocalPengaturan({ KKTP: nextDefault });
+      onPengaturanChange?.({ KKTP: nextDefault });
       await onRefreshData();
-      onNotify('success', 'Pengaturan evaluasi disimpan', `KKTP Kelas 5 disetel ke ${Number(kktp || 75)}.`);
+      onNotify('success', 'Pengaturan evaluasi disimpan', `KKTP Kelas 5 disetel ke ${nextDefault}.`);
     } catch (err) {
       onNotify('error', 'Gagal menyimpan KKTP', err instanceof Error ? err.message : undefined);
     } finally {
       setSavingEvalFlags(false);
+    }
+  };
+
+  const handleSaveKktpPerMapel = async () => {
+    const targetCodes = editableKktpMapelList.length > 0
+      ? editableKktpMapelList
+      : isGuruMapel
+      ? GURU_MAPEL_ALLOWED_CODES
+      : DEFAULT_MAPEL_LIST;
+
+    const updates: Record<string, number | null> = {};
+    for (const code of targetCodes) {
+      const norm = normalizeMapelCode(code);
+      const rawVal = String(kktpPerMapelInputs[norm] ?? '').trim();
+      if (rawVal === '') {
+        updates[norm] = null;
+      } else {
+        const parsed = Number(rawVal);
+        if (Number.isNaN(parsed) || parsed < 0 || parsed > 100) {
+          onNotify(
+            'warning',
+            `Nilai KKTP ${getMapelLabel(norm)} tidak valid`,
+            'Masukkan angka antara 0 sampai 100, atau kosongkan untuk memakai KKTP default.'
+          );
+          return;
+        }
+        updates[norm] = Math.round(parsed);
+      }
+    }
+
+    setSavingKktpMapel(true);
+    try {
+      const jsonStr = await saveKktpPerMapelToServer(
+        data.pengaturan,
+        updates,
+        !isGuruMapel ? Math.min(100, Math.max(0, Math.round(Number(kktp || 75)))) : undefined
+      );
+      onPengaturanChange?.({
+        KKTP_PER_MAPEL_JSON: jsonStr,
+        ...(!isGuruMapel ? { KKTP: Math.min(100, Math.max(0, Math.round(Number(kktp || 75)))) } : {}),
+      });
+      await onRefreshData();
+      setShowKktpModal(false);
+      onNotify(
+        'success',
+        'KKTP per mata pelajaran disimpan',
+        isGuruMapel
+          ? 'KKTP Agama & Bahasa Bali diperbarui (mapel kosong memakai KKTP default).'
+          : 'KKTP tiap mata pelajaran berhasil disimpan (mapel kosong memakai KKTP default).'
+      );
+    } catch (err) {
+      onNotify('error', 'Gagal menyimpan KKTP per mapel', err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingKktpMapel(false);
     }
   };
 
@@ -951,14 +1040,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                   </div>
                 </div>
 
-                {/* KKTP Row */}
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-end justify-between gap-3">
-                  <div className="flex-1 min-w-[160px]">
+                {/* KKTP Row (Ultra-Minimalist Default + Modal Trigger) */}
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 flex-wrap min-w-0">
                     <label
                       htmlFor="eval-kktp-input"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
+                      className="text-xs font-semibold text-slate-700 whitespace-nowrap"
                     >
-                      KKTP Kelas 5 (Default 75)
+                      KKTP Kelas 5 (Default)
                     </label>
                     <input
                       id="eval-kktp-input"
@@ -967,16 +1056,25 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       max={100}
                       value={kktp}
                       onChange={(e) => setKktp(Number(e.target.value) || 0)}
-                      className="w-full px-3.5 py-2 text-sm font-mono font-bold bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#2563EB] focus:bg-white"
+                      className="w-16 px-2.5 py-1.5 text-sm font-mono font-bold text-center tabular-nums bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-[#2563EB] focus:bg-white"
                     />
+                    <button
+                      type="submit"
+                      disabled={savingEvalFlags}
+                      className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-[#1D4ED8] rounded-xl disabled:opacity-50"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{savingEvalFlags ? 'Menyimpan...' : 'Simpan'}</span>
+                    </button>
                   </div>
+
                   <button
-                    type="submit"
-                    disabled={savingEvalFlags}
-                    className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] border border-[#1D4ED8] rounded-xl disabled:opacity-50"
+                    type="button"
+                    onClick={() => setShowKktpModal(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-xl ui-smooth whitespace-nowrap"
                   >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{savingEvalFlags ? 'Menyimpan...' : 'Simpan KKTP'}</span>
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Atur Per Mapel ({DEFAULT_MAPEL_LIST.length})</span>
                   </button>
                 </div>
               </form>
@@ -993,6 +1091,24 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 />
               </div>
             </div>
+            )}
+
+            {/* Slim KKTP Trigger Bar Khusus Mapel Ampuan (GURU_MAPEL: Agama & Bahasa Bali saja) */}
+            {isGuruMapel && (
+              <div className="surface-card rounded-2xl px-4 py-3 border-[#CBD5E1] no-print flex flex-wrap items-center justify-between gap-2.5">
+                <p className="text-xs text-slate-700 font-medium tabular-nums">
+                  <span className="font-bold text-slate-900">KKTP Default: {kktp}</span>
+                  {' · '}Khusus mapel ampuan: Agama ({kktpPerMapelInputs.Agama || kktp}) &amp; Bahasa Bali ({kktpPerMapelInputs.Bahasa_Bali || kktp})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowKktpModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0F766E] bg-[#F0FDFA] hover:bg-[#CCFBF1] border border-[#99F6E4] rounded-xl ui-smooth whitespace-nowrap"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>Atur Per Mapel ({editableKktpMapelList.length})</span>
+                </button>
+              </div>
             )}
 
             {/* Distinctly Colored Interactive Section Cards */}
@@ -1129,6 +1245,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       onLogEvaluasiChange={onLogEvaluasiChange}
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
+                      viewScope={akademikTab === 'raport' ? 'raport' : 'evaluasi'}
                       initialSection={akademikTab === 'raport' ? 'raport1' : 'evaluasi'}
                     />
                   )}
@@ -1334,6 +1451,128 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
           onNotify={onNotify}
         />
       )}
+
+      {/* Modal Popup Pengaturan KKTP Per Mata Pelajaran */}
+      <AnimatePresence>
+        {showKktpModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => !savingKktpMapel && setShowKktpModal(false)}
+            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4 no-print"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="kktp-modal-title"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+            >
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50/80">
+                <div>
+                  <h3 id="kktp-modal-title" className="text-base font-bold text-slate-900">
+                    {isGuruMapel
+                      ? 'KKTP Per Mata Pelajaran (Agama & Bahasa Bali)'
+                      : `KKTP Per Mata Pelajaran (${DEFAULT_MAPEL_LIST.length} Mapel)`}
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Kosongkan input untuk menggunakan KKTP default ({kktp}).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingKktpMapel}
+                  onClick={() => setShowKktpModal(false)}
+                  aria-label="Tutup pengaturan KKTP per mapel"
+                  className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 ui-smooth disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto">
+                <div
+                  className={`grid grid-cols-1 ${
+                    editableKktpMapelList.length > 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-1'
+                  } gap-2.5`}
+                >
+                  {editableKktpMapelList.map((code) => {
+                    const norm = normalizeMapelCode(code);
+                    const val = kktpPerMapelInputs[norm] ?? '';
+                    const isCustom = val !== '';
+                    return (
+                      <div
+                        key={norm}
+                        className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                          isCustom
+                            ? isGuruMapel
+                              ? 'bg-[#F0FDFA] border-[#99F6E4]'
+                              : 'bg-[#EFF6FF] border-[#BFDBFE]'
+                            : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <label
+                          htmlFor={`modal-kktp-mapel-${norm}`}
+                          className="text-xs sm:text-sm font-semibold text-slate-800 leading-tight min-w-0 flex-1"
+                        >
+                          {getMapelLabel(norm)}
+                        </label>
+                        <input
+                          id={`modal-kktp-mapel-${norm}`}
+                          type="number"
+                          min={0}
+                          max={100}
+                          placeholder={String(kktp)}
+                          value={val}
+                          onChange={(e) =>
+                            setKktpPerMapelInputs((prev) => ({
+                              ...prev,
+                              [norm]: e.target.value,
+                            }))
+                          }
+                          className={`w-20 px-2.5 py-1.5 text-sm font-mono font-bold text-center tabular-nums bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none shrink-0 ${
+                            isGuruMapel ? 'focus:border-[#0F766E]' : 'focus:border-[#2563EB]'
+                          }`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={savingKktpMapel}
+                  onClick={() => setShowKktpModal(false)}
+                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl ui-smooth disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={savingKktpMapel}
+                  onClick={handleSaveKktpPerMapel}
+                  className={`btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white rounded-xl disabled:opacity-50 ${
+                    isGuruMapel
+                      ? 'bg-[#0F766E] hover:bg-[#115E59] border border-[#0F766E]'
+                      : 'bg-[#2563EB] hover:bg-[#1D4ED8] border border-[#1D4ED8]'
+                  }`}
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingKktpMapel ? 'Menyimpan...' : 'Simpan KKTP Mapel'}</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

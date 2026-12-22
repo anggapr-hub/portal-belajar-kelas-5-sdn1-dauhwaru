@@ -39,6 +39,7 @@ interface GuruAnalisisEvaluasiPanelProps {
   siswa?: Array<Record<string, unknown>>;
   mapelList: string[];
   kktp: number;
+  kktpByMapel?: Record<string, number>;
   filterSemester: AnalisisSemesterFilter;
   filterMapel: string;
   filterJenis: AnalisisJenisFilter;
@@ -57,6 +58,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
   siswa = [],
   mapelList,
   kktp,
+  kktpByMapel,
   filterSemester,
   filterMapel,
   filterJenis,
@@ -68,6 +70,14 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
   onFilterPaketChange,
   onExportExcel,
 }) => {
+  const getRowKktp = (mapel?: string): number => {
+    const norm = mapel ? normalizeMapelCode(mapel) : '';
+    if (norm && kktpByMapel && kktpByMapel[norm] !== undefined) {
+      return kktpByMapel[norm];
+    }
+    return kktp;
+  };
+  const activeKktp = filterMapel !== 'Semua' ? getRowKktp(filterMapel) : kktp;
   const [hoveredJenis, setHoveredJenis] = useState<string | null>(null);
   const [itemGroupFilter, setItemGroupFilter] = useState<'ALL' | 'PG' | 'IS' | 'UR'>('ALL');
 
@@ -105,14 +115,14 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
         soal,
         logEvaluasi,
         siswa,
-        kktp,
+        kktp: activeKktp,
         filterSemester,
         filterMapel,
         filterJenis,
         filterPaket,
         includeRosterEmptyStudents: false,
       }),
-    [soal, logEvaluasi, siswa, kktp, filterSemester, filterMapel, filterJenis, filterPaket]
+    [soal, logEvaluasi, siswa, activeKktp, filterSemester, filterMapel, filterJenis, filterPaket]
   );
 
   const kpis = useMemo(() => {
@@ -131,7 +141,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
     const avg = Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10;
     const max = Math.max(...scores);
     const min = Math.min(...scores);
-    const tuntasCount = scores.filter((s) => s >= kktp).length;
+    const tuntasCount = numericRows.filter((r) => Number(r.Skor || 0) >= getRowKktp(r.Mapel)).length;
     const bimbinganCount = scores.length - tuntasCount;
     const passRate = Math.round((tuntasCount / scores.length) * 1000) / 10;
     const uniqueStudents = new Set(
@@ -140,7 +150,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
       )
     ).size;
     return { avg, max, min, tuntasCount, bimbinganCount, passRate, uniqueStudents };
-  }, [numericRows, kktp]);
+  }, [numericRows, kktp, kktpByMapel]);
 
   const perJenisStats = useMemo(() => {
     return OFFICIAL_JENIS_LIST.map((jenis) => {
@@ -150,7 +160,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
         scores.length > 0
           ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
           : 0;
-      const tuntas = scores.filter((s) => s >= kktp).length;
+      const tuntas = rows.filter((r) => Number(r.Skor || 0) >= getRowKktp(r.Mapel)).length;
       const passPct = scores.length > 0 ? Math.round((tuntas / scores.length) * 100) : 0;
       return {
         jenis,
@@ -161,11 +171,12 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
         passPct,
       };
     });
-  }, [numericRows, kktp]);
+  }, [numericRows, kktp, kktpByMapel]);
 
   const perMapelStats = useMemo(() => {
     const targets = filterMapel === 'Semua' ? mapelList : [normalizeMapelCode(filterMapel)];
     return targets.map((code) => {
+      const mapelKktp = getRowKktp(code);
       const rows = numericRows.filter(
         (r) => normalizeMapelCode(r.Mapel) === normalizeMapelCode(code)
       );
@@ -182,10 +193,11 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
           ? Math.round((sub.reduce((a, b) => a + b, 0) / sub.length) * 10) / 10
           : null;
       };
-      const tuntas = scores.filter((s) => s >= kktp).length;
+      const tuntas = scores.filter((s) => s >= mapelKktp).length;
       return {
         code,
         label: getMapelLabel(code),
+        kktp: mapelKktp,
         count: scores.length,
         avg,
         max: scores.length > 0 ? Math.max(...scores) : null,
@@ -197,7 +209,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
         passPct: scores.length > 0 ? Math.round((tuntas / scores.length) * 100) : null,
       };
     });
-  }, [numericRows, mapelList, filterMapel, kktp]);
+  }, [numericRows, mapelList, filterMapel, kktp, kktpByMapel]);
 
   const predikatDistribution = useMemo(() => {
     const bands: Array<{
@@ -206,18 +218,18 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
       color: string;
     }> = [
       { code: 'A', label: 'Predikat A · Sangat Baik (90–100)', color: '#059669' },
-      { code: 'B', label: `Predikat B · Baik (${kktp}–89)`, color: '#2563EB' },
-      { code: 'C', label: `Predikat C · Cukup (60–${Math.max(60, kktp - 1)})`, color: '#D97706' },
+      { code: 'B', label: `Predikat B · Baik (${activeKktp}–89)`, color: '#2563EB' },
+      { code: 'C', label: `Predikat C · Cukup (60–${Math.max(60, activeKktp - 1)})`, color: '#D97706' },
       { code: 'D', label: 'Predikat D · Perlu Bimbingan (< 60)', color: '#E11D48' },
     ];
     return bands.map((b) => {
       const count = numericRows.filter(
-        (r) => computePredikat(Number(r.Skor || 0), kktp) === b.code
+        (r) => computePredikat(Number(r.Skor || 0), getRowKktp(r.Mapel)) === b.code
       ).length;
       const pct = numericRows.length > 0 ? Math.round((count / numericRows.length) * 100) : 0;
       return { ...b, count, pct };
     });
-  }, [numericRows, kktp]);
+  }, [numericRows, activeKktp, kktp, kktpByMapel]);
 
   const filteredItemStats = useMemo(() => {
     if (itemGroupFilter === 'ALL') return packageMatrix.itemStats;
@@ -252,7 +264,11 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
             aria-label="Filter semester analisis"
             value={filterSemester}
             onChange={(e) => onFilterSemesterChange(e.target.value as AnalisisSemesterFilter)}
-            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#2563EB]"
+            className={`px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border rounded-xl text-[#334155] focus:outline-none ${
+              filterSemester !== 'Semua'
+                ? 'border-[#2563EB] ring-1 ring-[#2563EB]/20 text-[#1D4ED8]'
+                : 'border-[#CBD5E1] focus:border-[#2563EB]'
+            }`}
           >
             <option value="Semua">Semua Semester</option>
             <option value="Semester 1">Semester 1</option>
@@ -260,10 +276,31 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
           </select>
 
           <select
+            aria-label="Filter jenis tes analisis"
+            value={filterJenis}
+            onChange={(e) => onFilterJenisChange(e.target.value as AnalisisJenisFilter)}
+            className={`px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border rounded-xl text-[#334155] focus:outline-none ${
+              filterJenis !== 'SEMUA'
+                ? 'border-[#2563EB] ring-1 ring-[#2563EB]/20 text-[#1D4ED8]'
+                : 'border-[#CBD5E1] focus:border-[#2563EB]'
+            }`}
+          >
+            <option value="SEMUA">Semua Jenis (UH, STS, SAS, SAT)</option>
+            <option value="UH">UH (Ulangan Harian)</option>
+            <option value="STS">STS</option>
+            <option value="SAS">SAS</option>
+            <option value="SAT">SAT</option>
+          </select>
+
+          <select
             aria-label="Filter mata pelajaran analisis"
             value={filterMapel}
             onChange={(e) => onFilterMapelChange(e.target.value)}
-            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#2563EB]"
+            className={`px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border rounded-xl text-[#334155] focus:outline-none ${
+              filterMapel !== 'Semua'
+                ? 'border-[#2563EB] ring-1 ring-[#2563EB]/20 text-[#1D4ED8]'
+                : 'border-[#CBD5E1] focus:border-[#2563EB]'
+            }`}
           >
             <option value="Semua">Semua Mata Pelajaran</option>
             {mapelList.map((m) => (
@@ -274,23 +311,14 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
           </select>
 
           <select
-            aria-label="Filter jenis tes analisis"
-            value={filterJenis}
-            onChange={(e) => onFilterJenisChange(e.target.value as AnalisisJenisFilter)}
-            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#2563EB]"
-          >
-            <option value="SEMUA">Semua Jenis (UH, STS, SAS, SAT)</option>
-            <option value="UH">UH (Ulangan Harian)</option>
-            <option value="STS">STS</option>
-            <option value="SAS">SAS</option>
-            <option value="SAT">SAT</option>
-          </select>
-
-          <select
             aria-label="Filter paket soal analisis"
             value={filterPaket}
             onChange={(e) => onFilterPaketChange(e.target.value)}
-            className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] focus:outline-none focus:border-[#2563EB]"
+            className={`px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white border rounded-xl text-[#334155] focus:outline-none ${
+              filterPaket !== 'Semua'
+                ? 'border-[#2563EB] ring-1 ring-[#2563EB]/20 text-[#1D4ED8]'
+                : 'border-[#CBD5E1] focus:border-[#2563EB]'
+            }`}
           >
             <option value="Semua">Semua Paket Soal</option>
             {paketOptions.map((p) => (
@@ -528,19 +556,21 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                   </p>
                 </div>
                 <span className="text-xs font-bold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] px-2.5 py-0.5 rounded-full">
-                  KKTP: {kktp}
+                  {filterMapel !== 'Semua' ? `KKTP: ${activeKktp}` : `KKTP Mapel (Default ${kktp})`}
                 </span>
               </div>
 
               <div className="space-y-3">
                 {perMapelStats.map((m) => {
-                  const isTuntas = m.count > 0 && m.avg >= kktp;
+                  const isTuntas = m.count > 0 && m.avg >= m.kktp;
                   return (
                     <div key={m.code} className="space-y-1">
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-slate-800 truncate">{m.label}</span>
                         <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
-                          <span className="text-[11px] text-slate-500">({m.count} tes)</span>
+                          <span className="text-[11px] text-slate-500">
+                            (KKTP {m.kktp} · {m.count} tes)
+                          </span>
                           <span
                             className={`font-bold ${
                               m.count === 0
@@ -565,8 +595,8 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                         )}
                         <div
                           className="absolute top-0 bottom-0 w-0.5 bg-[#B91C1C]/80"
-                          style={{ left: `${Math.min(100, Math.max(0, kktp))}%` }}
-                          title={`Batas KKTP: ${kktp}`}
+                          style={{ left: `${Math.min(100, Math.max(0, m.kktp))}%` }}
+                          title={`Batas KKTP ${m.label}: ${m.kktp}`}
                         />
                       </div>
                     </div>
@@ -685,7 +715,7 @@ export const GuruAnalisisEvaluasiPanel: React.FC<GuruAnalisisEvaluasiPanelProps>
                           className={`py-2.5 px-2.5 text-right font-mono font-bold tabular-nums ${
                             m.count === 0
                               ? 'text-slate-400'
-                              : m.avg >= kktp
+                              : m.avg >= m.kktp
                               ? 'text-[#047857]'
                               : 'text-[#B45309]'
                           }`}

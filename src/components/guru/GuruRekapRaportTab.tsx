@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Download,
@@ -27,6 +27,7 @@ import {
   getAdminDocSyncKeys,
   getEvaluasiCompositeKey,
   getEvaluasiSyncKeys,
+  getKktpForMapel,
   isNonPgTipe,
   markItemsDeleted,
   normalizeJenisTes,
@@ -34,6 +35,7 @@ import {
   normalizePaketSoal,
   normalizeSemester,
   parseDetailJawaban,
+  parseKktpPerMapelMap,
   recordPendingSavedEvaluasi,
   toDriveFileOpenUrl,
   toDrivePreviewUrl,
@@ -114,6 +116,7 @@ interface GuruRekapRaportTabProps {
   onRefreshData: () => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
   initialSection?: 'evaluasi' | 'analisis' | 'raport1' | 'raport2';
+  viewScope?: 'evaluasi' | 'raport' | 'all';
 }
 
 export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
@@ -131,17 +134,39 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   onRefreshData,
   onNotify,
   initialSection = 'evaluasi',
+  viewScope = 'all',
 }) => {
   const mapelList = daftarMapel.length > 0 ? daftarMapel : DEFAULT_MAPEL_LIST;
   const kktp = Number(pengaturan.KKTP || 75);
+  const kktpMap = useMemo(() => parseKktpPerMapelMap(pengaturan), [pengaturan]);
+  const getMapelKktp = useCallback(
+    (mapel?: string) => getKktpForMapel(pengaturan, mapel),
+    [pengaturan]
+  );
+  const hasCustomKktp = useMemo(
+    () => mapelList.some((m) => getMapelKktp(m) !== kktp),
+    [mapelList, getMapelKktp, kktp]
+  );
+
+  const resolveInitialSection = (): 'evaluasi' | 'analisis' | 'raport1' | 'raport2' => {
+    if (viewScope === 'evaluasi') {
+      return initialSection === 'analisis' ? 'analisis' : 'evaluasi';
+    }
+    if (viewScope === 'raport') {
+      return initialSection === 'raport2' ? 'raport2' : 'raport1';
+    }
+    return initialSection;
+  };
 
   // Main section toggle: Rekap Ulangan vs Analisis & Grafik vs Raport Sem 1 vs Raport Sem 2
-  const [section, setSection] = useState<'evaluasi' | 'analisis' | 'raport1' | 'raport2'>(initialSection);
+  const [section, setSection] = useState<'evaluasi' | 'analisis' | 'raport1' | 'raport2'>(
+    resolveInitialSection
+  );
   const prevSectionRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setSection(initialSection);
-  }, [initialSection]);
+    setSection(resolveInitialSection());
+  }, [initialSection, viewScope]);
 
   useEffect(() => {
     const isRaport = section === 'raport1' || section === 'raport2';
@@ -262,6 +287,12 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       .slice()
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
       .filter((r) => {
+        if (
+          filterSemesterAnalisis !== 'Semua' &&
+          normalizeSemester(String(r.Semester || '')) !== filterSemesterAnalisis
+        ) {
+          return false;
+        }
         if (filterJenis !== 'SEMUA' && !String(r.Jenis_Tes).toUpperCase().includes(filterJenis)) {
           return false;
         }
@@ -270,7 +301,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         }
         return true;
       });
-  }, [logEvaluasi, filterJenis, filterMapel]);
+  }, [logEvaluasi, filterSemesterAnalisis, filterJenis, filterMapel]);
 
   const pendingEssayCount = useMemo(
     () => baseFilteredEvaluasi.filter(isRowPendingEssay).length,
@@ -740,31 +771,47 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     return null;
   };
 
+  const avgRaportKktp = useMemo(() => {
+    if (mapelList.length === 0) return kktp;
+    const sum = mapelList.reduce((acc, m) => acc + getMapelKktp(m), 0);
+    return Math.round(sum / mapelList.length);
+  }, [mapelList, getMapelKktp, kktp]);
+
   const filteredRaportRows = useMemo(() => {
     if (filterRaportStatus === 'semua') return currentRaportRows;
     return currentRaportRows.filter((row) => {
       const avg = computeRaportAvg(row);
       if (avg === null) return false;
-      return filterRaportStatus === 'tuntas' ? avg >= kktp : avg < kktp;
+      return filterRaportStatus === 'tuntas' ? avg >= avgRaportKktp : avg < avgRaportKktp;
     });
-  }, [currentRaportRows, filterRaportStatus, kktp, mapelList]);
+  }, [currentRaportRows, filterRaportStatus, avgRaportKktp, mapelList]);
 
   const getExportTableData = (): { title: string; subtitle: string; headers: string[]; rows: Array<Array<string | number>> } => {
     if (section === 'evaluasi' || section === 'analisis') {
+      const kktpSubtitle =
+        filterMapel !== 'Semua'
+          ? `KKTP ${getMapelKktp(filterMapel)}`
+          : hasCustomKktp
+          ? `KKTP per Mapel (Default ${kktp})`
+          : `KKTP ${kktp}`;
       return {
         title: `Rekapitulasi Nilai Evaluasi (${filterJenis})`,
-        subtitle: `Mata Pelajaran: ${filterMapel === 'Semua' ? 'Semua Mata Pelajaran' : getMapelLabel(filterMapel)} · KKTP ${kktp}`,
-        headers: ['No. Absen', 'Nama Siswa', 'Semester', 'Jenis Tes', 'Mata Pelajaran', 'Paket', 'Skor', 'Status'],
-        rows: filteredEvaluasi.map((r) => [
-          r.No_Absen,
-          r.Nama_Siswa,
-          r.Semester,
-          r.Jenis_Tes,
-          getMapelLabel(r.Mapel),
-          r.Paket_Soal,
-          r.Skor,
-          Number(r.Skor) >= kktp ? 'Tuntas' : 'Perlu Bimbingan',
-        ]),
+        subtitle: `Semester: ${filterSemesterAnalisis === 'Semua' ? 'Semua Semester' : filterSemesterAnalisis} · Mata Pelajaran: ${filterMapel === 'Semua' ? 'Semua Mata Pelajaran' : getMapelLabel(filterMapel)} · ${kktpSubtitle}`,
+        headers: ['No. Absen', 'Nama Siswa', 'Semester', 'Jenis Tes', 'Mata Pelajaran', 'Paket', 'KKTP', 'Skor', 'Status'],
+        rows: filteredEvaluasi.map((r) => {
+          const rowKktp = getMapelKktp(r.Mapel);
+          return [
+            r.No_Absen,
+            r.Nama_Siswa,
+            r.Semester,
+            r.Jenis_Tes,
+            getMapelLabel(r.Mapel),
+            r.Paket_Soal,
+            rowKktp,
+            r.Skor,
+            Number(r.Skor) >= rowKktp ? 'Tuntas' : 'Perlu Bimbingan',
+          ];
+        }),
       };
     }
 
@@ -782,7 +829,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
     return {
       title: `Rekapitulasi Nilai Raport ${semLabel}`,
-      subtitle: `Kelas 5 · SD Negeri 1 Dauh Waru · KKTP ${kktp}`,
+      subtitle: `Kelas 5 · SD Negeri 1 Dauh Waru · ${hasCustomKktp ? `KKTP per Mapel (Default ${kktp})` : `KKTP ${kktp}`}`,
       headers,
       rows,
     };
@@ -797,7 +844,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     try {
       if (section === 'raport1' || section === 'raport2') {
         const semLabel = section === 'raport1' ? 'Semester 1' : 'Semester 2';
-        const count = await exportRaportToExcel(filteredRaportRows, mapelList, semLabel, kktp);
+        const count = await exportRaportToExcel(filteredRaportRows, mapelList, semLabel, kktp, kktpMap);
         onNotify(
           'success',
           `File Excel Raport ${semLabel} diunduh`,
@@ -846,9 +893,17 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       const title = isGuruMapel
         ? `Rekapitulasi Nilai Raport ${semLabel} (Agama & Bahasa Bali)`
         : `Rekapitulasi Nilai Raport ${semLabel}`;
+      const kktpDescText = hasCustomKktp ? `KKTP per Mapel (Default ${kktp})` : `KKTP ${kktp}`;
+      const kktpShortLabel = hasCustomKktp ? `Per Mapel (Default ${kktp})` : String(kktp);
       const subtitle = isGuruMapel
-        ? `Mode Guru Agama & Bahasa Bali · Kelas 5 · SD Negeri 1 Dauh Waru · KKTP ${kktp}`
-        : `Kelas 5 · SD Negeri 1 Dauh Waru · KKTP ${kktp}`;
+        ? `Mode Guru Agama & Bahasa Bali · Kelas 5 · SD Negeri 1 Dauh Waru · ${kktpDescText}`
+        : `Kelas 5 · SD Negeri 1 Dauh Waru · ${kktpDescText}`;
+
+      const subjectKktps = scopedDocMapelList.map((m) => getMapelKktp(m));
+      const rataRataKktp =
+        subjectKktps.length > 0
+          ? Math.round(subjectKktps.reduce((a, b) => a + b, 0) / subjectKktps.length)
+          : kktp;
 
       const students = filteredRaportRows.map((row) => {
         const subjects = scopedDocMapelList.map((m) => {
@@ -860,6 +915,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           return {
             mapelLabel: getMapelLabel(m),
             nilai: num,
+            kktp: getMapelKktp(m),
           };
         });
         const numericScores = subjects
@@ -880,6 +936,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           nisn: nisnVal || undefined,
           subjects,
           rataRata,
+          rataRataKktp,
         };
       });
 
@@ -888,6 +945,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         subtitle,
         semesterLabel: semLabel,
         kktp,
+        kktpLabel: kktpShortLabel,
         pengaturan,
         students,
         kopImageDataUri,
@@ -914,157 +972,140 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
     downloadBlob(html, `laporan-${section}-${Date.now()}.doc`, 'application/msword;charset=utf-8;');
   };
 
+  const isRaportSection = section === 'raport1' || section === 'raport2';
+  const showEvaluasiTabs = viewScope === 'evaluasi' || viewScope === 'all';
+  const showRaportTabs = viewScope === 'raport' || viewScope === 'all';
+  const scopedRaportMapelList = useMemo(
+    () =>
+      isGuruMapel
+        ? mapelList.filter((m) => isAgamaOrBahasaBaliMapel(m))
+        : mapelList.filter((m) => !/gasing/i.test(String(m || ''))),
+    [isGuruMapel, mapelList]
+  );
+  const tanggalCetakIndo = new Date().toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const raportSemLabel = section === 'raport2' ? 'Semester 2' : 'Semester 1';
+  const raportPrintTitle = isGuruMapel
+    ? `Rekapitulasi Nilai Raport ${raportSemLabel} (Agama & Bahasa Bali)`
+    : `Rekapitulasi Nilai Raport ${raportSemLabel}`;
+  const raportPrintSubtitle = isGuruMapel
+    ? `Mode Guru Agama & Bahasa Bali · Kelas 5 · SD Negeri 1 Dauh Waru · ${hasCustomKktp ? `KKTP per Mapel (Default ${kktp})` : `KKTP ${kktp}`}`
+    : `Kelas 5 · SD Negeri 1 Dauh Waru · ${hasCustomKktp ? `KKTP per Mapel (Default ${kktp})` : `KKTP ${kktp}`}`;
+
   return (
     <div className="space-y-6 print-century">
-      {/* Print-only Official KOP Header (KOP image kept intact, text below uses Century Gothic) */}
-      <div className="hidden print-only mb-6 text-center">
-        <img
-          src="/assets/aistudio/KOP_Surat_16b28f26.png"
-          alt="KOP Surat SD Negeri 1 Dauh Waru"
-          className="w-full max-w-2xl mx-auto mb-2"
-        />
-        <div className="border-b-4 border-double border-black mb-4" />
-        <div className="font-century-gothic">
-          <h2 className="text-base font-bold uppercase underline">{getExportTableData().title}</h2>
-          <p className="text-xs mt-1">{getExportTableData().subtitle}</p>
+      {/* Print-only Official KOP Header for Evaluasi / Analisis (Raport prints per-student KOP below) */}
+      {!isRaportSection && (
+        <div className="hidden print-only mb-4 text-center">
+          <img
+            src="/assets/aistudio/KOP_Surat_16b28f26.png"
+            alt="KOP Surat SD Negeri 1 Dauh Waru"
+            className="print-kop-img mb-2"
+          />
+          <div className="border-b-4 border-double border-black mb-3" />
+          <div className="font-century-gothic">
+            <h2 className="text-sm font-bold uppercase underline">{getExportTableData().title}</h2>
+            <p className="text-[11px] mt-0.5 text-slate-700">{getExportTableData().subtitle}</p>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Top Section Switcher & Export Bar */}
-      <div className="surface-card rounded-2xl p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 no-print">
-        <div className="flex flex-wrap items-center gap-2 self-start">
-          <button
-            type="button"
-            onClick={() => setSection('evaluasi')}
-            className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
-              section === 'evaluasi'
-                ? isGuruMapel
-                  ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
-                  : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
-                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
-            }`}
-          >
-            Rekap Nilai Evaluasi
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('analisis')}
-            className={`tab-capsule inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold ${
-              section === 'analisis'
-                ? isGuruMapel
-                  ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
-                  : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
-                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Analisis &amp; Grafik Nilai</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (section === 'evaluasi' || section === 'analisis') setSection('raport1');
-            }}
-            className={`tab-capsule px-4 py-2 text-xs sm:text-sm font-bold ${
-              section === 'raport1' || section === 'raport2'
-                ? isGuruMapel
-                  ? 'bg-[#0F766E] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
-                  : 'bg-[#2563EB] text-white border-transparent shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
-                : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
-            }`}
-          >
-            Rekap Raport
-          </button>
-          <select
-            aria-label="Pilih semester raport"
-            value={section === 'raport2' ? 'raport2' : 'raport1'}
-            onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
-            className={`px-3.5 py-2 text-xs sm:text-sm font-bold bg-[#FFFFFF] border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
-              isGuruMapel ? 'focus:border-[#0F766E]' : 'focus:border-[#2563EB]'
-            }`}
-          >
-            <option value="raport1">Semester 1</option>
-            <option value="raport2">Semester 2</option>
-          </select>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {(section === 'raport1' || section === 'raport2') && (
+      {/* Unified Control Card: Menu/Tab -> Filter Data -> Aksi / Ekspor */}
+      <div className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5 no-print overflow-x-clip">
+        {/* Step 1: Pilih Kartu / Tab */}
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {showEvaluasiTabs && (
+            <>
+              <button
+                type="button"
+                aria-pressed={section === 'evaluasi'}
+                onClick={() => setSection('evaluasi')}
+                className={`tab-capsule px-3.5 py-2 text-xs sm:text-sm font-bold whitespace-nowrap ${
+                  section === 'evaluasi'
+                    ? isGuruMapel
+                      ? 'bg-[#0F766E] text-white border-transparent ring-2 ring-[#0F766E]/25 shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
+                      : 'bg-[#2563EB] text-white border-transparent ring-2 ring-[#2563EB]/25 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
+                    : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
+                }`}
+              >
+                Rekap Nilai Evaluasi
+              </button>
+              <button
+                type="button"
+                aria-pressed={section === 'analisis'}
+                onClick={() => setSection('analisis')}
+                className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-bold whitespace-nowrap ${
+                  section === 'analisis'
+                    ? isGuruMapel
+                      ? 'bg-[#0F766E] text-white border-transparent ring-2 ring-[#0F766E]/25 shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
+                      : 'bg-[#2563EB] text-white border-transparent ring-2 ring-[#2563EB]/25 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
+                    : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>Analisis &amp; Grafik Nilai</span>
+              </button>
+            </>
+          )}
+          {showRaportTabs && (
             <button
               type="button"
-              disabled={savingAction}
-              onClick={handleHitungUlangRaport}
-              className={`btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white border border-transparent rounded-xl disabled:opacity-50 ${
-                isGuruMapel
-                  ? 'bg-[#0F766E] hover:bg-[#115E59]'
-                  : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+              aria-pressed={isRaportSection}
+              onClick={() => {
+                if (!isRaportSection) setSection('raport1');
+              }}
+              className={`tab-capsule px-3.5 py-2 text-xs sm:text-sm font-bold whitespace-nowrap ${
+                isRaportSection
+                  ? isGuruMapel
+                    ? 'bg-[#0F766E] text-white border-transparent ring-2 ring-[#0F766E]/25 shadow-[0_6px_16px_-4px_rgba(15,118,110,0.28)]'
+                    : 'bg-[#2563EB] text-white border-transparent ring-2 ring-[#2563EB]/25 shadow-[0_6px_16px_-4px_rgba(37,99,235,0.28)]'
+                  : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
               }`}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${savingAction ? 'animate-spin' : ''}`} />
-              <span>Hitung Ulang Raport</span>
+              Rekap Raport
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border border-[#CBD5E1] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F8FAFC] rounded-xl"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857]" />
-            <span>Excel (.xlsx)</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857]" />
-            <span>CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
-          >
-            <Download className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>JSON</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
-          >
-            <Printer className="w-3.5 h-3.5 text-[#334155]" />
-            <span>Cetak / PDF</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowKopPreview(true)}
-            className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
-          >
-            <Eye className="w-3.5 h-3.5 text-[#334155]" />
-            <span>Pratinjau KOP</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadDoc}
-            className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
-          >
-            <FileText className="w-3.5 h-3.5 text-[#334155]" />
-            <span>Unduh Detail (.doc)</span>
-          </button>
         </div>
-      </div>
 
-      {section === 'evaluasi' ? (
-        <div key="sec-evaluasi" className="space-y-5 animate-view-enter">
-          {/* Filters */}
-          <div className="surface-card rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print">
+        {/* Step 2: Pilih Filter Data (Evaluasi & Raport; Analisis memiliki bar filter paket di panelnya) */}
+        {section === 'evaluasi' && (
+          <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter semester evaluasi"
+                value={filterSemesterAnalisis}
+                onChange={(e) => setFilterSemesterAnalisis(e.target.value as AnalisisSemesterFilter)}
+                className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
+                  filterSemesterAnalisis !== 'Semua'
+                    ? isGuruMapel
+                      ? 'border-[#0F766E] ring-1 ring-[#0F766E]/25 text-[#0F766E]'
+                      : 'border-[#2563EB] ring-1 ring-[#2563EB]/25 text-[#1D4ED8]'
+                    : isGuruMapel
+                    ? 'border-[#CBD5E1] focus:border-[#0F766E]'
+                    : 'border-[#CBD5E1] focus:border-[#2563EB]'
+                }`}
+              >
+                <option value="Semua">Semua Semester</option>
+                <option value="Semester 1">Semester 1</option>
+                <option value="Semester 2">Semester 2</option>
+              </select>
+
               <select
                 aria-label="Filter jenis evaluasi"
                 value={filterJenis}
                 onChange={(e) => setFilterJenis(e.target.value as 'SEMUA' | 'UH' | 'STS' | 'SAS' | 'SAT')}
-                className="px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#2563EB]"
+                className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
+                  filterJenis !== 'SEMUA'
+                    ? isGuruMapel
+                      ? 'border-[#0F766E] ring-1 ring-[#0F766E]/25 text-[#0F766E]'
+                      : 'border-[#2563EB] ring-1 ring-[#2563EB]/25 text-[#1D4ED8]'
+                    : isGuruMapel
+                    ? 'border-[#CBD5E1] focus:border-[#0F766E]'
+                    : 'border-[#CBD5E1] focus:border-[#2563EB]'
+                }`}
               >
                 {(['SEMUA', 'UH', 'STS', 'SAS', 'SAT'] as const).map((j) => (
                   <option key={j} value={j}>
@@ -1077,7 +1118,15 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 aria-label="Filter mata pelajaran"
                 value={filterMapel}
                 onChange={(e) => setFilterMapel(e.target.value)}
-                className="px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)]"
+                className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
+                  filterMapel !== 'Semua'
+                    ? isGuruMapel
+                      ? 'border-[#0F766E] ring-1 ring-[#0F766E]/25 text-[#0F766E]'
+                      : 'border-[#2563EB] ring-1 ring-[#2563EB]/25 text-[#1D4ED8]'
+                    : isGuruMapel
+                    ? 'border-[#CBD5E1] focus:border-[#0F766E]'
+                    : 'border-[#CBD5E1] focus:border-[#2563EB]'
+                }`}
               >
                 <option value="Semua">Semua Mapel</option>
                 {mapelList.map((m) => (
@@ -1089,10 +1138,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
               <button
                 type="button"
+                aria-pressed={filterPendingEssay}
                 onClick={() => setFilterPendingEssay((prev) => !prev)}
-                className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold ${
+                className={`tab-capsule inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold whitespace-nowrap ${
                   filterPendingEssay
-                    ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A] shadow-[0_2px_6px_rgba(180,83,9,0.12)]'
+                    ? 'bg-[#FFFBEB] text-[#B45309] border-[#F59E0B] ring-2 ring-[#F59E0B]/25 shadow-[0_2px_6px_rgba(180,83,9,0.12)]'
                     : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
                 }`}
               >
@@ -1123,7 +1173,9 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 aria-label="Mode tampilan hasil evaluasi"
                 value={viewMode}
                 onChange={(e) => setViewMode(e.target.value as 'seluruh' | 'per_siswa' | 'matrik')}
-                className="w-full sm:w-auto px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#059669]"
+                className={`w-full sm:w-auto px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
+                  isGuruMapel ? 'focus:border-[#0F766E]' : 'focus:border-[#2563EB]'
+                }`}
               >
                 <option value="seluruh">Seluruh Siswa</option>
                 <option value="per_siswa">Per Siswa Lengkap</option>
@@ -1131,6 +1183,135 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               </select>
             </div>
           </div>
+        )}
+
+        {isRaportSection && (
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Pilih semester raport"
+                value={section === 'raport2' ? 'raport2' : 'raport1'}
+                onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
+                className={`px-3.5 py-1.5 text-xs sm:text-sm font-bold bg-[#FFFFFF] border rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
+                  isGuruMapel
+                    ? 'border-[#0F766E] ring-1 ring-[#0F766E]/20 focus:border-[#0F766E]'
+                    : 'border-[#2563EB] ring-1 ring-[#2563EB]/20 focus:border-[#2563EB]'
+                }`}
+              >
+                <option value="raport1">Semester 1</option>
+                <option value="raport2">Semester 2</option>
+              </select>
+
+              <select
+                aria-label="Filter ketuntasan raport"
+                value={filterRaportStatus}
+                onChange={(e) => setFilterRaportStatus(e.target.value as 'semua' | 'tuntas' | 'bimbingan')}
+                className={`px-3.5 py-1.5 text-xs sm:text-sm font-semibold bg-white border rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none ${
+                  filterRaportStatus !== 'semua'
+                    ? isGuruMapel
+                      ? 'border-[#0F766E] ring-1 ring-[#0F766E]/25 text-[#0F766E]'
+                      : 'border-[#2563EB] ring-1 ring-[#2563EB]/25 text-[#1D4ED8]'
+                    : isGuruMapel
+                    ? 'border-[#CBD5E1] focus:border-[#0F766E]'
+                    : 'border-[#CBD5E1] focus:border-[#2563EB]'
+                }`}
+              >
+                <option value="semua">Semua Siswa</option>
+                <option value="tuntas">Tuntas (≥ {avgRaportKktp})</option>
+                <option value="bimbingan">Perlu Bimbingan (&lt; {avgRaportKktp})</option>
+              </select>
+            </div>
+            <span className="text-xs font-semibold text-slate-600 tabular-nums">
+              {filteredRaportRows.length} siswa tercatat
+            </span>
+          </div>
+        )}
+
+        {/* Step 3: Pilih Aksi / Ekspor (Most Frequent -> Least Frequent) */}
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {/* Group 1: Primary & most frequent actions */}
+          {isRaportSection && (
+            <button
+              type="button"
+              disabled={savingAction}
+              onClick={handleHitungUlangRaport}
+              className={`btn-depth inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold whitespace-nowrap text-white border border-transparent rounded-xl disabled:opacity-50 ${
+                isGuruMapel
+                  ? 'bg-[#0F766E] hover:bg-[#115E59]'
+                  : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${savingAction ? 'animate-spin' : ''}`} />
+              <span>Hitung Ulang Raport</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className={`btn-depth inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold whitespace-nowrap rounded-xl border ${
+              isRaportSection
+                ? 'text-[#0F172A] bg-[#FFFFFF] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                : isGuruMapel
+                ? 'bg-[#0F766E] hover:bg-[#115E59] text-white border-transparent'
+                : 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white border-transparent'
+            }`}
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Cetak / PDF</span>
+          </button>
+
+          <span className="hidden sm:inline-block w-px h-5 bg-slate-200 mx-0.5" aria-hidden="true" />
+
+          {/* Group 2: Common document & spreadsheet exports */}
+          <button
+            type="button"
+            onClick={handleDownloadDoc}
+            className="btn-depth inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold whitespace-nowrap text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#334155]" />
+            <span>Unduh Detail (.doc)</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="btn-depth inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-bold whitespace-nowrap border border-[#CBD5E1] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F8FAFC] rounded-xl"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857]" />
+            <span>Excel (.xlsx)</span>
+          </button>
+
+          <span className="hidden sm:inline-block w-px h-5 bg-slate-200 mx-0.5" aria-hidden="true" />
+
+          {/* Group 3: Technical / less frequent formats & preview */}
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="btn-depth inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold whitespace-nowrap text-[#334155] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#047857]" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="btn-depth inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold whitespace-nowrap text-[#334155] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
+          >
+            <Download className="w-3.5 h-3.5 text-[#2563EB]" />
+            <span>JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowKopPreview(true)}
+            className="btn-depth inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold whitespace-nowrap text-[#334155] bg-[#FFFFFF] border border-[#CBD5E1] hover:bg-[#F8FAFC] rounded-xl"
+          >
+            <Eye className="w-3.5 h-3.5 text-[#334155]" />
+            <span>Pratinjau KOP</span>
+          </button>
+        </div>
+      </div>
+
+      {section === 'evaluasi' ? (
+        <div key="sec-evaluasi" className="space-y-5 animate-view-enter no-print">
 
           {filteredEvaluasi.length === 0 ? (
             <div className="surface-card rounded-2xl p-10 text-center text-sm text-slate-600">
@@ -1156,7 +1337,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                       const hasEssay = details.some(isItemManualEditable);
                       const hasPg = details.some((d) => !isItemManualEditable(d));
                       const isPending = isRowPendingEssay(row);
-                      const tuntas = Number(row.Skor) >= kktp;
+                      const tuntas = Number(row.Skor) >= getMapelKktp(row.Mapel);
                       return (
                         <tr key={row.ID_Hasil} className="hover:bg-slate-50/70">
                           <td className="py-3 px-4 text-xs text-slate-500 whitespace-nowrap tabular-nums">
@@ -1292,7 +1473,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                                 {r.Skor}
                               </p>
                               <p className="text-xs text-slate-500">
-                                {Number(r.Skor) >= kktp ? 'Tuntas' : 'Perlu Bimbingan'}
+                                {Number(r.Skor) >= getMapelKktp(r.Mapel) ? 'Tuntas' : 'Perlu Bimbingan'} (KKTP {getMapelKktp(r.Mapel)})
                               </p>
                             </div>
                             <button
@@ -1379,6 +1560,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           siswa={siswa}
           mapelList={mapelList}
           kktp={kktp}
+          kktpByMapel={kktpMap}
           filterSemester={filterSemesterAnalisis}
           filterMapel={filterMapel}
           filterJenis={filterJenis}
@@ -1392,7 +1574,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         />
       ) : (
         /* Rekap Raport Semester 1 & Semester 2 */
-        <div key={section} className="surface-card rounded-2xl overflow-hidden animate-view-enter">
+        <div key={section} className="surface-card rounded-2xl overflow-hidden animate-view-enter no-print">
           <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">
@@ -1400,31 +1582,12 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
               </h2>
               <p className="text-xs text-slate-500">
                 {isGuruMapel
-                  ? `KKTP Kelas 5: ${kktp} · Mode Guru Agama & Bahasa Bali (khusus kolom Agama & Bahasa Bali; nilai tetap masuk rekap penuh Wali Kelas).`
-                  : `KKTP Kelas 5: ${kktp} · Menampilkan nilai per mata pelajaran dan rata-rata semester.`}
+                  ? `${hasCustomKktp ? `KKTP per Mapel (Default ${kktp})` : `KKTP Kelas 5: ${kktp}`} · Mode Guru Agama & Bahasa Bali (khusus kolom Agama & Bahasa Bali; nilai tetap masuk rekap penuh Wali Kelas).`
+                  : `${hasCustomKktp ? `KKTP per Mapel (Default ${kktp})` : `KKTP Kelas 5: ${kktp}`} · Menampilkan nilai per mata pelajaran dan rata-rata semester.`}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5 no-print">
-              <select
-                aria-label="Filter semester raport pada tabel"
-                value={section === 'raport2' ? 'raport2' : 'raport1'}
-                onChange={(e) => setSection(e.target.value as 'raport1' | 'raport2')}
-                className="px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#2563EB]"
-              >
-                <option value="raport1">Semester 1</option>
-                <option value="raport2">Semester 2</option>
-              </select>
-              <select
-                aria-label="Filter ketuntasan raport"
-                value={filterRaportStatus}
-                onChange={(e) => setFilterRaportStatus(e.target.value as 'semua' | 'tuntas' | 'bimbingan')}
-                className="px-3 py-1.5 text-xs sm:text-sm font-semibold bg-white border border-[#CBD5E1] rounded-xl text-[#334155] shadow-[0_2px_6px_rgba(15,23,42,0.06)] focus:outline-none focus:border-[#2563EB]"
-              >
-                <option value="semua">Semua Siswa</option>
-                <option value="tuntas">Tuntas (≥ {kktp})</option>
-                <option value="bimbingan">Perlu Bimbingan (&lt; {kktp})</option>
-              </select>
-              <span className="text-xs font-medium text-slate-600 tabular-nums">
+            <div className="flex items-center gap-2 no-print">
+              <span className="text-xs font-semibold text-slate-600 tabular-nums">
                 {filteredRaportRows.length} siswa tercatat
               </span>
             </div>
@@ -1475,7 +1638,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                             <td
                               key={m}
                               className={`py-3 px-3 text-right font-mono tabular-nums ${
-                                num !== null && num < kktp ? 'text-[#B45309] font-semibold' : 'text-slate-700'
+                                num !== null && num < getMapelKktp(m) ? 'text-[#B45309] font-semibold' : 'text-slate-700'
                               }`}
                             >
                               {num !== null && !Number.isNaN(num) ? num : '-'}
@@ -1495,7 +1658,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         </div>
       )}
 
-      {/* Arsip Dokumen Hasil Evaluasi & Raport (Google Drive) */}
+      {/* Arsip Dokumen Hasil Evaluasi & Raport (Google Drive) — khusus kartu Rekap Raport S1 & S2 */}
+      {isRaportSection && (
       <div className="surface-card rounded-2xl p-5 sm:p-6 space-y-5 no-print">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -1669,6 +1833,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Modal Koreksi Uraian / Detail Jawaban */}
       {gradingRow && gradingLiveSummary && (
@@ -1727,7 +1892,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 <span className="font-semibold text-slate-600">Total Nilai Akhir (Otomatis):</span>
                 <span
                   className={`px-2.5 py-1 rounded-lg font-mono font-bold text-sm tabular-nums ${
-                    gradingLiveSummary.finalScore >= kktp
+                    gradingLiveSummary.finalScore >= getMapelKktp(gradingRow?.Mapel)
                       ? 'bg-[#ECFDF5] text-[#047857]'
                       : 'bg-[#FFFBEB] text-[#B45309]'
                   }`}
@@ -1913,7 +2078,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 <img
                   src="/assets/aistudio/KOP_Surat_16b28f26.png"
                   alt="KOP Surat Resmi SD Negeri 1 Dauh Waru"
-                  className="w-full max-w-2xl mx-auto object-contain"
+                  className="w-full max-w-[17cm] mx-auto block h-auto object-contain"
                 />
               </div>
 
@@ -2032,30 +2197,309 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         </div>
       )}
 
-      {/* Print-only Signature Block */}
-      <div className="hidden print-only mt-10 grid grid-cols-2 gap-8 text-center font-century-gothic text-sm">
-        <div>
-          <p>Mengetahui,</p>
-          <p>Kepala SD NEGERI 1 DAUH WARU</p>
-          <div className="h-16" />
-          <p className="font-bold underline">{pengaturan.NAMA_KEPSEK || '........................................'}</p>
-          <p className="text-xs">NIP. {pengaturan.NIP_KEPSEK || '-'}</p>
+      {/* Print-only Standardized Evaluasi Table (aligned 1:1 with .doc export) */}
+      {section === 'evaluasi' && (
+        <div className="hidden print-only font-century-gothic">
+          <table className="w-full border-collapse text-[10px]">
+            <thead>
+              <tr className="bg-slate-100">
+                {getExportTableData().headers.map((h) => (
+                  <th
+                    key={`print-ev-h-${h}`}
+                    className="border border-slate-700 px-2 py-1.5 text-left font-bold"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {getExportTableData().rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={getExportTableData().headers.length}
+                    className="border border-slate-700 px-3 py-4 text-center text-slate-600"
+                  >
+                    Belum ada data hasil evaluasi untuk filter yang dipilih.
+                  </td>
+                </tr>
+              ) : (
+                getExportTableData().rows.map((row, rIdx) => (
+                  <tr key={`print-ev-r-${rIdx}`} className={rIdx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                    {row.map((cell, cIdx) => (
+                      <td
+                        key={`print-ev-c-${rIdx}-${cIdx}`}
+                        className={`border border-slate-700 px-2 py-1 ${
+                          cIdx === 0 || cIdx === 6 ? 'text-center tabular-nums' : 'text-left'
+                        }`}
+                      >
+                        {String(cell ?? '-')}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
-        <div>
-          <p>
-            Dauh Waru,{' '}
-            {new Date().toLocaleDateString('id-ID', {
-              day: 'numeric',
-              month: 'long',
-              year: 'numeric',
-            })}
-          </p>
-          <p>Wali Kelas 5</p>
-          <div className="h-16" />
-          <p className="font-bold underline">{pengaturan.NAMA_GURU || '........................................'}</p>
-          <p className="text-xs">NIP. {pengaturan.NIP_GURU || '-'}</p>
+      )}
+
+      {/* Print-only Vertical Per-Student Raport Sheets (aligned 1:1 with .doc export) */}
+      {isRaportSection && (
+        <div className="hidden print-only font-century-gothic">
+          {filteredRaportRows.length === 0 ? (
+            <div className="print-avoid-break">
+              <div className="border-b-4 border-double border-black pb-2 mb-3 text-center">
+                <img
+                  src="/assets/aistudio/KOP_Surat_16b28f26.png"
+                  alt="KOP Surat SD Negeri 1 Dauh Waru"
+                  className="print-kop-img"
+                />
+              </div>
+              <div className="text-center mb-4">
+                <h2 className="text-sm font-bold uppercase underline">{raportPrintTitle}</h2>
+                <p className="text-[11px] text-slate-700 mt-0.5">{raportPrintSubtitle}</p>
+              </div>
+              <table className="w-full border-collapse text-[11px] mb-5">
+                <thead>
+                  <tr className="bg-slate-100">
+                    <th className="w-[8%] border border-slate-700 px-2 py-1.5 text-center font-bold">No</th>
+                    <th className="w-[38%] border border-slate-700 px-2.5 py-1.5 text-left font-bold">Mata Pelajaran</th>
+                    <th className="w-[10%] border border-slate-700 px-2 py-1.5 text-center font-bold">KKTP</th>
+                    <th className="w-[12%] border border-slate-700 px-2 py-1.5 text-center font-bold">Nilai</th>
+                    <th className="w-[32%] border border-slate-700 px-2.5 py-1.5 text-left font-bold">Keterangan / Tuntas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td colSpan={5} className="border border-slate-700 px-3 py-5 text-center text-slate-600">
+                      Belum ada data siswa raport pada filter yang dipilih.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <table className="w-full border-collapse border-0 mt-6 text-[11px] print-avoid-break">
+                <tbody>
+                  <tr className="print-avoid-break">
+                    <td className="w-1/2 text-center align-top px-2 py-1">
+                      <p>Mengetahui,</p>
+                      <p>Kepala SD NEGERI 1 DAUH WARU</p>
+                      <div className="h-14" />
+                      <p className="font-bold underline">{pengaturan.NAMA_KEPSEK || '........................................'}</p>
+                      <p className="text-[10px]">NIP. {pengaturan.NIP_KEPSEK || '-'}</p>
+                    </td>
+                    <td className="w-1/2 text-center align-top px-2 py-1">
+                      <p>Dauh Waru, {tanggalCetakIndo}</p>
+                      <p>Wali Kelas 5</p>
+                      <div className="h-14" />
+                      <p className="font-bold underline">{pengaturan.NAMA_GURU || '........................................'}</p>
+                      <p className="text-[10px]">NIP. {pengaturan.NIP_GURU || '-'}</p>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            filteredRaportRows.map((row, idx) => {
+              const subjectRows = scopedRaportMapelList.map((m) => {
+                const val = row[m];
+                const num =
+                  val !== '' && val !== null && val !== undefined && !Number.isNaN(Number(val))
+                    ? Number(val)
+                    : null;
+                return { key: m, label: getMapelLabel(m), nilai: num, kktp: getMapelKktp(m) };
+              });
+              const numericScores = subjectRows
+                .map((s) => s.nilai)
+                .filter((n): n is number => n !== null && !Number.isNaN(n));
+              const avg =
+                numericScores.length > 0
+                  ? numericScores.reduce((a, b) => a + b, 0) / numericScores.length
+                  : null;
+              const avgKktp =
+                subjectRows.length > 0
+                  ? Math.round(subjectRows.reduce((a, b) => a + b.kktp, 0) / subjectRows.length)
+                  : kktp;
+              const avgLabel =
+                avg === null
+                  ? '-'
+                  : avg >= avgKktp
+                  ? 'Tuntas'
+                  : 'Belum Tuntas / Perlu Bimbingan';
+              const nisnVal = String(
+                (row as unknown as Record<string, unknown>).NISN ??
+                  (row as unknown as Record<string, unknown>).nisn ??
+                  ''
+              ).trim();
+
+              return (
+                <div
+                  key={`print-raport-student-${row.No_Absen}-${idx}`}
+                  className={idx > 0 ? 'print-page-break' : ''}
+                >
+                  <div className="border-b-4 border-double border-black pb-2 mb-3 text-center">
+                    <img
+                      src="/assets/aistudio/KOP_Surat_16b28f26.png"
+                      alt="KOP Surat SD Negeri 1 Dauh Waru"
+                      className="print-kop-img"
+                    />
+                  </div>
+                  <div className="text-center mb-4">
+                    <h2 className="text-sm font-bold uppercase underline">{raportPrintTitle}</h2>
+                    <p className="text-[11px] text-slate-700 mt-0.5">{raportPrintSubtitle}</p>
+                  </div>
+
+                  <table className="w-full border-collapse border-0 text-[11px] mb-3.5">
+                    <tbody>
+                      <tr>
+                        <td className="w-[18%] py-0.5 font-bold">Nama Siswa</td>
+                        <td className="w-[2%] py-0.5">:</td>
+                        <td className="w-[42%] py-0.5 font-bold">{row.Nama_Siswa || '-'}</td>
+                        <td className="w-[16%] py-0.5 font-bold">Kelas</td>
+                        <td className="w-[2%] py-0.5">:</td>
+                        <td className="w-[20%] py-0.5">5 (Lima)</td>
+                      </tr>
+                      <tr>
+                        <td className="py-0.5 font-bold">No. Absen</td>
+                        <td className="py-0.5">:</td>
+                        <td className="py-0.5">
+                          {row.No_Absen ?? '-'}
+                          {nisnVal ? ` | NISN: ${nisnVal}` : ''}
+                        </td>
+                        <td className="py-0.5 font-bold">Semester</td>
+                        <td className="py-0.5">:</td>
+                        <td className="py-0.5">{raportSemLabel}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-0.5 font-bold">Cakupan</td>
+                        <td className="py-0.5">:</td>
+                        <td className="py-0.5">
+                          {isGuruMapel ? 'Agama & Bahasa Bali' : 'Seluruh Mata Pelajaran Raport'}
+                        </td>
+                        <td className="py-0.5 font-bold">KKTP</td>
+                        <td className="py-0.5">:</td>
+                        <td className="py-0.5 tabular-nums">
+                          {hasCustomKktp ? `Per Mapel (Default ${kktp})` : kktp}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <table className="w-full border-collapse text-[11px] mb-4">
+                    <thead>
+                      <tr className="bg-slate-100">
+                        <th className="w-[7%] border border-slate-700 px-2 py-1.5 text-center font-bold">No</th>
+                        <th className="w-[39%] border border-slate-700 px-2.5 py-1.5 text-left font-bold">Mata Pelajaran</th>
+                        <th className="w-[10%] border border-slate-700 px-2 py-1.5 text-center font-bold">KKTP</th>
+                        <th className="w-[12%] border border-slate-700 px-2 py-1.5 text-center font-bold">Nilai</th>
+                        <th className="w-[32%] border border-slate-700 px-2.5 py-1.5 text-left font-bold">Keterangan / Tuntas</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {subjectRows.map((subj, sIdx) => {
+                        const ket =
+                          subj.nilai === null
+                            ? '-'
+                            : subj.nilai >= subj.kktp
+                            ? 'Tuntas'
+                            : 'Belum Tuntas / Perlu Bimbingan';
+                        const ketColor =
+                          subj.nilai === null
+                            ? 'text-slate-600'
+                            : subj.nilai >= subj.kktp
+                            ? 'text-[#047857]'
+                            : 'text-[#B45309]';
+                        return (
+                          <tr key={`${row.No_Absen}-${subj.key}`} className={sIdx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                            <td className="border border-slate-700 px-2 py-1.5 text-center tabular-nums">{sIdx + 1}</td>
+                            <td className="border border-slate-700 px-2.5 py-1.5 text-left">{subj.label}</td>
+                            <td className="border border-slate-700 px-2 py-1.5 text-center tabular-nums">{subj.kktp}</td>
+                            <td className="border border-slate-700 px-2 py-1.5 text-center font-bold tabular-nums">
+                              {subj.nilai !== null ? subj.nilai : '-'}
+                            </td>
+                            <td className={`border border-slate-700 px-2.5 py-1.5 text-left font-bold text-[10px] ${ketColor}`}>
+                              {ket}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      <tr className="bg-[#EFF6FF]">
+                        <td colSpan={2} className="border border-slate-700 px-2.5 py-1.5 font-bold">
+                          Rata-rata Semester
+                        </td>
+                        <td className="border border-slate-700 px-2 py-1.5 text-center font-bold tabular-nums">
+                          {avgKktp}
+                        </td>
+                        <td className="border border-slate-700 px-2 py-1.5 text-center font-bold tabular-nums">
+                          {avg !== null ? avg.toFixed(1) : '-'}
+                        </td>
+                        <td
+                          className={`border border-slate-700 px-2.5 py-1.5 font-bold text-[10px] ${
+                            avg === null
+                              ? 'text-slate-600'
+                              : avg >= avgKktp
+                              ? 'text-[#047857]'
+                              : 'text-[#B45309]'
+                          }`}
+                        >
+                          {avgLabel}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <table className="w-full border-collapse border-0 mt-6 text-[11px] print-avoid-break">
+                    <tbody>
+                      <tr className="print-avoid-break">
+                        <td className="w-1/2 text-center align-top px-2 py-1">
+                          <p>Mengetahui,</p>
+                          <p>Kepala SD NEGERI 1 DAUH WARU</p>
+                          <div className="h-14" />
+                          <p className="font-bold underline">{pengaturan.NAMA_KEPSEK || '........................................'}</p>
+                          <p className="text-[10px]">NIP. {pengaturan.NIP_KEPSEK || '-'}</p>
+                        </td>
+                        <td className="w-1/2 text-center align-top px-2 py-1">
+                          <p>Dauh Waru, {tanggalCetakIndo}</p>
+                          <p>Wali Kelas 5</p>
+                          <div className="h-14" />
+                          <p className="font-bold underline">{pengaturan.NAMA_GURU || '........................................'}</p>
+                          <p className="text-[10px]">NIP. {pengaturan.NIP_GURU || '-'}</p>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })
+          )}
         </div>
-      </div>
+      )}
+
+      {/* Print-only Signature Block for Evaluasi & Analisis (2-column table, break-inside avoid) */}
+      {!isRaportSection && (
+        <div className="hidden print-only mt-6 print-avoid-break font-century-gothic">
+          <table className="w-full border-collapse border-0 text-[11px] print-avoid-break">
+            <tbody>
+              <tr className="print-avoid-break">
+                <td className="w-1/2 text-center align-top px-2 py-1">
+                  <p>Mengetahui,</p>
+                  <p>Kepala SD NEGERI 1 DAUH WARU</p>
+                  <div className="h-14" />
+                  <p className="font-bold underline">{pengaturan.NAMA_KEPSEK || '........................................'}</p>
+                  <p className="text-[10px]">NIP. {pengaturan.NIP_KEPSEK || '-'}</p>
+                </td>
+                <td className="w-1/2 text-center align-top px-2 py-1">
+                  <p>Dauh Waru, {tanggalCetakIndo}</p>
+                  <p>Wali Kelas 5</p>
+                  <div className="h-14" />
+                  <p className="font-bold underline">{pengaturan.NAMA_GURU || '........................................'}</p>
+                  <p className="text-[10px]">NIP. {pengaturan.NIP_GURU || '-'}</p>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 };
