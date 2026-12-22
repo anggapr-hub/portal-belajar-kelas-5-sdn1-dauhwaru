@@ -196,13 +196,13 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
       );
     }
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         {blocks.map((blk, idx) => {
           if (blk.type === 'heading' && blk.text) {
             return (
               <h4
                 key={`${keyPrefix}-h-${idx}`}
-                className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-2 first:pt-0 pb-1 border-b border-slate-100"
+                className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-2 first:pt-0"
               >
                 {renderInlineBold(blk.text.replace(/^\*\*(.+)\*\*$/, '$1'))}
               </h4>
@@ -230,13 +230,13 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
           if (blk.text) {
             const groups = groupMateriTextLines(blk.text);
             return (
-              <div key={`${keyPrefix}-g-${idx}`} className="space-y-3.5">
+              <div key={`${keyPrefix}-g-${idx}`} className="space-y-2.5">
                 {groups.map((grp, gIdx) => {
                   if (grp.type === 'heading') {
                     return (
                       <h4
                         key={`${keyPrefix}-gh-${idx}-${gIdx}`}
-                        className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-2 first:pt-0 pb-1 border-b border-slate-100"
+                        className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-2 first:pt-0"
                       >
                         {grp.text}
                       </h4>
@@ -246,7 +246,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                     return (
                       <ul
                         key={`${keyPrefix}-ul-${idx}-${gIdx}`}
-                        className="list-disc pl-5 sm:pl-6 space-y-2 text-[15px] sm:text-base text-slate-700 leading-[1.7]"
+                        className="list-disc pl-5 sm:pl-6 space-y-1.5 text-[15px] sm:text-base font-normal text-slate-700 leading-[1.65]"
                       >
                         {grp.items.map((item, liIdx) => (
                           <li key={liIdx} className="pl-0.5">
@@ -256,18 +256,18 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       </ul>
                     );
                   }
-                  if (grp.type === 'letters' || grp.type === 'numbered') {
+                  if (grp.type === 'letters') {
                     return (
                       <div
-                        key={`${keyPrefix}-ol-${idx}-${gIdx}`}
-                        className="pl-2 sm:pl-4 space-y-2.5"
+                        key={`${keyPrefix}-lt-${idx}-${gIdx}`}
+                        className="pl-1 sm:pl-2 space-y-2"
                       >
                         {grp.items.map((item, liIdx) => (
                           <div
                             key={liIdx}
-                            className="flex items-start gap-2.5 text-[15px] sm:text-base text-slate-700 leading-[1.7]"
+                            className="flex items-start gap-1.5 text-[15px] sm:text-base text-slate-700 leading-[1.65]"
                           >
-                            <span className="min-w-[1.35rem] font-bold text-[#0F766E] shrink-0">
+                            <span className="font-bold text-[#0F766E] shrink-0">
                               {item.label}
                             </span>
                             <span className="min-w-0 flex-1">{renderInlineBold(item.text)}</span>
@@ -276,10 +276,32 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                       </div>
                     );
                   }
+                  if (grp.type === 'numbered') {
+                    return (
+                      <div
+                        key={`${keyPrefix}-num-${idx}-${gIdx}`}
+                        className="pl-6 sm:pl-8 space-y-1.5"
+                      >
+                        {grp.items.map((item, liIdx) => (
+                          <div
+                            key={liIdx}
+                            className="flex items-start gap-1.5 text-[15px] sm:text-base font-normal text-slate-700 leading-[1.65]"
+                          >
+                            <span className="font-normal text-slate-600 tabular-nums shrink-0">
+                              {item.label}
+                            </span>
+                            <span className="min-w-0 flex-1 font-normal">
+                              {renderInlineBold(item.text)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  }
                   return (
                     <p
                       key={`${keyPrefix}-p-${idx}-${gIdx}`}
-                      className="text-[15px] sm:text-base text-slate-700 leading-[1.75] whitespace-pre-line"
+                      className="text-[15px] sm:text-base font-normal text-slate-700 leading-[1.65] whitespace-pre-line"
                     >
                       {renderInlineBold(grp.text)}
                     </p>
@@ -537,7 +559,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-6">
+            <div className="p-6 pb-10 sm:pb-12 overflow-y-auto space-y-6">
               {selectedMateri.Ringkasan_Materi && (
                 <section>
                   <h3 className="text-xs font-bold text-[#0F766E] uppercase tracking-wider mb-2">

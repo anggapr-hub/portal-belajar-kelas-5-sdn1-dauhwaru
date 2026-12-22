@@ -485,7 +485,125 @@ export type RichTextGroup =
  * crisp hierarchy and clean mobile indentation.
  */
 export function groupMateriTextLines(text: string): RichTextGroup[] {
-  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const NUMBERED_ANY_RE = /^(\d{1,2})[.)]\s+(.+)$/;
+  const rawLines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+
+  interface LineMeta {
+    trimmed: string;
+    isBlank: boolean;
+    isExplicitHeading: boolean;
+    explicitHeadingText: string;
+    wasBold: boolean;
+    inner: string;
+    letterMatch: RegExpMatchArray | null;
+    letterIsBold: boolean;
+    bulletMatch: RegExpMatchArray | null;
+    numMatch: RegExpMatchArray | null;
+    isParenNumbered: boolean;
+    endsWithColon: boolean;
+    resolvedAsNumbered: boolean;
+  }
+
+  const metas: LineMeta[] = rawLines.map((rawLine) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      return {
+        trimmed: '',
+        isBlank: true,
+        isExplicitHeading: false,
+        explicitHeadingText: '',
+        wasBold: false,
+        inner: '',
+        letterMatch: null,
+        letterIsBold: false,
+        bulletMatch: null,
+        numMatch: null,
+        isParenNumbered: false,
+        endsWithColon: false,
+        resolvedAsNumbered: false,
+      };
+    }
+
+    const explicitM = trimmed.match(EXPLICIT_HEADING_RE);
+    const explicitHeadingText =
+      explicitM && explicitM[1].trim()
+        ? explicitM[1].replace(/^\*\*(.+)\*\*$/, '$1').trim()
+        : '';
+
+    const { inner, wasBold } = unwrapBoldLine(trimmed);
+    const plainLetterM = trimmed.match(LETTER_LIST_RE);
+    const boldLetterM = wasBold ? inner.match(LETTER_LIST_RE) : null;
+    const letterMatch = plainLetterM || boldLetterM;
+    const letterIsBold = Boolean(!plainLetterM && boldLetterM);
+
+    const bulletMatch = !explicitM ? trimmed.match(BULLET_LINE_RE) : null;
+    const numMatch =
+      !explicitM && !letterMatch && !bulletMatch
+        ? inner.match(NUMBERED_ANY_RE)
+        : null;
+    const isParenNumbered = Boolean(inner.match(NUMBERED_PAREN_LIST_RE));
+    const endsWithColon = /:\s*$/.test(inner.replace(/\*\*/g, ''));
+
+    return {
+      trimmed,
+      isBlank: false,
+      isExplicitHeading: Boolean(explicitHeadingText),
+      explicitHeadingText,
+      wasBold,
+      inner,
+      letterMatch,
+      letterIsBold,
+      bulletMatch,
+      numMatch,
+      isParenNumbered,
+      endsWithColon,
+      resolvedAsNumbered: false,
+    };
+  });
+
+  const findPrevNonBlank = (idx: number): LineMeta | null => {
+    for (let j = idx - 1; j >= 0; j -= 1) {
+      if (!metas[j].isBlank) return metas[j];
+    }
+    return null;
+  };
+
+  const findNextNonBlank = (idx: number): LineMeta | null => {
+    for (let j = idx + 1; j < metas.length; j += 1) {
+      if (!metas[j].isBlank) return metas[j];
+    }
+    return null;
+  };
+
+  // Resolve numbered lines: treat plain 1./2./3., 1)/2), or consecutive / list-nested bolded 1./2./3.
+  // as normal-weight indented list items instead of headings.
+  for (let i = 0; i < metas.length; i += 1) {
+    const m = metas[i];
+    if (m.isBlank || !m.numMatch) continue;
+
+    const prev = findPrevNonBlank(i);
+    const next = findNextNonBlank(i);
+    const afterListLead = Boolean(
+      prev &&
+        (prev.bulletMatch ||
+          prev.letterMatch ||
+          prev.resolvedAsNumbered ||
+          prev.endsWithColon)
+    );
+    const inConsecutiveNumberSequence = Boolean(
+      (prev && prev.resolvedAsNumbered) || (next && next.numMatch)
+    );
+
+    if (
+      !m.wasBold ||
+      m.isParenNumbered ||
+      afterListLead ||
+      inConsecutiveNumberSequence
+    ) {
+      m.resolvedAsNumbered = true;
+    }
+  }
+
   const groups: RichTextGroup[] = [];
 
   let currentBullets: string[] = [];
@@ -512,62 +630,58 @@ export function groupMateriTextLines(text: string): RichTextGroup[] {
     }
   };
 
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) {
+  for (let i = 0; i < metas.length; i += 1) {
+    const m = metas[i];
+    if (m.isBlank) {
+      // Keep contiguous numbered list items together even if saved text had blank lines between them
+      if (currentNumbered.length > 0) {
+        const next = findNextNonBlank(i);
+        if (next && next.resolvedAsNumbered) {
+          continue;
+        }
+      }
       flushAll();
       continue;
     }
 
-    const explicitM = trimmed.match(EXPLICIT_HEADING_RE);
-    if (explicitM && explicitM[1].trim()) {
+    if (m.isExplicitHeading) {
       flushAll();
-      groups.push({
-        type: 'heading',
-        text: explicitM[1].replace(/^\*\*(.+)\*\*$/, '$1').trim(),
+      groups.push({ type: 'heading', text: m.explicitHeadingText });
+      continue;
+    }
+
+    if (m.resolvedAsNumbered && m.numMatch) {
+      if (currentLetters.length || currentBullets.length || currentPara.length) flushAll();
+      currentNumbered.push({ label: `${m.numMatch[1]}.`, text: m.numMatch[2].trim() });
+      continue;
+    }
+
+    if (m.letterMatch) {
+      if (currentBullets.length || currentNumbered.length || currentPara.length) flushAll();
+      const itemBody = m.letterMatch[2].trim();
+      currentLetters.push({
+        label: `${m.letterMatch[1]}.`,
+        text: m.letterIsBold ? `**${itemBody}**` : itemBody,
       });
       continue;
     }
 
-    if (isNumberedHeadingLine(trimmed, false)) {
+    if (m.wasBold && m.inner.length <= 100) {
       flushAll();
-      const { inner } = unwrapBoldLine(trimmed);
-      groups.push({ type: 'heading', text: inner });
+      groups.push({ type: 'heading', text: m.inner });
       continue;
     }
 
-    const { inner: boldInner, wasBold } = unwrapBoldLine(trimmed);
-    if (wasBold && boldInner.length <= 100) {
-      flushAll();
-      groups.push({ type: 'heading', text: boldInner });
-      continue;
-    }
-
-    const letterM = trimmed.match(LETTER_LIST_RE);
-    if (letterM) {
-      if (currentBullets.length || currentNumbered.length || currentPara.length) flushAll();
-      currentLetters.push({ label: `${letterM[1]}.`, text: letterM[2].trim() });
-      continue;
-    }
-
-    const bulletM = trimmed.match(BULLET_LINE_RE);
-    if (bulletM) {
+    if (m.bulletMatch) {
       if (currentLetters.length || currentNumbered.length || currentPara.length) flushAll();
-      currentBullets.push(bulletM[1].trim());
-      continue;
-    }
-
-    const numParenM = trimmed.match(NUMBERED_PAREN_LIST_RE);
-    if (numParenM) {
-      if (currentLetters.length || currentBullets.length || currentPara.length) flushAll();
-      currentNumbered.push({ label: `${numParenM[1]}.`, text: numParenM[2].trim() });
+      currentBullets.push(m.bulletMatch[1].trim());
       continue;
     }
 
     if (currentLetters.length || currentBullets.length || currentNumbered.length) {
       flushAll();
     }
-    currentPara.push(trimmed);
+    currentPara.push(m.trimmed);
   }
 
   flushAll();

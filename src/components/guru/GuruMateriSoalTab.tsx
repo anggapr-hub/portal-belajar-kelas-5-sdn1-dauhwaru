@@ -3115,7 +3115,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       return (
                         <h4
                           key={`${prefix}-h-${bIdx}`}
-                          className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-1 pb-1 border-b border-slate-100"
+                          className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-2 first:pt-0"
                         >
                           {renderPreviewBold(blk.text.replace(/^\*\*(.+)\*\*$/, '$1'))}
                         </h4>
@@ -3142,13 +3142,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     }
                     if (blk.text) {
                       return (
-                        <div key={`${prefix}-g-${bIdx}`} className="space-y-3">
+                        <div key={`${prefix}-g-${bIdx}`} className="space-y-2.5">
                           {groupMateriTextLines(blk.text).map((grp, gIdx) => {
                             if (grp.type === 'heading') {
                               return (
                                 <h4
                                   key={`${prefix}-gh-${bIdx}-${gIdx}`}
-                                  className="text-[15px] sm:text-base font-bold text-[#0F172A]"
+                                  className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-2 first:pt-0"
                                 >
                                   {grp.text}
                                 </h4>
@@ -3158,30 +3158,65 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                               return (
                                 <ul
                                   key={`${prefix}-ul-${bIdx}-${gIdx}`}
-                                  className="list-disc pl-5 space-y-1.5 text-sm sm:text-base text-slate-700 leading-relaxed"
+                                  className="list-disc pl-5 sm:pl-6 space-y-1.5 text-[15px] sm:text-base font-normal text-slate-700 leading-[1.65]"
                                 >
                                   {grp.items.map((li, liIdx) => (
-                                    <li key={liIdx}>{renderPreviewBold(li)}</li>
+                                    <li key={liIdx} className="pl-0.5">
+                                      {renderPreviewBold(li)}
+                                    </li>
                                   ))}
                                 </ul>
                               );
                             }
-                            if (grp.type === 'letters' || grp.type === 'numbered') {
+                            if (grp.type === 'letters') {
                               return (
-                                <div key={`${prefix}-ol-${bIdx}-${gIdx}`} className="pl-2 sm:pl-4 space-y-2">
+                                <div
+                                  key={`${prefix}-lt-${bIdx}-${gIdx}`}
+                                  className="pl-1 sm:pl-2 space-y-2"
+                                >
                                   {grp.items.map((li, liIdx) => (
-                                    <div key={liIdx} className="flex items-start gap-2 text-sm sm:text-base text-slate-700 leading-relaxed">
-                                      <span className="min-w-[1.35rem] font-bold text-[#0F766E] shrink-0">
+                                    <div
+                                      key={liIdx}
+                                      className="flex items-start gap-1.5 text-[15px] sm:text-base text-slate-700 leading-[1.65]"
+                                    >
+                                      <span className="font-bold text-[#0F766E] shrink-0">
                                         {li.label}
                                       </span>
-                                      <span className="min-w-0 flex-1">{renderPreviewBold(li.text)}</span>
+                                      <span className="min-w-0 flex-1">
+                                        {renderPreviewBold(li.text)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            }
+                            if (grp.type === 'numbered') {
+                              return (
+                                <div
+                                  key={`${prefix}-num-${bIdx}-${gIdx}`}
+                                  className="pl-6 sm:pl-8 space-y-1.5"
+                                >
+                                  {grp.items.map((li, liIdx) => (
+                                    <div
+                                      key={liIdx}
+                                      className="flex items-start gap-1.5 text-[15px] sm:text-base font-normal text-slate-700 leading-[1.65]"
+                                    >
+                                      <span className="font-normal text-slate-600 tabular-nums shrink-0">
+                                        {li.label}
+                                      </span>
+                                      <span className="min-w-0 flex-1 font-normal">
+                                        {renderPreviewBold(li.text)}
+                                      </span>
                                     </div>
                                   ))}
                                 </div>
                               );
                             }
                             return (
-                              <p key={`${prefix}-p-${bIdx}-${gIdx}`} className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
+                              <p
+                                key={`${prefix}-p-${bIdx}-${gIdx}`}
+                                className="text-[15px] sm:text-base font-normal text-slate-700 leading-[1.65] whitespace-pre-line"
+                              >
                                 {renderPreviewBold(grp.text)}
                               </p>
                             );
@@ -3227,7 +3262,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       <X className="w-5 h-5" />
                     </button>
                   </div>
-                  <div className="p-6 overflow-y-auto space-y-5">
+                  <div className="p-6 pb-10 sm:pb-12 overflow-y-auto space-y-5">
                     {previewMateriItem.Ringkasan_Materi && (
                       <div className="p-4 rounded-xl bg-[#ECFDF5]/60 border border-[#A7F3D0] text-sm text-slate-800 leading-relaxed whitespace-pre-line">
                         {previewMateriItem.Ringkasan_Materi}
