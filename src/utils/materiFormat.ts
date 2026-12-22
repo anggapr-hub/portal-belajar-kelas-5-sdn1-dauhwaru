@@ -711,3 +711,160 @@ export function splitInlineBold(text: string): Array<{ bold: boolean; text: stri
 
   return result;
 }
+
+export interface MateriSortable {
+  ID_Materi?: string;
+  id?: string;
+  kode?: string;
+  Semester?: string;
+  Bab_Topik?: string;
+  Topik?: string;
+  Judul_Materi?: string;
+}
+
+function getSemesterSortRank(semester?: string): number {
+  const s = String(semester || '').trim().toLowerCase();
+  if (!s) return 99;
+  if (/(?:^|\b)(?:semester\s*1|sem\.?\s*1|s\s*1|ganjil|1)(?:\b|$)/i.test(s)) return 1;
+  if (/(?:^|\b)(?:semester\s*2|sem\.?\s*2|s\s*2|genap|2)(?:\b|$)/i.test(s)) return 2;
+  return 99;
+}
+
+function romanToNumber(roman: string): number {
+  const values: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100 };
+  const up = roman.toUpperCase();
+  let total = 0;
+  for (let i = 0; i < up.length; i += 1) {
+    const cur = values[up[i]] || 0;
+    const next = values[up[i + 1]] || 0;
+    if (cur < next) total -= cur;
+    else total += cur;
+  }
+  return total;
+}
+
+function extractBabSortKey(item: MateriSortable): { num: number; rawBab: string } {
+  const rawBab = String(item.Bab_Topik || item.Topik || '').trim();
+  const title = String(item.Judul_Materi || '').trim();
+  const candidate = rawBab || title;
+
+  const labeledNum = candidate.match(
+    /(?:^|\b)(?:bab|unit|tema|modul|pertemuan)\s*(\d{1,3}|[IVXL]+)\b/i
+  );
+  if (labeledNum) {
+    const token = labeledNum[1];
+    if (/^\d+$/.test(token)) {
+      return { num: parseInt(token, 10), rawBab };
+    }
+    const r = romanToNumber(token);
+    if (r > 0) return { num: r, rawBab };
+  }
+
+  if (rawBab) {
+    const leadingNum = rawBab.match(/^(\d{1,3})(?:\s*[.):\-–—]|\s+)/);
+    if (leadingNum) {
+      return { num: parseInt(leadingNum[1], 10), rawBab };
+    }
+  }
+
+  return { num: Number.MAX_SAFE_INTEGER, rawBab };
+}
+
+function extractJudulSectionSortKey(title?: string): {
+  kind: number;
+  order: number;
+  rawTitle: string;
+} {
+  const rawTitle = String(title || '').trim();
+  if (!rawTitle) return { kind: 2, order: 0, rawTitle };
+
+  // "Bagian A", "Bagian 2", "Sub-Bab B", etc.
+  const labeledPart = rawTitle.match(
+    /^(?:bagian|sub[\s-]*bab)\s+([a-zA-Z]|\d{1,3})(?:\b|[.):\-–—])/i
+  );
+  if (labeledPart) {
+    const tok = labeledPart[1];
+    if (/^[a-zA-Z]$/.test(tok)) {
+      return { kind: 0, order: tok.toUpperCase().charCodeAt(0) - 64, rawTitle };
+    }
+    return { kind: 1, order: parseInt(tok, 10), rawTitle };
+  }
+
+  // Leading single letter prefix: "A. ...", "B) ...", "C - ...", "D: ..."
+  const letterPrefix = rawTitle.match(/^([a-zA-Z])(?:[.):]\s+|\s+[–—-]\s+|-(?=\s))/);
+  if (letterPrefix) {
+    return { kind: 0, order: letterPrefix[1].toUpperCase().charCodeAt(0) - 64, rawTitle };
+  }
+
+  // Leading uppercase letter immediately followed by dot/paren and text: "A.Ciri-Ciri"
+  const tightUpperLetter = rawTitle.match(/^([A-Z])[.)]\S/);
+  if (tightUpperLetter) {
+    return { kind: 0, order: tightUpperLetter[1].charCodeAt(0) - 64, rawTitle };
+  }
+
+  // Leading number prefix: "1. ...", "2) ...", "3 - ..."
+  const numPrefix = rawTitle.match(/^(\d{1,3})(?:[.):]\s+|\s+[–—-]\s+|-(?=\s))/);
+  if (numPrefix) {
+    return { kind: 1, order: parseInt(numPrefix[1], 10), rawTitle };
+  }
+
+  return { kind: 2, order: 0, rawTitle };
+}
+
+function getMateriIdForSort(item: MateriSortable): string {
+  return String(item.ID_Materi || item.id || item.kode || '').trim();
+}
+
+const idCollator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+
+/**
+ * Deterministic comparator for Materi Ajar across Ruang Belajar and Panel Guru:
+ * 1. Semester (Semester 1 -> Semester 2)
+ * 2. Nomor Bab (BAB 1, BAB 2, BAB 3, ...)
+ * 3. Urutan bagian/abjad pada judul (A, B, C, D, ...)
+ * 4. Kode/ID materi (natural numeric order, e.g., MTR-BHS-01..MTR-BHS-07)
+ * 5. Judul lengkap (fallback bila tanpa awalan & ID sama/kosong)
+ */
+export function compareMateriItems(a: MateriSortable, b: MateriSortable): number {
+  const semDiff = getSemesterSortRank(a.Semester) - getSemesterSortRank(b.Semester);
+  if (semDiff !== 0) return semDiff;
+
+  const babA = extractBabSortKey(a);
+  const babB = extractBabSortKey(b);
+  if (babA.num !== babB.num) return babA.num - babB.num;
+
+  if (babA.num === Number.MAX_SAFE_INTEGER && babA.rawBab !== babB.rawBab) {
+    if (babA.rawBab && !babB.rawBab) return -1;
+    if (!babA.rawBab && babB.rawBab) return 1;
+    const rawBabDiff = idCollator.compare(babA.rawBab, babB.rawBab);
+    if (rawBabDiff !== 0) return rawBabDiff;
+  }
+
+  const judulA = extractJudulSectionSortKey(a.Judul_Materi);
+  const judulB = extractJudulSectionSortKey(b.Judul_Materi);
+  if (judulA.kind !== judulB.kind) return judulA.kind - judulB.kind;
+  if (judulA.order !== judulB.order) return judulA.order - judulB.order;
+
+  const idA = getMateriIdForSort(a);
+  const idB = getMateriIdForSort(b);
+  if (idA || idB) {
+    const idDiff = idCollator.compare(idA, idB);
+    if (idDiff !== 0) return idDiff;
+  }
+
+  return idCollator.compare(judulA.rawTitle, judulB.rawTitle);
+}
+
+/**
+ * Returns a new deterministically sorted array of Materi items (stable fallback to original index).
+ */
+export function sortMateriList<T extends MateriSortable>(items: readonly T[]): T[] {
+  return items
+    .map((item, idx) => ({ item, idx }))
+    .sort((x, y) => {
+      const diff = compareMateriItems(x.item, y.item);
+      return diff !== 0 ? diff : x.idx - y.idx;
+    })
+    .map((entry) => entry.item);
+}
+

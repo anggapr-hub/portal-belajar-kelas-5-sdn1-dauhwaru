@@ -30,6 +30,7 @@ import { parseMateriRichBlocks } from '../utils/materiDocxParser';
 import {
   groupMateriTextLines,
   parseMateriSubSections,
+  sortMateriList,
   splitInlineBold,
   stripMateriFormattingForPreview,
 } from '../utils/materiFormat';
@@ -91,16 +92,18 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
         : Array.isArray(res)
         ? (res as Array<Record<string, unknown>>)
         : [];
-      const normalized = rawList
-        .map(normalizeMateri)
-        .filter(
-          (m) =>
-            (m.Judul_Materi !== 'Materi Tanpa Judul' ||
-              m.Ringkasan_Materi.trim() !== '' ||
-              m.Isi_Materi.trim() !== '' ||
-              (m.Bab_Topik || '').trim() !== '') &&
-            !isItemMarkedDeleted('materi', getMateriSyncKeys(m))
-        );
+      const normalized = sortMateriList(
+        rawList
+          .map(normalizeMateri)
+          .filter(
+            (m) =>
+              (m.Judul_Materi !== 'Materi Tanpa Judul' ||
+                m.Ringkasan_Materi.trim() !== '' ||
+                m.Isi_Materi.trim() !== '' ||
+                (m.Bab_Topik || '').trim() !== '') &&
+              !isItemMarkedDeleted('materi', getMateriSyncKeys(m))
+          )
+      );
       if (onRefreshMateri) {
         onRefreshMateri(normalized);
       }
@@ -118,27 +121,29 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
 
   const filteredMateri = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return materi.filter((item) => {
-      const normalizedStatus = String(item.Status || 'Aktif').trim().toLowerCase();
-      if (['nonaktif', 'tidak aktif', 'draft', 'arsip', '0', 'false'].includes(normalizedStatus)) {
-        return false;
-      }
-      if (semesterFilter !== 'Semua' && normalizeSemester(item.Semester) !== semesterFilter) {
-        return false;
-      }
-      if (
-        mapelFilter !== 'Semua' &&
-        normalizeMapelCode(item.Mapel) !== normalizeMapelCode(mapelFilter)
-      ) {
-        return false;
-      }
-      if (q) {
-        const topikText = item.Bab_Topik || item.Topik || '';
-        const hay = `${item.Judul_Materi} ${topikText} ${item.Ringkasan_Materi} ${stripMateriFormattingForPreview(item.Isi_Materi)} ${item.ID_Materi}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return sortMateriList(
+      materi.filter((item) => {
+        const normalizedStatus = String(item.Status || 'Aktif').trim().toLowerCase();
+        if (['nonaktif', 'tidak aktif', 'draft', 'arsip', '0', 'false'].includes(normalizedStatus)) {
+          return false;
+        }
+        if (semesterFilter !== 'Semua' && normalizeSemester(item.Semester) !== semesterFilter) {
+          return false;
+        }
+        if (
+          mapelFilter !== 'Semua' &&
+          normalizeMapelCode(item.Mapel) !== normalizeMapelCode(mapelFilter)
+        ) {
+          return false;
+        }
+        if (q) {
+          const topikText = item.Bab_Topik || item.Topik || '';
+          const hay = `${item.Judul_Materi} ${topikText} ${item.Ringkasan_Materi} ${stripMateriFormattingForPreview(item.Isi_Materi)} ${item.ID_Materi}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+    );
   }, [materi, semesterFilter, mapelFilter, searchQuery]);
 
   const selectedVideoUrl = selectedMateri?.Link_Video_Youtube || selectedMateri?.Video_URL || '';

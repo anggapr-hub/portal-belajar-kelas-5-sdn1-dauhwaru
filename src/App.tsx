@@ -16,6 +16,7 @@ import {
   filterRaportRowsByDeleted,
   setActiveGuruPin,
 } from './services/gasApi';
+import { sortMateriList } from './utils/materiFormat';
 import {
   AdministrasiDocItem,
   AppView,
@@ -265,7 +266,7 @@ export default function App() {
     (updater: MateriItem[] | ((prev: MateriItem[]) => MateriItem[])) => {
       setData((prev) => ({
         ...prev,
-        materi: typeof updater === 'function' ? updater(prev.materi) : updater,
+        materi: sortMateriList(typeof updater === 'function' ? updater(prev.materi) : updater),
       }));
     },
     []

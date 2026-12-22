@@ -18,6 +18,7 @@ import {
   extractReferensiFromIsiMateri,
   normalizeReferensiLinks,
 } from '../utils/materiReferensi';
+import { sortMateriList } from '../utils/materiFormat';
 
 function pick(obj: Record<string, unknown>, keys: string[], fallback: unknown = ''): unknown {
   for (const k of keys) {
@@ -2572,7 +2573,9 @@ export async function fetchAllPortalData(): Promise<PortalData> {
             (m.Bab_Topik || '').trim() !== ''
         )
     : [];
-  const materiArr = filterAndPruneDeleted('materi', materiRawArr, getMateriSyncKeys, reg);
+  const materiArr = sortMateriList(
+    filterAndPruneDeleted('materi', materiRawArr, getMateriSyncKeys, reg)
+  );
 
   const wacanaMap = readSoalWacanaMap();
   const serverWacanaMap = extractServerWacanaMap(rawPengaturan);

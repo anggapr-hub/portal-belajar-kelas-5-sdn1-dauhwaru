@@ -94,6 +94,7 @@ import {
   MateriSubSectionImage,
   parseMateriSubSections,
   serializeMateriSubSections,
+  sortMateriList,
   splitInlineBold,
   stripMateriFormattingForPreview,
 } from '../../utils/materiFormat';
@@ -252,10 +253,12 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
 
   const filteredMateri = useMemo(
     () =>
-      materi.filter(
-        (m) =>
-          normalizeMapelCode(m.Mapel) === normalizeMapelCode(selectedMapel) &&
-          normalizeSemester(m.Semester) === filterSemesterMateri
+      sortMateriList(
+        materi.filter(
+          (m) =>
+            normalizeMapelCode(m.Mapel) === normalizeMapelCode(selectedMapel) &&
+            normalizeSemester(m.Semester) === filterSemesterMateri
+        )
       ),
     [materi, selectedMapel, filterSemesterMateri]
   );
