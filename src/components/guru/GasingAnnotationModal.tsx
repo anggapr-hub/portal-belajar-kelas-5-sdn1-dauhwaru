@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Star,
   Trash2,
+  Type,
   Upload,
   X,
   ZoomIn,
@@ -44,7 +45,114 @@ interface GasingAnnotationModalProps {
   }) => Promise<void>;
 }
 
-type DrawTool = 'pen' | 'highlighter' | 'eraser' | 'stamp_check' | 'stamp_cross' | 'stamp_star';
+type DrawTool =
+  | 'pen'
+  | 'highlighter'
+  | 'eraser'
+  | 'stamp_check'
+  | 'stamp_cross'
+  | 'stamp_star'
+  | 'text_badge';
+
+type BadgeTone = 'neutral' | 'emerald' | 'rose' | 'amber';
+
+interface TextBadgeItem {
+  id: string;
+  x: number; // normalized 0..1 of stage width
+  y: number; // normalized 0..1 of stage height
+  text: string;
+  tone: BadgeTone;
+}
+
+const BADGE_TONE_OPTIONS: Array<{
+  tone: BadgeTone;
+  label: string;
+  bgClass: string;
+  borderClass: string;
+  textClass: string;
+  swatch: string;
+  canvasBg: string;
+  canvasBorder: string;
+  canvasText: string;
+}> = [
+  {
+    tone: 'neutral',
+    label: 'Netral',
+    bgClass: 'bg-[#FFFFFF]',
+    borderClass: 'border-[#334155]',
+    textClass: 'text-[#0F172A]',
+    swatch: '#334155',
+    canvasBg: '#FFFFFF',
+    canvasBorder: '#334155',
+    canvasText: '#0F172A',
+  },
+  {
+    tone: 'emerald',
+    label: 'Hijau',
+    bgClass: 'bg-[#DCFCE7]',
+    borderClass: 'border-[#059669]',
+    textClass: 'text-[#064E3B]',
+    swatch: '#059669',
+    canvasBg: '#DCFCE7',
+    canvasBorder: '#059669',
+    canvasText: '#064E3B',
+  },
+  {
+    tone: 'rose',
+    label: 'Merah',
+    bgClass: 'bg-[#FEE2E2]',
+    borderClass: 'border-[#DC2626]',
+    textClass: 'text-[#7F1D1D]',
+    swatch: '#DC2626',
+    canvasBg: '#FEE2E2',
+    canvasBorder: '#DC2626',
+    canvasText: '#7F1D1D',
+  },
+  {
+    tone: 'amber',
+    label: 'Kuning',
+    bgClass: 'bg-[#FEF3C7]',
+    borderClass: 'border-[#D97706]',
+    textClass: 'text-[#78350F]',
+    swatch: '#D97706',
+    canvasBg: '#FEF3C7',
+    canvasBorder: '#D97706',
+    canvasText: '#78350F',
+  },
+];
+
+function getBadgeToneStyle(tone: BadgeTone) {
+  return BADGE_TONE_OPTIONS.find((o) => o.tone === tone) || BADGE_TONE_OPTIONS[0];
+}
+
+function wrapCanvasTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const paragraphs = text.replace(/\r\n?/g, '\n').split('\n');
+  const wrapped: string[] = [];
+  for (const para of paragraphs) {
+    const trimmed = para.trim();
+    if (!trimmed) {
+      wrapped.push('');
+      continue;
+    }
+    const words = trimmed.split(/\s+/);
+    let line = '';
+    for (const word of words) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(candidate).width > maxWidth) {
+        wrapped.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
+    }
+    if (line) wrapped.push(line);
+  }
+  return wrapped.length > 0 ? wrapped : [''];
+}
 
 const CANVAS_WIDTH = 1200;
 const SHEET_HEADER_HEIGHT = 44;
@@ -194,6 +302,10 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
   const [zoomPercent, setZoomPercent] = useState<number>(MIN_ZOOM);
   const [isPanning, setIsPanning] = useState(false);
+  const [textBadges, setTextBadges] = useState<TextBadgeItem[]>([]);
+  const [badgeTone, setBadgeTone] = useState<BadgeTone>('rose');
+  const [selectedBadgeId, setSelectedBadgeId] = useState<string | null>(null);
+  const [editingBadgeId, setEditingBadgeId] = useState<string | null>(null);
 
   const resolvedAbsen = resolveGasingNoAbsen(item) || '-';
   const resolvedNama = resolveGasingNamaSiswa(item) || 'Siswa';
@@ -273,9 +385,19 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageViewportRef = useRef<HTMLDivElement>(null);
+  const stageInnerRef = useRef<HTMLDivElement>(null);
   const isDrawingRef = useRef(false);
   const lastPointRef = useRef<{ x: number; y: number } | null>(null);
   const hasStrokesRef = useRef(false);
+  const badgeDragRef = useRef<{
+    id: string;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
   const panStateRef = useRef<{
     pointerId: number;
     startX: number;
@@ -298,6 +420,9 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     setCorsBgImages({});
     setUndoStack([]);
     setHasStrokes(false);
+    setTextBadges([]);
+    setSelectedBadgeId(null);
+    setEditingBadgeId(null);
     setInteractionMode('draw');
     setZoomPercent(MIN_ZOOM);
     setReloadTick(0);
@@ -425,6 +550,9 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     pushUndoSnapshot();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     setHasStrokes(false);
+    setTextBadges([]);
+    setSelectedBadgeId(null);
+    setEditingBadgeId(null);
   };
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -492,6 +620,82 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     ctx.restore();
   };
 
+  const handleBadgePointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    badge: TextBadgeItem
+  ) => {
+    if (editingBadgeId === badge.id) return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('button, textarea, input')) return;
+    e.stopPropagation();
+    e.preventDefault();
+    setSelectedBadgeId(badge.id);
+    badgeDragRef.current = {
+      id: badge.id,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originX: badge.x,
+      originY: badge.y,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleBadgePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = badgeDragRef.current;
+    const stageEl = stageInnerRef.current;
+    if (!drag || !stageEl || drag.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    const dx = e.clientX - drag.startClientX;
+    const dy = e.clientY - drag.startClientY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      drag.moved = true;
+    }
+    if (!drag.moved) return;
+    const rect = stageEl.getBoundingClientRect();
+    const nextX = Math.max(0.05, Math.min(0.95, drag.originX + dx / Math.max(1, rect.width)));
+    const nextY = Math.max(0.03, Math.min(0.97, drag.originY + dy / Math.max(1, rect.height)));
+    setTextBadges((prev) =>
+      prev.map((b) => (b.id === drag.id ? { ...b, x: nextX, y: nextY } : b))
+    );
+  };
+
+  const handleBadgePointerUp = (
+    e: React.PointerEvent<HTMLDivElement>,
+    badgeId: string
+  ) => {
+    const drag = badgeDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    const wasTap = !drag.moved;
+    badgeDragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer already released
+    }
+    if (wasTap) {
+      setSelectedBadgeId(badgeId);
+      setEditingBadgeId(badgeId);
+    }
+  };
+
+  const handleDeleteBadge = (badgeId: string) => {
+    setTextBadges((prev) => prev.filter((b) => b.id !== badgeId));
+    setSelectedBadgeId((cur) => (cur === badgeId ? null : cur));
+    setEditingBadgeId((cur) => (cur === badgeId ? null : cur));
+  };
+
+  const handleToneSelect = (nextTone: BadgeTone) => {
+    setBadgeTone(nextTone);
+    if (selectedBadgeId) {
+      setTextBadges((prev) =>
+        prev.map((b) => (b.id === selectedBadgeId ? { ...b, tone: nextTone } : b))
+      );
+    }
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (interactionMode === 'scroll') return;
     e.preventDefault();
@@ -499,9 +703,23 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
+    const pt = getCanvasPoint(e);
+
+    if (tool === 'text_badge') {
+      const nextX = Math.max(0.08, Math.min(0.92, pt.x / Math.max(1, canvas.width)));
+      const nextY = Math.max(0.04, Math.min(0.96, pt.y / Math.max(1, canvas.height)));
+      const newId = `tb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setTextBadges((prev) => [
+        ...prev,
+        { id: newId, x: nextX, y: nextY, text: '', tone: badgeTone },
+      ]);
+      setSelectedBadgeId(newId);
+      setEditingBadgeId(newId);
+      return;
+    }
+
     canvas.setPointerCapture(e.pointerId);
     pushUndoSnapshot();
-    const pt = getCanvasPoint(e);
 
     if (tool === 'stamp_check' || tool === 'stamp_cross' || tool === 'stamp_star') {
       drawStamp(ctx, tool, pt.x, pt.y);
@@ -720,6 +938,70 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       ctx.drawImage(canvas, 0, 0, exportWidth, exportHeight);
     }
 
+    // Optional editable Text Badge layer rendered before the locked NILAI GURU stamp
+    const exportBadges = textBadges.filter((b) => b.text.trim() !== '');
+    if (exportBadges.length > 0) {
+      const unit = exportWidth / 1080;
+      const fontPx = Math.max(19, Math.round(26 * unit));
+      const lineH = Math.round(fontPx * 1.32);
+      const padX = Math.max(16, Math.round(22 * unit));
+      const padY = Math.max(10, Math.round(14 * unit));
+      const radius = Math.max(10, Math.round(14 * unit));
+      const edgeMargin = Math.max(12, Math.round(18 * unit));
+      const maxTextW = Math.min(Math.round(exportWidth * 0.42), Math.round(390 * unit));
+
+      for (const badge of exportBadges) {
+        const style = getBadgeToneStyle(badge.tone);
+        ctx.save();
+        ctx.font = `700 ${fontPx}px sans-serif`;
+        const lines = wrapCanvasTextLines(ctx, badge.text.trim(), maxTextW);
+        const maxLineW = lines.reduce(
+          (mx, ln) => Math.max(mx, ctx.measureText(ln).width),
+          0
+        );
+        const boxW = Math.min(
+          exportWidth - edgeMargin * 2,
+          Math.max(Math.round(52 * unit), Math.ceil(maxLineW + padX * 2))
+        );
+        const boxH = Math.ceil(lines.length * lineH + padY * 2);
+        const centerX = badge.x * exportWidth;
+        const centerY = badge.y * exportHeight;
+        const boxX = Math.max(
+          edgeMargin,
+          Math.min(exportWidth - boxW - edgeMargin, Math.round(centerX - boxW / 2))
+        );
+        const boxY = Math.max(
+          edgeMargin,
+          Math.min(exportHeight - boxH - edgeMargin, Math.round(centerY - boxH / 2))
+        );
+
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.18)';
+        ctx.shadowBlur = Math.max(4, Math.round(8 * unit));
+        ctx.shadowOffsetY = Math.max(1, Math.round(2 * unit));
+        ctx.fillStyle = style.canvasBg;
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxY, boxW, boxH, radius);
+        ctx.fill();
+
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
+        ctx.strokeStyle = style.canvasBorder;
+        ctx.lineWidth = Math.max(2.5, Math.round(3.5 * unit));
+        ctx.beginPath();
+        ctx.roundRect(boxX, boxY, boxW, boxH, radius);
+        ctx.stroke();
+
+        ctx.fillStyle = style.canvasText;
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        lines.forEach((ln, liIdx) => {
+          ctx.fillText(ln, boxX + padX, boxY + padY + liIdx * lineH);
+        });
+        ctx.restore();
+      }
+    }
+
     if (nilaiGuru.trim() !== '') {
       ctx.save();
       const isStar100 = showStar100Badge;
@@ -803,7 +1085,10 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     let mimeType = '';
     let localPreviewDataUrl = '';
 
-    if (hasStrokes) {
+    const hasValidBadges = textBadges.some((b) => b.text.trim() !== '');
+    setEditingBadgeId(null);
+
+    if (hasStrokes || hasValidBadges) {
       const dataUrl = await renderUnifiedCompositeDataUrl();
       if (dataUrl) {
         localPreviewDataUrl = dataUrl;
@@ -1051,6 +1336,22 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => {
+                    setInteractionMode('draw');
+                    setTool('text_badge');
+                  }}
+                  title="Klik/tap foto untuk menambahkan badge teks yang bisa diketik dan digeser"
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    interactionMode === 'draw' && tool === 'text_badge'
+                      ? 'bg-[#0F766E] text-white'
+                      : 'bg-[#FFFFFF] text-[#0F766E] border border-[#99F6E4] hover:bg-[#F0FDFA]'
+                  }`}
+                >
+                  <Type className="w-3.5 h-3.5" />
+                  <span>+ Badge Teks</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setInteractionMode((m) => (m === 'draw' ? 'scroll' : 'draw'))}
                   title="Aktifkan mode geser layar di perangkat sentuh"
                   className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
@@ -1123,6 +1424,59 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
               </div>
             </div>
 
+            {(tool === 'text_badge' || selectedBadgeId || textBadges.length > 0) && (
+              <div className="bg-[#F0FDFA]/70 border border-[#99F6E4] rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-[#0F766E]">Gaya Badge:</span>
+                  {BADGE_TONE_OPTIONS.map((opt) => {
+                    const activeTone = selectedBadgeId
+                      ? textBadges.find((b) => b.id === selectedBadgeId)?.tone === opt.tone
+                      : badgeTone === opt.tone;
+                    return (
+                      <button
+                        key={opt.tone}
+                        type="button"
+                        onClick={() => handleToneSelect(opt.tone)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                          activeTone
+                            ? `${opt.bgClass} ${opt.borderClass} ${opt.textClass}`
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: opt.swatch }}
+                        />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2 text-[11px] text-slate-600">
+                  {textBadges.length > 0 && (
+                    <span className="font-semibold text-[#0F766E]">
+                      {textBadges.filter((b) => b.text.trim() !== '').length} badge
+                    </span>
+                  )}
+                  {selectedBadgeId && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBadge(selectedBadgeId)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-[#FECACA] text-[#B91C1C] font-semibold hover:bg-[#FEF2F2]"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Hapus Badge</span>
+                    </button>
+                  )}
+                  <span className="hidden sm:inline text-slate-500">
+                    {tool === 'text_badge'
+                      ? 'Tap foto untuk tambah · Geser untuk pindah'
+                      : 'Pilih + Badge Teks untuk edit/geser'}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {/* Interactive Unified Scrollable Canvas Stage */}
             <div
               ref={stageViewportRef}
@@ -1139,6 +1493,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
               }`}
             >
               <div
+                ref={stageInnerRef}
                 className="relative bg-white"
                 style={{
                   width: `${zoomPercent}%`,
@@ -1193,9 +1548,100 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                   className={`absolute inset-0 z-10 w-full h-full ${
                     interactionMode === 'scroll'
                       ? 'pointer-events-none cursor-grab'
+                      : tool === 'text_badge'
+                      ? 'touch-none cursor-text'
                       : 'touch-none cursor-crosshair'
                   }`}
                 />
+
+                {/* Editable Text Badges Overlay */}
+                {textBadges.length > 0 && (
+                  <div className="absolute inset-0 z-20 pointer-events-none">
+                    {textBadges.map((badge) => {
+                      const style = getBadgeToneStyle(badge.tone);
+                      const isSelected = selectedBadgeId === badge.id;
+                      const isEditing = editingBadgeId === badge.id;
+                      const canInteract = tool === 'text_badge' || isSelected || isEditing;
+                      return (
+                        <div
+                          key={badge.id}
+                          style={{
+                            left: `${badge.x * 100}%`,
+                            top: `${badge.y * 100}%`,
+                            transform: 'translate(-50%, -50%)',
+                          }}
+                          onPointerDown={(e) => handleBadgePointerDown(e, badge)}
+                          onPointerMove={handleBadgePointerMove}
+                          onPointerUp={(e) => handleBadgePointerUp(e, badge.id)}
+                          onPointerCancel={(e) => handleBadgePointerUp(e, badge.id)}
+                          className={`absolute max-w-[46%] min-w-[4.5rem] rounded-xl border-2 text-[13px] sm:text-sm font-bold leading-snug tracking-[0.01em] select-none ${style.bgClass} ${style.borderClass} ${style.textClass} ${
+                            isSelected ? 'shadow-lg' : 'shadow-md'
+                          } ${
+                            canInteract
+                              ? isEditing
+                                ? 'pl-3.5 pr-6 py-2.5 pointer-events-auto cursor-text'
+                                : 'pl-3.5 pr-6 py-2.5 pointer-events-auto cursor-move touch-none'
+                              : 'px-3.5 py-2.5 pointer-events-none'
+                          }`}
+                        >
+                          {isEditing ? (
+                            <textarea
+                              autoFocus
+                              rows={Math.max(1, Math.min(4, badge.text.split('\n').length))}
+                              value={badge.text}
+                              placeholder="Ketik catatan..."
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setTextBadges((prev) =>
+                                  prev.map((b) =>
+                                    b.id === badge.id ? { ...b, text: val } : b
+                                  )
+                                );
+                              }}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  setEditingBadgeId(null);
+                                  if (!badge.text.trim()) handleDeleteBadge(badge.id);
+                                } else if (e.key === 'Enter' && !e.shiftKey) {
+                                  e.preventDefault();
+                                  setEditingBadgeId(null);
+                                  if (!badge.text.trim()) handleDeleteBadge(badge.id);
+                                }
+                              }}
+                              onBlur={() => {
+                                setEditingBadgeId(null);
+                                if (!badge.text.trim()) handleDeleteBadge(badge.id);
+                              }}
+                              className={`w-full min-w-[8.5rem] max-w-[15rem] bg-transparent border-0 outline-none focus:outline-none focus:ring-0 p-0 resize-none font-bold text-[13px] sm:text-sm leading-snug tracking-[0.01em] ${style.textClass} placeholder:opacity-55`}
+                            />
+                          ) : (
+                            <span className="block whitespace-pre-wrap break-words">
+                              {badge.text || 'Ketik catatan...'}
+                            </span>
+                          )}
+
+                          {canInteract && (
+                            <button
+                              type="button"
+                              aria-label="Hapus badge teks"
+                              title="Hapus badge"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteBadge(badge.id);
+                              }}
+                              className="absolute -top-2.5 -right-2.5 w-5.5 h-5.5 rounded-full bg-slate-900 hover:bg-[#DC2626] text-white border border-white flex items-center justify-center shadow-sm"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1348,9 +1794,9 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
               </div>
 
               <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 leading-relaxed">
-                {hasStrokes
-                  ? 'Seluruh lembar dan coretan pada kanvas akan otomatis digabung menjadi 1 gambar Foto Koreksi Guru.'
-                  : 'Anda dapat langsung memberi nilai & catatan, atau mencoret-coret kanvas di sebelah kiri.'}
+                {hasStrokes || textBadges.some((b) => b.text.trim() !== '')
+                  ? 'Seluruh lembar, coretan, dan badge teks pada kanvas akan otomatis digabung menjadi 1 gambar Foto Koreksi Guru.'
+                  : 'Anda dapat langsung memberi nilai & catatan, mencoret kanvas, atau menambahkan badge teks di sebelah kiri.'}
               </div>
 
               {existingKoreksiList.length > 0 && (
