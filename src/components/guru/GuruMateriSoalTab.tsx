@@ -5,10 +5,13 @@ import {
   ArrowUp,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   FileQuestion,
   FileText,
   Image as ImageIcon,
@@ -76,6 +79,7 @@ import {
   generateMasterMateriDocxBlob,
 } from '../../utils/materiDocxMaster';
 import {
+  compressImageDataUrl,
   MateriDocxParseResult,
   parseMateriDocxFile,
   parseMateriRichBlocks,
@@ -83,10 +87,14 @@ import {
 } from '../../utils/materiDocxParser';
 import {
   createMateriSectionId,
+  extractSubSectionImagesFromContent,
   formatPastedMateri,
+  groupMateriTextLines,
   MateriSubSection,
+  MateriSubSectionImage,
   parseMateriSubSections,
   serializeMateriSubSections,
+  splitInlineBold,
   stripMateriFormattingForPreview,
 } from '../../utils/materiFormat';
 import {
@@ -199,6 +207,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [referensiDrafts, setReferensiDrafts] = useState<Array<{ id: string; title: string; url: string }>>(() => [
     { id: createMateriSectionId(), title: '', url: '' },
   ]);
+  const [uploadingSubImgId, setUploadingSubImgId] = useState<string | null>(null);
+  const [previewMateriItem, setPreviewMateriItem] = useState<MateriItem | null>(null);
+  const [previewActiveTab, setPreviewActiveTab] = useState<string>('ALL');
   const materiFormRef = useRef<HTMLFormElement>(null);
 
   // Soal Form State
@@ -447,26 +458,32 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       if (parsed.sections.length > 0) {
         const nextList: MateriSubSection[] = [];
         if (parsed.introText.trim()) {
+          const introSplit = extractSubSectionImagesFromContent(parsed.introText.trim());
           nextList.push({
             id: createMateriSectionId(),
             title: 'Pendahuluan',
-            content: parsed.introText.trim(),
+            content: introSplit.textContent,
+            images: introSplit.images,
           });
         }
         parsed.sections.forEach((s) => {
+          const secSplit = extractSubSectionImagesFromContent(s.content);
           nextList.push({
             id: createMateriSectionId(),
             title: s.title,
-            content: s.content,
+            content: secSplit.textContent,
+            images: secSplit.images,
           });
         });
         setMateriSubSections(nextList);
       } else {
+        const singleSplit = extractSubSectionImagesFromContent(materiForm.Isi_Materi.trim());
         setMateriSubSections([
           {
             id: createMateriSectionId(),
             title: '',
-            content: materiForm.Isi_Materi.trim(),
+            content: singleSplit.textContent,
+            images: singleSplit.images,
           },
         ]);
       }
@@ -704,6 +721,33 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           mimeType: enc.mimeType,
           targetFolder,
         };
+      }
+
+      const handleValidateSubSectionImages = (): boolean => {
+        if (materiInputMode !== 'sections') return true;
+        for (let sIdx = 0; sIdx < materiSubSections.length; sIdx += 1) {
+          const imgs = materiSubSections[sIdx].images || [];
+          for (let iIdx = 0; iIdx < imgs.length; iIdx += 1) {
+            const url = imgs[iIdx].url.trim();
+            if (!url) continue;
+            const ok =
+              /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(url) || isValidHttpUrl(url);
+            if (!ok) {
+              onNotify(
+                'warning',
+                `URL Gambar Bagian ${sIdx + 1} (#${iIdx + 1}) tidak valid`,
+                'Unggah file gambar atau tempel tautan Drive / URL yang diawali http:// atau https://.'
+              );
+              return false;
+            }
+          }
+        }
+        return true;
+      };
+
+      if (!handleValidateSubSectionImages()) {
+        setSaving(false);
+        return;
       }
 
       const resolveFinalIsiMateri = (): string => {
@@ -2222,7 +2266,33 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         >
                           Bagian {idx + 1}
                         </span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const newImg: MateriSubSectionImage = {
+                                id: createMateriSectionId(),
+                                url: '',
+                                caption: '',
+                              };
+                              setMateriSubSections((prev) =>
+                                prev.map((item) =>
+                                  item.id === sec.id
+                                    ? { ...item, images: [...(item.images || []), newImg] }
+                                    : item
+                                )
+                              );
+                            }}
+                            title="Tambahkan gambar pada sub-bagian ini"
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold border transition-colors whitespace-nowrap ${
+                              isGuruMapel
+                                ? 'text-[#0F766E] bg-[#ECFDF5] border-[#A7F3D0] hover:bg-[#D1FAE5]'
+                                : 'text-[#2563EB] bg-[#EFF6FF] border-[#BFDBFE] hover:bg-[#DBEAFE]'
+                            }`}
+                          >
+                            <ImageIcon className="w-3 h-3" />
+                            <span>+ Gambar</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleFormatSectionContent(sec.id)}
@@ -2292,6 +2362,175 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         placeholder="Isi penjelasan sub-bagian (mendukung bullet - dan daftar a–e)..."
                         className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg leading-relaxed"
                       />
+                      {(sec.images || []).length > 0 && (
+                        <div className="space-y-2 pt-1">
+                          {(sec.images || []).map((imgItem, imgIdx) => {
+                            const isUploadingThis = uploadingSubImgId === imgItem.id;
+                            const hasImgUrl = imgItem.url.trim() !== '';
+                            return (
+                              <div
+                                key={imgItem.id}
+                                className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] font-bold text-slate-600">
+                                    Gambar {imgIdx + 1}
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <label
+                                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
+                                        isGuruMapel
+                                          ? 'text-[#0F766E] bg-[#ECFDF5] border-[#A7F3D0] hover:bg-[#D1FAE5]'
+                                          : 'text-[#2563EB] bg-[#EFF6FF] border-[#BFDBFE] hover:bg-[#DBEAFE]'
+                                      }`}
+                                    >
+                                      <Upload className="w-3 h-3" />
+                                      <span>{isUploadingThis ? 'Memproses...' : 'Unggah Gambar'}</span>
+                                      <input
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp,image/gif"
+                                        className="sr-only"
+                                        onChange={async (e) => {
+                                          const f = e.target.files?.[0];
+                                          e.target.value = '';
+                                          if (!f) return;
+                                          if (!f.type.startsWith('image/')) {
+                                            onNotify('warning', 'File bukan gambar', 'Pilih file JPG, PNG, WebP, atau GIF.');
+                                            return;
+                                          }
+                                          if (f.size > 15 * 1024 * 1024) {
+                                            onNotify('warning', 'Gambar terlalu besar', 'Maksimal ukuran file gambar 15 MB.');
+                                            return;
+                                          }
+                                          setUploadingSubImgId(imgItem.id);
+                                          try {
+                                            const rawDataUrl = await new Promise<string>((resolve, reject) => {
+                                              const reader = new FileReader();
+                                              reader.onload = () => resolve(String(reader.result || ''));
+                                              reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+                                              reader.readAsDataURL(f);
+                                            });
+                                            let finalUrl = await compressImageDataUrl(rawDataUrl, 680, 0.72);
+                                            if (finalUrl.length > 18000) {
+                                              finalUrl = await compressImageDataUrl(rawDataUrl, 500, 0.56);
+                                            }
+                                            setMateriSubSections((prev) => {
+                                              const updated = prev.map((s) =>
+                                                s.id === sec.id
+                                                  ? {
+                                                      ...s,
+                                                      images: (s.images || []).map((im) =>
+                                                        im.id === imgItem.id ? { ...im, url: finalUrl } : im
+                                                      ),
+                                                    }
+                                                  : s
+                                              );
+                                              const totalLen = serializeMateriSubSections(updated).length;
+                                              if (totalLen > 45000) {
+                                                onNotify(
+                                                  'warning',
+                                                  'Ukuran gambar gabungan cukup besar',
+                                                  'Disarankan menggunakan tautan gambar Google Drive agar penyimpanan tetap stabil.'
+                                                );
+                                              }
+                                              return updated;
+                                            });
+                                            onNotify('success', 'Gambar ditambahkan', `Siap ditampilkan di Bagian ${idx + 1}.`);
+                                          } catch (err) {
+                                            onNotify(
+                                              'error',
+                                              'Gagal memproses gambar',
+                                              err instanceof Error ? err.message : undefined
+                                            );
+                                          } finally {
+                                            setUploadingSubImgId(null);
+                                          }
+                                        }}
+                                      />
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setMateriSubSections((prev) =>
+                                          prev.map((s) =>
+                                            s.id === sec.id
+                                              ? {
+                                                  ...s,
+                                                  images: (s.images || []).filter(
+                                                    (im) => im.id !== imgItem.id
+                                                  ),
+                                                }
+                                              : s
+                                          )
+                                        )
+                                      }
+                                      title="Hapus gambar"
+                                      className="p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={imgItem.url.startsWith('data:image/') ? '' : imgItem.url}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setMateriSubSections((prev) =>
+                                      prev.map((s) =>
+                                        s.id === sec.id
+                                          ? {
+                                              ...s,
+                                              images: (s.images || []).map((im) =>
+                                                im.id === imgItem.id ? { ...im, url: val } : im
+                                              ),
+                                            }
+                                          : s
+                                      )
+                                    );
+                                  }}
+                                  placeholder={
+                                    imgItem.url.startsWith('data:image/')
+                                      ? 'Gambar lokal terkompresi siap disimpan (atau tempel tautan Drive untuk ganti)'
+                                      : 'Atau tempel tautan gambar Drive / https://...'
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                                />
+                                <input
+                                  type="text"
+                                  value={imgItem.caption || ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setMateriSubSections((prev) =>
+                                      prev.map((s) =>
+                                        s.id === sec.id
+                                          ? {
+                                              ...s,
+                                              images: (s.images || []).map((im) =>
+                                                im.id === imgItem.id ? { ...im, caption: val } : im
+                                              ),
+                                            }
+                                          : s
+                                      )
+                                    );
+                                  }}
+                                  placeholder="Caption singkat gambar (opsional)"
+                                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                                />
+                                {hasImgUrl && (
+                                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2 text-center">
+                                    <DriveImage
+                                      src={imgItem.url}
+                                      alt={imgItem.caption || `Gambar ${imgIdx + 1}`}
+                                      className="max-h-40 w-auto max-w-full mx-auto rounded-md object-contain"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   ))}
                   <button
@@ -2547,8 +2786,20 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          setPreviewActiveTab('ALL');
+                          setPreviewMateriItem(item);
+                        }}
+                        title="Pratinjau materi"
+                        className="p-2 rounded-lg text-slate-600 hover:text-[#0F766E] hover:bg-[#ECFDF5]"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           const targetId = String(item.ID_Materi || item.id || item.kode || '').trim();
                           const rawIsi = item.Isi_Materi || '';
+                          const parsedRawSections = parseMateriSubSections(rawIsi);
                           const parsedBlocks = parseMateriRichBlocks(rawIsi);
                           const embeddedImgs = parsedBlocks.filter(
                             (b) => b.type === 'image' && b.dataUrl && !b.isPlaceholder
@@ -2556,63 +2807,79 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           setMateriFile(null);
                           setEditingMateriId(targetId);
                           setEditingMateriOriginalJudul(item.Judul_Materi || '');
-                          if (embeddedImgs.length > 0) {
-                            setMateriDocxPreview({
-                              fileName: `${item.Judul_Materi || targetId} (gambar tersemat)`,
-                              meta: {
-                                kodeMateri: targetId,
-                                semester:
-                                  normalizeSemester(item.Semester) === 'Semester 2'
-                                    ? 'Semester 2'
-                                    : 'Semester 1',
-                                topik: item.Bab_Topik || item.Topik || '',
-                                judulMateri: item.Judul_Materi || '',
-                                ringkasanMateri: item.Ringkasan_Materi || '',
-                                videoUrl: item.Link_Video_Youtube || item.Video_URL || '',
-                              },
-                              blocks: parsedBlocks,
-                              isiMateriText: serializeMateriBlocksToPlainText(parsedBlocks),
-                              isiMateriRich: rawIsi,
-                              imageCount: embeddedImgs.length,
-                              placeholderCount: 0,
-                              warnings: [],
-                            });
-                          } else {
+                          if (parsedRawSections.source === 'explicit') {
                             setMateriDocxPreview(null);
-                          }
-                          const editableIsi =
-                            embeddedImgs.length > 0
-                              ? serializeMateriBlocksToPlainText(parsedBlocks)
-                              : rawIsi;
-                          const parsedEditSections = parseMateriSubSections(editableIsi);
-                          if (parsedEditSections.source === 'explicit') {
                             const editSecs: MateriSubSection[] = [];
-                            if (parsedEditSections.introText.trim()) {
+                            if (parsedRawSections.introText.trim()) {
+                              const introSplit = extractSubSectionImagesFromContent(
+                                parsedRawSections.introText.trim()
+                              );
                               editSecs.push({
                                 id: createMateriSectionId(),
                                 title: 'Pendahuluan',
-                                content: parsedEditSections.introText.trim(),
+                                content: introSplit.textContent,
+                                images: introSplit.images,
                               });
                             }
-                            parsedEditSections.sections.forEach((s) => {
+                            parsedRawSections.sections.forEach((s) => {
+                              const secSplit = extractSubSectionImagesFromContent(s.content);
                               editSecs.push({
                                 id: createMateriSectionId(),
                                 title: s.title,
-                                content: s.content,
+                                content: secSplit.textContent,
+                                images: secSplit.images,
                               });
                             });
                             setMateriSubSections(
                               editSecs.length > 0
                                 ? editSecs
-                                : [{ id: createMateriSectionId(), title: '', content: editableIsi }]
+                                : [{ id: createMateriSectionId(), title: '', content: rawIsi, images: [] }]
                             );
                             setMateriInputMode('sections');
                           } else {
+                            if (embeddedImgs.length > 0) {
+                              setMateriDocxPreview({
+                                fileName: `${item.Judul_Materi || targetId} (gambar tersemat)`,
+                                meta: {
+                                  kodeMateri: targetId,
+                                  semester:
+                                    normalizeSemester(item.Semester) === 'Semester 2'
+                                      ? 'Semester 2'
+                                      : 'Semester 1',
+                                  topik: item.Bab_Topik || item.Topik || '',
+                                  judulMateri: item.Judul_Materi || '',
+                                  ringkasanMateri: item.Ringkasan_Materi || '',
+                                  videoUrl: item.Link_Video_Youtube || item.Video_URL || '',
+                                },
+                                blocks: parsedBlocks,
+                                isiMateriText: serializeMateriBlocksToPlainText(parsedBlocks),
+                                isiMateriRich: rawIsi,
+                                imageCount: embeddedImgs.length,
+                                placeholderCount: 0,
+                                warnings: [],
+                              });
+                            } else {
+                              setMateriDocxPreview(null);
+                            }
                             setMateriSubSections([
-                              { id: createMateriSectionId(), title: '', content: editableIsi },
+                              {
+                                id: createMateriSectionId(),
+                                title: '',
+                                content:
+                                  embeddedImgs.length > 0
+                                    ? serializeMateriBlocksToPlainText(parsedBlocks)
+                                    : rawIsi,
+                                images: [],
+                              },
                             ]);
                             setMateriInputMode('paste');
                           }
+                          const editableIsi =
+                            parsedRawSections.source === 'explicit'
+                              ? rawIsi
+                              : embeddedImgs.length > 0
+                              ? serializeMateriBlocksToPlainText(parsedBlocks)
+                              : rawIsi;
                           const existingRefs = normalizeReferensiLinks(
                             item.Referensi_Links ?? item.referensiLinks
                           );
@@ -2661,6 +2928,261 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               </div>
             )}
           </div>
+
+          {previewMateriItem && (() => {
+            const parsedPrev = parseMateriSubSections(previewMateriItem.Isi_Materi);
+            const hasTabs =
+              parsedPrev.sections.length >= 2 ||
+              (parsedPrev.source === 'explicit' && parsedPrev.sections.length >= 1);
+            const tabItems = hasTabs
+              ? [
+                  ...(parsedPrev.introText.trim()
+                    ? [{ id: 'sec-intro', title: 'Pendahuluan', content: parsedPrev.introText.trim() }]
+                    : []),
+                  ...parsedPrev.sections.map((s) => ({
+                    id: s.id,
+                    title: s.title,
+                    content: s.content,
+                  })),
+                ]
+              : [];
+            const prevRefs = normalizeReferensiLinks(
+              previewMateriItem.Referensi_Links ?? previewMateriItem.referensiLinks
+            );
+            const renderPreviewBold = (t: string) =>
+              splitInlineBold(t).map((seg, i) =>
+                seg.bold ? (
+                  <strong key={i} className="font-bold text-slate-900">
+                    {seg.text}
+                  </strong>
+                ) : (
+                  <React.Fragment key={i}>{seg.text}</React.Fragment>
+                )
+              );
+            const renderPreviewBlocks = (raw: string, prefix: string) => {
+              const blks = parseMateriRichBlocks(raw);
+              if (blks.length === 0) return null;
+              return (
+                <div className="space-y-3.5">
+                  {blks.map((blk, bIdx) => {
+                    if (blk.type === 'heading' && blk.text) {
+                      return (
+                        <h4
+                          key={`${prefix}-h-${bIdx}`}
+                          className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-1 pb-1 border-b border-slate-100"
+                        >
+                          {renderPreviewBold(blk.text.replace(/^\*\*(.+)\*\*$/, '$1'))}
+                        </h4>
+                      );
+                    }
+                    if (blk.type === 'image' && blk.dataUrl) {
+                      return (
+                        <figure
+                          key={`${prefix}-img-${bIdx}`}
+                          className="my-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-center"
+                        >
+                          <DriveImage
+                            src={blk.dataUrl}
+                            alt={blk.caption || `Gambar ${blk.imageIndex || bIdx + 1}`}
+                            className="max-w-full max-h-[380px] w-auto mx-auto rounded-xl border border-slate-200 bg-white object-contain"
+                          />
+                          {blk.caption && (
+                            <figcaption className="mt-2 text-xs font-medium text-slate-600">
+                              {blk.caption}
+                            </figcaption>
+                          )}
+                        </figure>
+                      );
+                    }
+                    if (blk.text) {
+                      return (
+                        <div key={`${prefix}-g-${bIdx}`} className="space-y-3">
+                          {groupMateriTextLines(blk.text).map((grp, gIdx) => {
+                            if (grp.type === 'heading') {
+                              return (
+                                <h4
+                                  key={`${prefix}-gh-${bIdx}-${gIdx}`}
+                                  className="text-[15px] sm:text-base font-bold text-[#0F172A]"
+                                >
+                                  {grp.text}
+                                </h4>
+                              );
+                            }
+                            if (grp.type === 'bullets') {
+                              return (
+                                <ul
+                                  key={`${prefix}-ul-${bIdx}-${gIdx}`}
+                                  className="list-disc pl-5 space-y-1.5 text-sm sm:text-base text-slate-700 leading-relaxed"
+                                >
+                                  {grp.items.map((li, liIdx) => (
+                                    <li key={liIdx}>{renderPreviewBold(li)}</li>
+                                  ))}
+                                </ul>
+                              );
+                            }
+                            if (grp.type === 'letters' || grp.type === 'numbered') {
+                              return (
+                                <div key={`${prefix}-ol-${bIdx}-${gIdx}`} className="pl-2 sm:pl-4 space-y-2">
+                                  {grp.items.map((li, liIdx) => (
+                                    <div key={liIdx} className="flex items-start gap-2 text-sm sm:text-base text-slate-700 leading-relaxed">
+                                      <span className="min-w-[1.35rem] font-bold text-[#0F766E] shrink-0">
+                                        {li.label}
+                                      </span>
+                                      <span className="min-w-0 flex-1">{renderPreviewBold(li.text)}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            }
+                            return (
+                              <p key={`${prefix}-p-${bIdx}-${gIdx}`} className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line">
+                                {renderPreviewBold(grp.text)}
+                              </p>
+                            );
+                          })}
+                        </div>
+                      );
+                    }
+                    return null;
+                  })}
+                </div>
+              );
+            };
+            const visibleTabs =
+              previewActiveTab === 'ALL' ? tabItems : tabItems.filter((t) => t.id === previewActiveTab);
+            const activeTabIdx =
+              previewActiveTab === 'ALL' ? -1 : tabItems.findIndex((t) => t.id === previewActiveTab);
+            return (
+              <div
+                role="dialog"
+                aria-modal="true"
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs"
+                onClick={() => setPreviewMateriItem(null)}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden"
+                >
+                  <div className="px-6 py-4 border-b border-slate-200 bg-[#F4F7F6] flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#0F766E]">
+                        Pratinjau Guru · {getMapelLabel(previewMateriItem.Mapel)} · {previewMateriItem.Semester}
+                      </p>
+                      <h3 className="text-lg font-bold text-slate-900 mt-0.5 truncate">
+                        {previewMateriItem.Judul_Materi}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewMateriItem(null)}
+                      aria-label="Tutup pratinjau materi"
+                      className="p-2 rounded-xl text-slate-500 hover:bg-white shrink-0"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <div className="p-6 overflow-y-auto space-y-5">
+                    {previewMateriItem.Ringkasan_Materi && (
+                      <div className="p-4 rounded-xl bg-[#ECFDF5]/60 border border-[#A7F3D0] text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                        {previewMateriItem.Ringkasan_Materi}
+                      </div>
+                    )}
+                    {hasTabs && tabItems.length > 0 ? (
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewActiveTab('ALL')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                              previewActiveTab === 'ALL'
+                                ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                : 'bg-slate-50 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            Semua Bagian
+                          </button>
+                          {tabItems.map((sec) => (
+                            <button
+                              key={sec.id}
+                              type="button"
+                              onClick={() => setPreviewActiveTab(sec.id)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border max-w-full truncate ${
+                                previewActiveTab === sec.id
+                                  ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                  : 'bg-white text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              {sec.title}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="space-y-4">
+                          {visibleTabs.map((sec, sIdx) => (
+                            <article
+                              key={sec.id}
+                              className="rounded-2xl border border-slate-200 bg-slate-50/40 p-4 sm:p-5 space-y-3"
+                            >
+                              <div className="flex items-start gap-2.5 pb-2 border-b border-slate-200/80">
+                                <span className="w-1.5 self-stretch rounded-full bg-[#0F766E] shrink-0" />
+                                <h4 className="text-base font-bold text-[#0F172A]">{sec.title}</h4>
+                              </div>
+                              {renderPreviewBlocks(sec.content, `prev-${sec.id}-${sIdx}`)}
+                            </article>
+                          ))}
+                        </div>
+                        {activeTabIdx !== -1 && tabItems.length > 1 && (
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={activeTabIdx === 0}
+                              onClick={() => setPreviewActiveTab(tabItems[activeTabIdx - 1].id)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-200 disabled:opacity-40"
+                            >
+                              <ChevronLeft className="w-4 h-4" />
+                              Sebelumnya
+                            </button>
+                            <button
+                              type="button"
+                              disabled={activeTabIdx === tabItems.length - 1}
+                              onClick={() => setPreviewActiveTab(tabItems[activeTabIdx + 1].id)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold text-white bg-[#0F766E] disabled:opacity-40"
+                            >
+                              Berikutnya
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      renderPreviewBlocks(previewMateriItem.Isi_Materi, 'prev-full')
+                    )}
+                    {prevRefs.length > 0 && (
+                      <div className="pt-3 border-t border-slate-100 space-y-2">
+                        <p className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                          Tautan Web / Referensi Lainnya
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {prevRefs.map((r, rIdx) => (
+                            <a
+                              key={`${r.url}-${rIdx}`}
+                              href={r.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white text-[#0F172A] border border-[#CBD5E1] hover:bg-[#ECFDF5] hover:border-[#A7F3D0] hover:text-[#047857]"
+                            >
+                              <Link2 className="w-3.5 h-3.5" />
+                              <span>{getReferensiDisplayLabel(r)}</span>
+                              <ExternalLink className="w-3 h-3 opacity-70" />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       ) : (
         /* Bank Soal & Kisi-Kisi */

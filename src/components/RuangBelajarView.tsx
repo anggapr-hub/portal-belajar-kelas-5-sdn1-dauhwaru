@@ -25,6 +25,7 @@ import {
   toDrivePreviewUrl,
 } from '../services/gasApi';
 import { MateriItem } from '../types';
+import { DriveImage } from './DriveImage';
 import { parseMateriRichBlocks } from '../utils/materiDocxParser';
 import {
   groupMateriTextLines,
@@ -213,10 +214,9 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                 key={`${keyPrefix}-img-${idx}`}
                 className="my-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4 text-center"
               >
-                <img
+                <DriveImage
                   src={blk.dataUrl}
                   alt={blk.caption || `Gambar ${blk.imageIndex || idx + 1}`}
-                  loading="lazy"
                   className="max-w-full max-h-[420px] w-auto mx-auto rounded-xl border border-slate-200 bg-white object-contain"
                 />
                 {blk.caption && (

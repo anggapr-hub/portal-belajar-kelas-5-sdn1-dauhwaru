@@ -1,7 +1,14 @@
+export interface MateriSubSectionImage {
+  id: string;
+  url: string;
+  caption?: string;
+}
+
 export interface MateriSubSection {
   id: string;
   title: string;
   content: string;
+  images?: MateriSubSectionImage[];
 }
 
 export interface ParsedMateriSections {
@@ -260,24 +267,106 @@ export function formatPastedMateri(rawInput: string): FormatPasteResult {
   };
 }
 
+function sanitizeImageCaption(caption?: string): string {
+  return String(caption || '')
+    .replace(/[\[\]\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isSafeSubSectionImageUrl(raw?: string): boolean {
+  const s = String(raw || '').trim();
+  if (!s) return false;
+  if (/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(s)) return true;
+  if (/^https?:\/\//i.test(s)) return true;
+  return false;
+}
+
+/**
+ * Separates standalone markdown image lines (`![caption](url)`) or `<img ...>` tags
+ * out of a sub-section's text content so the Sub-Bagian editor can manage them as
+ * structured image cards without exposing raw markdown tokens.
+ */
+export function extractSubSectionImagesFromContent(rawContent?: string): {
+  textContent: string;
+  images: MateriSubSectionImage[];
+} {
+  const lines = String(rawContent || '').replace(/\r\n?/g, '\n').split('\n');
+  const textLines: string[] = [];
+  const images: MateriSubSectionImage[] = [];
+  const mdImgLineRe = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
+  const htmlImgLineRe = /^<img\b[^>]*\bsrc=["']([^"']+)["'][^>]*>$/i;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const mdMatch = trimmed.match(mdImgLineRe);
+    if (mdMatch) {
+      const url = mdMatch[2].trim();
+      if (isSafeSubSectionImageUrl(url)) {
+        images.push({
+          id: createMateriSectionId(),
+          url,
+          caption: mdMatch[1].trim(),
+        });
+        continue;
+      }
+    }
+    const htmlMatch = trimmed.match(htmlImgLineRe);
+    if (htmlMatch) {
+      const url = htmlMatch[1].trim();
+      if (isSafeSubSectionImageUrl(url)) {
+        const altMatch = trimmed.match(/\balt=["']([^"']*)["']/i);
+        images.push({
+          id: createMateriSectionId(),
+          url,
+          caption: (altMatch?.[1] || '').trim(),
+        });
+        continue;
+      }
+    }
+    textLines.push(line);
+  }
+
+  return {
+    textContent: textLines
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim(),
+    images,
+  };
+}
+
 /**
  * Serializes an array of editable Sub-Bagian blocks into a backward-compatible
  * string stored inside the existing `Isi_Materi` field.
  */
 export function serializeMateriSubSections(sections: MateriSubSection[]): string {
   const cleaned = sections
-    .map((s) => ({
-      title: s.title.trim(),
-      content: s.content.replace(/\r\n?/g, '\n').trim(),
-    }))
-    .filter((s) => s.title !== '' || s.content !== '');
+    .map((s) => {
+      const validImages = (s.images || [])
+        .map((img) => ({
+          url: String(img.url || '').trim(),
+          caption: sanitizeImageCaption(img.caption),
+        }))
+        .filter((img) => isSafeSubSectionImageUrl(img.url));
+      return {
+        title: s.title.trim(),
+        content: s.content.replace(/\r\n?/g, '\n').trim(),
+        images: validImages,
+      };
+    })
+    .filter((s) => s.title !== '' || s.content !== '' || s.images.length > 0);
 
   if (cleaned.length === 0) return '';
 
   return cleaned
     .map((s, idx) => {
       const heading = `## ${s.title || `Bagian ${idx + 1}`}`;
-      return s.content ? `${heading}\n\n${s.content}` : heading;
+      const imageTokens = s.images.map((img) => `![${img.caption}](${img.url})`);
+      const parts = [heading];
+      if (s.content) parts.push(s.content);
+      if (imageTokens.length > 0) parts.push(imageTokens.join('\n\n'));
+      return parts.join('\n\n');
     })
     .join('\n\n');
 }
