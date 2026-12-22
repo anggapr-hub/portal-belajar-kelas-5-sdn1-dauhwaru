@@ -62,7 +62,17 @@ interface TextBadgeItem {
   y: number; // normalized 0..1 of stage height
   text: string;
   tone: BadgeTone;
+  widthRatio?: number; // optional normalized width (0..1 of stage width)
+  heightRatio?: number; // optional normalized height (0..1 of stage height)
+  scale?: number; // optional font/padding scale factor (default 1)
 }
+
+const MIN_BADGE_SCALE = 0.65;
+const MAX_BADGE_SCALE = 2.2;
+const MIN_BADGE_WIDTH_RATIO = 0.12;
+const MAX_BADGE_WIDTH_RATIO = 0.84;
+const MIN_BADGE_HEIGHT_RATIO = 0.035;
+const MAX_BADGE_HEIGHT_RATIO = 0.45;
 
 const BADGE_TONE_OPTIONS: Array<{
   tone: BadgeTone;
@@ -398,6 +408,15 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     originY: number;
     moved: boolean;
   } | null>(null);
+  const badgeResizeRef = useRef<{
+    id: string;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    originWidthPx: number;
+    originHeightPx: number;
+    originScale: number;
+  } | null>(null);
   const panStateRef = useRef<{
     pointerId: number;
     startX: number;
@@ -624,9 +643,10 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     e: React.PointerEvent<HTMLDivElement>,
     badge: TextBadgeItem
   ) => {
+    if (badgeResizeRef.current) return;
     if (editingBadgeId === badge.id) return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('button, textarea, input')) return;
+    if (target && target.closest('button, textarea, input, [data-badge-resize]')) return;
     e.stopPropagation();
     e.preventDefault();
     setSelectedBadgeId(badge.id);
@@ -640,6 +660,87 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       moved: false,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleBadgeResizeStart = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    badge: TextBadgeItem
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const badgeEl = e.currentTarget.closest('[data-badge-box]') as HTMLElement | null;
+    if (!badgeEl) return;
+    const rect = badgeEl.getBoundingClientRect();
+    setSelectedBadgeId(badge.id);
+    setEditingBadgeId(null);
+    badgeResizeRef.current = {
+      id: badge.id,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originWidthPx: Math.max(40, rect.width),
+      originHeightPx: Math.max(30, rect.height),
+      originScale: Math.max(MIN_BADGE_SCALE, Math.min(MAX_BADGE_SCALE, badge.scale ?? 1)),
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleBadgeResizeMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const rs = badgeResizeRef.current;
+    const stageEl = stageInnerRef.current;
+    if (!rs || !stageEl || rs.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const stageRect = stageEl.getBoundingClientRect();
+    const dx = e.clientX - rs.startClientX;
+    const dy = e.clientY - rs.startClientY;
+
+    // Badge is centered via translate(-50%, -50%), so corner drag affects both sides symmetrically
+    const targetWidthPx = rs.originWidthPx + dx * 2;
+    const targetHeightPx = rs.originHeightPx + dy * 2;
+    const ratioW = targetWidthPx / Math.max(1, rs.originWidthPx);
+    const ratioH = targetHeightPx / Math.max(1, rs.originHeightPx);
+    const dominantRatio =
+      Math.abs(dx) >= Math.abs(dy) ? ratioW * 0.7 + ratioH * 0.3 : ratioH * 0.7 + ratioW * 0.3;
+
+    const nextScale = Math.max(
+      MIN_BADGE_SCALE,
+      Math.min(MAX_BADGE_SCALE, rs.originScale * dominantRatio)
+    );
+    const nextWidthRatio = Math.max(
+      MIN_BADGE_WIDTH_RATIO,
+      Math.min(MAX_BADGE_WIDTH_RATIO, targetWidthPx / Math.max(1, stageRect.width))
+    );
+    const nextHeightRatio = Math.max(
+      MIN_BADGE_HEIGHT_RATIO,
+      Math.min(MAX_BADGE_HEIGHT_RATIO, targetHeightPx / Math.max(1, stageRect.height))
+    );
+
+    setTextBadges((prev) =>
+      prev.map((b) =>
+        b.id === rs.id
+          ? {
+              ...b,
+              scale: Number(nextScale.toFixed(3)),
+              widthRatio: Number(nextWidthRatio.toFixed(4)),
+              heightRatio: Number(nextHeightRatio.toFixed(4)),
+            }
+          : b
+      )
+    );
+  };
+
+  const handleBadgeResizeEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const rs = badgeResizeRef.current;
+    if (!rs || rs.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    e.preventDefault();
+    badgeResizeRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer already released
+    }
   };
 
   const handleBadgePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -942,15 +1043,38 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     const exportBadges = textBadges.filter((b) => b.text.trim() !== '');
     if (exportBadges.length > 0) {
       const unit = exportWidth / 1080;
-      const fontPx = Math.max(19, Math.round(26 * unit));
-      const lineH = Math.round(fontPx * 1.32);
-      const padX = Math.max(16, Math.round(22 * unit));
-      const padY = Math.max(10, Math.round(14 * unit));
-      const radius = Math.max(10, Math.round(14 * unit));
       const edgeMargin = Math.max(12, Math.round(18 * unit));
-      const maxTextW = Math.min(Math.round(exportWidth * 0.42), Math.round(390 * unit));
 
       for (const badge of exportBadges) {
+        const badgeScale = Math.max(
+          MIN_BADGE_SCALE,
+          Math.min(MAX_BADGE_SCALE, badge.scale ?? 1)
+        );
+        const fontPx = Math.max(13, Math.round(26 * unit * badgeScale));
+        const lineH = Math.round(fontPx * 1.32);
+        const padX = Math.max(10, Math.round(22 * unit * badgeScale));
+        const padY = Math.max(7, Math.round(14 * unit * badgeScale));
+        const radius = Math.max(8, Math.round(14 * unit * Math.min(1.4, badgeScale)));
+        const strokeW = Math.max(2, Math.round(3.5 * unit * Math.min(1.35, badgeScale)));
+        const targetBoxW =
+          typeof badge.widthRatio === 'number' && Number.isFinite(badge.widthRatio)
+            ? Math.round(
+                Math.max(MIN_BADGE_WIDTH_RATIO, Math.min(MAX_BADGE_WIDTH_RATIO, badge.widthRatio)) *
+                  exportWidth
+              )
+            : 0;
+        const targetBoxH =
+          typeof badge.heightRatio === 'number' && Number.isFinite(badge.heightRatio)
+            ? Math.round(
+                Math.max(MIN_BADGE_HEIGHT_RATIO, Math.min(MAX_BADGE_HEIGHT_RATIO, badge.heightRatio)) *
+                  exportHeight
+              )
+            : 0;
+        const maxTextW =
+          targetBoxW > 0
+            ? Math.max(Math.round(48 * unit), targetBoxW - padX * 2)
+            : Math.min(Math.round(exportWidth * 0.42), Math.round(390 * unit * badgeScale));
+
         const style = getBadgeToneStyle(badge.tone);
         ctx.save();
         ctx.font = `700 ${fontPx}px sans-serif`;
@@ -959,11 +1083,16 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
           (mx, ln) => Math.max(mx, ctx.measureText(ln).width),
           0
         );
+        const minBoxW = Math.max(Math.round(52 * unit), Math.ceil(maxLineW + padX * 2));
         const boxW = Math.min(
           exportWidth - edgeMargin * 2,
-          Math.max(Math.round(52 * unit), Math.ceil(maxLineW + padX * 2))
+          targetBoxW > 0 ? Math.max(targetBoxW, minBoxW) : minBoxW
         );
-        const boxH = Math.ceil(lines.length * lineH + padY * 2);
+        const autoBoxH = Math.ceil(lines.length * lineH + padY * 2);
+        const boxH = Math.min(
+          exportHeight - edgeMargin * 2,
+          targetBoxH > 0 ? Math.max(targetBoxH, autoBoxH) : autoBoxH
+        );
         const centerX = badge.x * exportWidth;
         const centerY = badge.y * exportHeight;
         const boxX = Math.max(
@@ -987,7 +1116,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
         ctx.shadowBlur = 0;
         ctx.shadowOffsetY = 0;
         ctx.strokeStyle = style.canvasBorder;
-        ctx.lineWidth = Math.max(2.5, Math.round(3.5 * unit));
+        ctx.lineWidth = strokeW;
         ctx.beginPath();
         ctx.roundRect(boxX, boxY, boxW, boxH, radius);
         ctx.stroke();
@@ -995,8 +1124,10 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
         ctx.fillStyle = style.canvasText;
         ctx.textBaseline = 'top';
         ctx.textAlign = 'left';
+        const textBlockH = lines.length * lineH;
+        const textStartY = boxY + Math.max(padY, Math.round((boxH - textBlockH) / 2));
         lines.forEach((ln, liIdx) => {
-          ctx.fillText(ln, boxX + padX, boxY + padY + liIdx * lineH);
+          ctx.fillText(ln, boxX + padX, textStartY + liIdx * lineH);
         });
         ctx.restore();
       }
@@ -1562,19 +1693,47 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                       const isSelected = selectedBadgeId === badge.id;
                       const isEditing = editingBadgeId === badge.id;
                       const canInteract = tool === 'text_badge' || isSelected || isEditing;
+                      const badgeScale = Math.max(
+                        MIN_BADGE_SCALE,
+                        Math.min(MAX_BADGE_SCALE, badge.scale ?? 1)
+                      );
+                      const hasCustomWidth =
+                        typeof badge.widthRatio === 'number' && Number.isFinite(badge.widthRatio);
+                      const hasCustomHeight =
+                        typeof badge.heightRatio === 'number' && Number.isFinite(badge.heightRatio);
+                      const liveFontPx = Math.max(9, Math.round(14 * badgeScale));
                       return (
                         <div
                           key={badge.id}
+                          data-badge-box="true"
                           style={{
                             left: `${badge.x * 100}%`,
                             top: `${badge.y * 100}%`,
                             transform: 'translate(-50%, -50%)',
+                            fontSize: `${liveFontPx}px`,
+                            ...(hasCustomWidth
+                              ? {
+                                  width: `${Math.max(
+                                    MIN_BADGE_WIDTH_RATIO,
+                                    Math.min(MAX_BADGE_WIDTH_RATIO, badge.widthRatio as number)
+                                  ) * 100}%`,
+                                  maxWidth: '88%',
+                                }
+                              : {}),
+                            ...(hasCustomHeight
+                              ? {
+                                  minHeight: `${Math.max(
+                                    MIN_BADGE_HEIGHT_RATIO,
+                                    Math.min(MAX_BADGE_HEIGHT_RATIO, badge.heightRatio as number)
+                                  ) * 100}%`,
+                                }
+                              : {}),
                           }}
                           onPointerDown={(e) => handleBadgePointerDown(e, badge)}
                           onPointerMove={handleBadgePointerMove}
                           onPointerUp={(e) => handleBadgePointerUp(e, badge.id)}
                           onPointerCancel={(e) => handleBadgePointerUp(e, badge.id)}
-                          className={`absolute max-w-[46%] min-w-[4.5rem] rounded-xl border-2 text-[13px] sm:text-sm font-bold leading-snug tracking-[0.01em] select-none ${style.bgClass} ${style.borderClass} ${style.textClass} ${
+                          className={`absolute ${hasCustomWidth ? '' : 'max-w-[46%]'} min-w-[4.5rem] rounded-xl border-2 font-bold leading-snug tracking-[0.01em] select-none flex items-center ${style.bgClass} ${style.borderClass} ${style.textClass} ${
                             isSelected ? 'shadow-lg' : 'shadow-md'
                           } ${
                             canInteract
@@ -1587,9 +1746,10 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                           {isEditing ? (
                             <textarea
                               autoFocus
-                              rows={Math.max(1, Math.min(4, badge.text.split('\n').length))}
+                              rows={Math.max(1, Math.min(5, badge.text.split('\n').length))}
                               value={badge.text}
                               placeholder="Ketik catatan..."
+                              style={{ fontSize: `${liveFontPx}px` }}
                               onChange={(e) => {
                                 const val = e.target.value;
                                 setTextBadges((prev) =>
@@ -1612,12 +1772,17 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                               }}
                               onBlur={() => {
                                 setEditingBadgeId(null);
-                                if (!badge.text.trim()) handleDeleteBadge(badge.id);
+                                if (
+                                  !badge.text.trim() &&
+                                  badgeResizeRef.current?.id !== badge.id
+                                ) {
+                                  handleDeleteBadge(badge.id);
+                                }
                               }}
-                              className={`w-full min-w-[8.5rem] max-w-[15rem] bg-transparent border-0 outline-none focus:outline-none focus:ring-0 p-0 resize-none font-bold text-[13px] sm:text-sm leading-snug tracking-[0.01em] ${style.textClass} placeholder:opacity-55`}
+                              className={`w-full min-w-[6rem] bg-transparent border-0 outline-none focus:outline-none focus:ring-0 p-0 resize-none font-bold leading-snug tracking-[0.01em] ${style.textClass} placeholder:opacity-55`}
                             />
                           ) : (
-                            <span className="block whitespace-pre-wrap break-words">
+                            <span className="block w-full whitespace-pre-wrap break-words">
                               {badge.text || 'Ketik catatan...'}
                             </span>
                           )}
@@ -1635,6 +1800,32 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                               className="absolute -top-2.5 -right-2.5 w-5.5 h-5.5 rounded-full bg-slate-900 hover:bg-[#DC2626] text-white border border-white flex items-center justify-center shadow-sm"
                             >
                               <X className="w-3 h-3" />
+                            </button>
+                          )}
+
+                          {canInteract && (isSelected || isEditing) && (
+                            <button
+                              type="button"
+                              data-badge-resize="true"
+                              aria-label="Ubah ukuran badge teks"
+                              title="Tarik untuk mengubah ukuran badge"
+                              onPointerDown={(e) => handleBadgeResizeStart(e, badge)}
+                              onPointerMove={handleBadgeResizeMove}
+                              onPointerUp={handleBadgeResizeEnd}
+                              onPointerCancel={handleBadgeResizeEnd}
+                              className="absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#0F766E] hover:bg-[#115E59] text-white border-2 border-white flex items-center justify-center shadow-md cursor-nwse-resize touch-none"
+                            >
+                              <svg
+                                viewBox="0 0 12 12"
+                                className="w-3 h-3 pointer-events-none"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                strokeLinecap="round"
+                              >
+                                <path d="M9.5 3.5L3.5 9.5" />
+                                <path d="M9.5 7L7 9.5" />
+                              </svg>
                             </button>
                           )}
                         </div>
