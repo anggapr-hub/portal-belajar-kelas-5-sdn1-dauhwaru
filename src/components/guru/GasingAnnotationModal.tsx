@@ -722,23 +722,72 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
 
     if (nilaiGuru.trim() !== '') {
       ctx.save();
-      const boxW = Math.round(184 * exportScale);
-      const boxH = Math.round(74 * exportScale);
-      const boxX = exportWidth - boxW - Math.round(24 * exportScale);
-      const boxY = Math.round(22 * exportScale);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-      ctx.strokeStyle = '#DC2626';
-      ctx.lineWidth = Math.max(2.5, Math.round(4 * exportScale));
+      const isStar100 = showStar100Badge;
+      const stampScoreText = nilaiGuru.trim();
+      const unit = exportWidth / 1080;
+      const padX = Math.max(16, Math.round(24 * unit));
+      const labelFontPx = Math.max(14, Math.round(22 * unit));
+      const scoreFontPx = Math.max(40, Math.round(70 * unit));
+      const outerR = Math.max(14, Math.round(24 * unit));
+      const innerR = outerR * 0.46;
+      const starGap = Math.max(8, Math.round(14 * unit));
+      const marginEdge = Math.max(16, Math.round(28 * unit));
+
+      ctx.font = `800 ${scoreFontPx}px monospace`;
+      const scoreTextWidth = ctx.measureText(stampScoreText).width;
+      ctx.font = `800 ${labelFontPx}px sans-serif`;
+      const labelTextWidth = ctx.measureText('NILAI GURU').width;
+
+      const contentWidth = isStar100
+        ? Math.max(labelTextWidth, scoreTextWidth + starGap + outerR * 2)
+        : Math.max(labelTextWidth, scoreTextWidth);
+      const minBoxW = Math.round((isStar100 ? 228 : 194) * unit);
+      const boxW = Math.min(
+        exportWidth - marginEdge * 2,
+        Math.max(minBoxW, Math.ceil(contentWidth + padX * 2))
+      );
+      const boxH = Math.max(96, Math.round(152 * unit));
+      const boxX = Math.max(marginEdge, exportWidth - boxW - marginEdge);
+      const boxY = marginEdge;
+
+      ctx.fillStyle = isStar100 ? 'rgba(255, 251, 235, 0.98)' : 'rgba(255, 255, 255, 0.97)';
+      ctx.strokeStyle = isStar100 ? '#D97706' : '#DC2626';
+      ctx.lineWidth = Math.max(4, Math.round(7 * unit));
       ctx.beginPath();
-      ctx.roundRect(boxX, boxY, boxW, boxH, Math.round(14 * exportScale));
+      ctx.roundRect(boxX, boxY, boxW, boxH, Math.max(12, Math.round(20 * unit)));
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#DC2626';
-      ctx.font = `bold ${Math.max(13, Math.round(18 * exportScale))}px sans-serif`;
-      ctx.fillText('NILAI GURU', boxX + Math.round(20 * exportScale), boxY + Math.round(28 * exportScale));
-      ctx.font = `bold ${Math.max(22, Math.round(34 * exportScale))}px monospace`;
-      ctx.fillText(nilaiGuru.trim(), boxX + Math.round(20 * exportScale), boxY + Math.round(62 * exportScale));
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = isStar100 ? '#78350F' : '#B91C1C';
+      ctx.font = `800 ${labelFontPx}px sans-serif`;
+      ctx.fillText('NILAI GURU', boxX + padX, boxY + Math.round(42 * unit));
+
+      ctx.fillStyle = isStar100 ? '#92400E' : '#DC2626';
+      ctx.font = `800 ${scoreFontPx}px monospace`;
+      const scoreX = boxX + padX;
+      const scoreY = boxY + Math.round(120 * unit);
+      ctx.fillText(stampScoreText, scoreX, scoreY);
+
+      if (isStar100) {
+        const starCx = scoreX + scoreTextWidth + starGap + outerR;
+        const starCy = boxY + Math.round(96 * unit);
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+          const r = i % 2 === 0 ? outerR : innerR;
+          const sx = starCx + Math.cos(angle) * r;
+          const sy = starCy + Math.sin(angle) * r;
+          if (i === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#F59E0B';
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.8, 2.8 * unit);
+        ctx.strokeStyle = '#92400E';
+        ctx.stroke();
+      }
       ctx.restore();
     }
 

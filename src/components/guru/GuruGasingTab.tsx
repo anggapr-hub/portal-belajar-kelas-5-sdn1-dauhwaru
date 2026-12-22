@@ -711,16 +711,16 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                             <div>
                               {hasGasingStar100(item) ? (
                                 <span
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FEF3C7] border border-[#F59E0B] font-mono font-bold text-[#92400E] tabular-nums"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#FEF3C7] border-2 border-[#D97706] text-sm font-mono font-extrabold text-[#78350F] tabular-nums whitespace-nowrap shrink-0 shadow-xs"
                                   title="Nilai 100 ⭐ (Benar semua termasuk soal tantangan)"
                                 >
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#D97706]" />
+                                  <CheckCircle2 className="w-4 h-4 text-[#B45309] shrink-0" />
                                   <span>100 ⭐</span>
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 font-mono font-bold text-[#047857] tabular-nums">
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  {item.Nilai_Guru}
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-[#ECFDF5] border border-[#10B981] text-sm font-mono font-extrabold text-[#065F46] tabular-nums whitespace-nowrap shrink-0">
+                                  <CheckCircle2 className="w-4 h-4 text-[#047857] shrink-0" />
+                                  <span>{item.Nilai_Guru}</span>
                                 </span>
                               )}
                               {item.Catatan_Guru && (

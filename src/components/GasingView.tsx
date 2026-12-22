@@ -842,22 +842,22 @@ export const GasingView: React.FC<GasingViewProps> = ({
                                 const isStar100 = hasGasingStar100(item);
                                 return (
                                   <div
-                                    className={`px-3 py-1.5 rounded-xl border ${
+                                    className={`px-4 py-2.5 rounded-2xl border-2 text-center min-w-[6.75rem] shadow-xs whitespace-nowrap ${
                                       isStar100
-                                        ? 'bg-[#FEF3C7] border-[#F59E0B]'
-                                        : 'bg-[#ECFDF5] border-[#A7F3D0]'
+                                        ? 'bg-[#FEF3C7] border-[#D97706]'
+                                        : 'bg-[#ECFDF5] border-[#059669]'
                                     }`}
                                   >
                                     <p
-                                      className={`text-[11px] font-semibold ${
-                                        isStar100 ? 'text-[#92400E]' : 'text-[#047857]'
+                                      className={`text-[11px] font-extrabold uppercase tracking-wide ${
+                                        isStar100 ? 'text-[#78350F]' : 'text-[#065F46]'
                                       }`}
                                     >
                                       Nilai Guru
                                     </p>
                                     <p
-                                      className={`text-2xl font-bold font-mono tabular-nums leading-none mt-0.5 ${
-                                        isStar100 ? 'text-[#92400E]' : 'text-[#047857]'
+                                      className={`text-2xl sm:text-[1.75rem] font-extrabold font-mono tabular-nums leading-none mt-1 whitespace-nowrap ${
+                                        isStar100 ? 'text-[#78350F]' : 'text-[#065F46]'
                                       }`}
                                     >
                                       {isStar100 ? '100 ⭐' : nilaiStr}
