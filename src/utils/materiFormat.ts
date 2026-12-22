@@ -1,0 +1,510 @@
+export interface MateriSubSection {
+  id: string;
+  title: string;
+  content: string;
+}
+
+export interface ParsedMateriSections {
+  introText: string;
+  sections: MateriSubSection[];
+  source: 'explicit' | 'numbered' | 'none';
+}
+
+export interface FormatPasteResult {
+  formatted: string;
+  changed: boolean;
+  stats: {
+    headingsBolded: number;
+    bulletsTidied: number;
+    lettersTidied: number;
+    paragraphsSpaced: number;
+  };
+}
+
+const IMAGE_LINE_RE = /^(?:!\[[^\]]*\]\([^)\s]+\)|<img\b[^>]*>)$/i;
+const IMAGE_TOKEN_RE = /!\[([^\]]*)\]\([^)]+\)|<img\b[^>]*>/gi;
+
+// Matches explicit markdown headings created by Sub-Bagian mode: "## Judul" or "### Judul"
+const EXPLICIT_HEADING_RE = /^#{2,3}\s+(.+?)\s*$/;
+
+// Matches numbered/roman/alpha headings like "1. Pengertian", "**1. Pengertian**", "A. Tujuan", "I. Pendahuluan"
+const BOLD_HEADING_WRAPPER_RE = /^\*\*(.+?)\*\*$/;
+const NUMBERED_HEADING_BODY_RE = /^(?:(\d{1,2})|([IVX]{1,4})|([A-Z]))\.\s+(.+)$/;
+
+// Matches bullet markers at start of line (avoid matching "**bold**"!)
+const BULLET_LINE_RE = /^[ \t]*(?:[•·▪◦‣▸–—]|-(?=\s)|(?:\*(?!\*)(?=\s)))\s*(.+)$/;
+
+// Matches lettered list items a. - h. or a) - h) (case-insensitive)
+const LETTER_LIST_RE = /^[ \t]*([a-hA-H])[.)]\s+(.+)$/;
+
+// Matches inline numbered list items inside content like "1) ..."
+const NUMBERED_PAREN_LIST_RE = /^[ \t]*(\d{1,2})\)\s+(.+)$/;
+
+let sectionSeq = 0;
+export function createMateriSectionId(): string {
+  sectionSeq += 1;
+  return `sec-${Date.now().toString(36)}-${sectionSeq}`;
+}
+
+/**
+ * Unwraps a standalone `**...**` bold heading line so detection logic stays uniform.
+ */
+function unwrapBoldLine(line: string): { inner: string; wasBold: boolean } {
+  const trimmed = line.trim();
+  const match = trimmed.match(BOLD_HEADING_WRAPPER_RE);
+  if (match && !match[1].includes('**')) {
+    return { inner: match[1].trim(), wasBold: true };
+  }
+  return { inner: trimmed, wasBold: false };
+}
+
+/**
+ * Determines whether a standalone line looks like a numbered section heading
+ * (e.g., "1. Pengertian Ekosistem", "2. Komponen Biotik", "**1. Pengertian**").
+ * Guards against misclassifying long body sentences or lowercase option lines.
+ */
+export function isNumberedHeadingLine(rawLine: string, allowAlphaPrefix = false): boolean {
+  const trimmed = rawLine.trim();
+  if (!trimmed || trimmed.length > 95) return false;
+  if (IMAGE_LINE_RE.test(trimmed)) return false;
+
+  const { inner, wasBold } = unwrapBoldLine(trimmed);
+  if (!inner || inner.length > 92) return false;
+
+  const m = inner.match(NUMBERED_HEADING_BODY_RE);
+  if (!m) return false;
+
+  const isAlpha = Boolean(m[3]);
+  if (isAlpha && !allowAlphaPrefix && !wasBold) {
+    // Only treat single capital letter A./B. as heading if bolded or caller explicitly allows
+    return false;
+  }
+
+  const rest = m[4].trim();
+  if (!rest) return false;
+
+  // Reject lines ending with sentence continuation punctuation
+  if (/[,;:]$/.test(rest)) return false;
+
+  // If already bolded, accept confidently
+  if (wasBold) return true;
+
+  // Reject lowercase start (usually option/list text, not a heading)
+  if (!/^[A-Z0-9"'(]/.test(rest)) return false;
+
+  // Reject obvious full-sentence lines ending in a period if long (> 6 words)
+  const wordCount = rest.split(/\s+/).filter(Boolean).length;
+  if (/\.$/.test(rest) && wordCount > 6) return false;
+
+  // Headings are concise (typically <= 12 words)
+  return wordCount <= 12;
+}
+
+/**
+ * Strips formatting markers (`## `, `**`) and inline image markup for crisp card previews.
+ */
+export function stripMateriFormattingForPreview(rawContent?: string): string {
+  return String(rawContent || '')
+    .replace(IMAGE_TOKEN_RE, (_m, alt?: string) => (alt ? ` ${alt} ` : ' '))
+    .replace(/^#{1,4}\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Auto-formats pasted text without changing the wording or removing embedded images:
+ * - Bolds numbered section headings (e.g. "1. Pengertian" -> "**1. Pengertian**")
+ * - Adds breathing room between paragraphs and around headings
+ * - Tidies bullets ("•", "–", "*", "-") to consistent "- "
+ * - Tidies lettered lists ("a)", "a.", "b)", ...) to consistent "a. "
+ */
+export function formatPastedMateri(rawInput: string): FormatPasteResult {
+  const original = String(rawInput || '');
+  const normalized = original.replace(/\r\n?/g, '\n');
+  const rawLines = normalized.split('\n');
+
+  let headingsBolded = 0;
+  let bulletsTidied = 0;
+  let lettersTidied = 0;
+
+  type LineKind = 'blank' | 'explicitHeading' | 'heading' | 'bullet' | 'letter' | 'numParen' | 'image' | 'text';
+  const classified: Array<{ kind: LineKind; text: string }> = [];
+
+  for (const rawLine of rawLines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      classified.push({ kind: 'blank', text: '' });
+      continue;
+    }
+
+    if (IMAGE_LINE_RE.test(trimmed)) {
+      classified.push({ kind: 'image', text: trimmed });
+      continue;
+    }
+
+    // Explicit markdown heading (## or ###) — preserve as-is
+    if (EXPLICIT_HEADING_RE.test(trimmed)) {
+      const cleaned = trimmed.replace(/\s+/g, ' ');
+      classified.push({ kind: 'explicitHeading', text: cleaned });
+      continue;
+    }
+
+    // Numbered heading (already bold or plain)
+    if (isNumberedHeadingLine(trimmed, true)) {
+      const { inner, wasBold } = unwrapBoldLine(trimmed);
+      const tidyInner = inner.replace(/\s+/g, ' ');
+      if (!wasBold) {
+        headingsBolded += 1;
+      }
+      classified.push({ kind: 'heading', text: `**${tidyInner}**` });
+      continue;
+    }
+
+    // Lettered list item a-h (checked before bullet)
+    const letterMatch = trimmed.match(LETTER_LIST_RE);
+    if (letterMatch) {
+      const letter = letterMatch[1];
+      const body = letterMatch[2].trim();
+      const target = `${letter}. ${body}`;
+      if (trimmed !== target) {
+        lettersTidied += 1;
+      }
+      classified.push({ kind: 'letter', text: target });
+      continue;
+    }
+
+    // Bullet item
+    const bulletMatch = trimmed.match(BULLET_LINE_RE);
+    if (bulletMatch) {
+      const body = bulletMatch[1].trim();
+      const target = `- ${body}`;
+      if (trimmed !== target) {
+        bulletsTidied += 1;
+      }
+      classified.push({ kind: 'bullet', text: target });
+      continue;
+    }
+
+    // Inline numbered list item like "1) ..."
+    const numParenMatch = trimmed.match(NUMBERED_PAREN_LIST_RE);
+    if (numParenMatch) {
+      const target = `${numParenMatch[1]}. ${numParenMatch[2].trim()}`;
+      classified.push({ kind: 'numParen', text: target });
+      continue;
+    }
+
+    classified.push({ kind: 'text', text: trimmed });
+  }
+
+  const out: string[] = [];
+  let paragraphsSpaced = 0;
+
+  const isListKind = (k: LineKind) => k === 'bullet' || k === 'letter' || k === 'numParen';
+  const isHeadingKind = (k: LineKind) => k === 'explicitHeading' || k === 'heading';
+
+  for (let i = 0; i < classified.length; i += 1) {
+    const cur = classified[i];
+    if (cur.kind === 'blank') {
+      if (out.length > 0 && out[out.length - 1] !== '') {
+        out.push('');
+      }
+      continue;
+    }
+
+    const prevNonBlank = (() => {
+      for (let j = i - 1; j >= 0; j -= 1) {
+        if (classified[j].kind !== 'blank') return classified[j].kind;
+      }
+      return null;
+    })();
+
+    const hadBlankBefore = i > 0 && classified[i - 1].kind === 'blank';
+
+    if (out.length > 0 && out[out.length - 1] !== '' && prevNonBlank) {
+      const needBlank =
+        isHeadingKind(cur.kind) ||
+        isHeadingKind(prevNonBlank) ||
+        cur.kind === 'image' ||
+        prevNonBlank === 'image' ||
+        (isListKind(cur.kind) && !isListKind(prevNonBlank)) ||
+        (!isListKind(cur.kind) && isListKind(prevNonBlank)) ||
+        (cur.kind === 'text' && prevNonBlank === 'text' && cur.text.length > 40);
+
+      if (needBlank) {
+        out.push('');
+        if (!hadBlankBefore) {
+          paragraphsSpaced += 1;
+        }
+      }
+    }
+
+    out.push(cur.text);
+  }
+
+  // Trim trailing blanks
+  while (out.length > 0 && out[out.length - 1] === '') {
+    out.pop();
+  }
+
+  const formatted = out.join('\n');
+  return {
+    formatted,
+    changed: formatted !== original.replace(/\r\n?/g, '\n').trim(),
+    stats: {
+      headingsBolded,
+      bulletsTidied,
+      lettersTidied,
+      paragraphsSpaced,
+    },
+  };
+}
+
+/**
+ * Serializes an array of editable Sub-Bagian blocks into a backward-compatible
+ * string stored inside the existing `Isi_Materi` field.
+ */
+export function serializeMateriSubSections(sections: MateriSubSection[]): string {
+  const cleaned = sections
+    .map((s) => ({
+      title: s.title.trim(),
+      content: s.content.replace(/\r\n?/g, '\n').trim(),
+    }))
+    .filter((s) => s.title !== '' || s.content !== '');
+
+  if (cleaned.length === 0) return '';
+
+  return cleaned
+    .map((s, idx) => {
+      const heading = `## ${s.title || `Bagian ${idx + 1}`}`;
+      return s.content ? `${heading}\n\n${s.content}` : heading;
+    })
+    .join('\n\n');
+}
+
+/**
+ * Splits a saved `Isi_Materi` string into navigable sub-sections:
+ * 1) Explicit `## Judul` / `### Judul` headings (created by Sub-Bagian mode).
+ * 2) Auto-detected numbered headings (`1. Judul`, `2. Judul`, or `**1. Judul**`)
+ *    when at least 2 headings are present.
+ */
+export function parseMateriSubSections(rawContent?: string): ParsedMateriSections {
+  const raw = String(rawContent || '').replace(/\r\n?/g, '\n').trim();
+  if (!raw) {
+    return { introText: '', sections: [], source: 'none' };
+  }
+
+  const lines = raw.split('\n');
+
+  // Pass 1: Explicit markdown headings (## / ###)
+  const explicitIndices: Array<{ idx: number; title: string }> = [];
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+    const m = trimmed.match(EXPLICIT_HEADING_RE);
+    if (m && m[1].trim()) {
+      explicitIndices.push({ idx, title: m[1].replace(/^\*\*(.+)\*\*$/, '$1').trim() });
+    }
+  });
+
+  if (explicitIndices.length > 0) {
+    const introText = lines.slice(0, explicitIndices[0].idx).join('\n').trim();
+    const sections: MateriSubSection[] = explicitIndices.map((h, i) => {
+      const endIdx = i + 1 < explicitIndices.length ? explicitIndices[i + 1].idx : lines.length;
+      const body = lines.slice(h.idx + 1, endIdx).join('\n').trim();
+      return {
+        id: `sec-exp-${i + 1}`,
+        title: h.title,
+        content: body,
+      };
+    });
+    return { introText, sections, source: 'explicit' };
+  }
+
+  // Pass 2: Auto-detect numbered headings (1., 2., 3., or **1. ...**)
+  const numberedIndices: Array<{ idx: number; title: string }> = [];
+  let inListBlock = false;
+  lines.forEach((line, idx) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      inListBlock = false;
+      return;
+    }
+    const { inner, wasBold } = unwrapBoldLine(trimmed);
+    const numMatch = inner.match(/^(\d{1,2})\.\s+(.+)$/);
+    const isRomanMatch = inner.match(/^([IVX]{1,4})\.\s+(.+)$/);
+
+    if (numMatch || isRomanMatch || (wasBold && NUMBERED_HEADING_BODY_RE.test(inner))) {
+      // Avoid grabbing numbered items right inside a tight list if they are short lowercase entries
+      const prevLine = idx > 0 ? lines[idx - 1].trim() : '';
+      const nextLine = idx + 1 < lines.length ? lines[idx + 1].trim() : '';
+      const looksLikeHeading =
+        wasBold ||
+        (isNumberedHeadingLine(trimmed, false) &&
+          (!inListBlock || prevLine === '' || nextLine === '' || nextLine.length > 0));
+
+      if (looksLikeHeading && isNumberedHeadingLine(trimmed, wasBold)) {
+        // Ensure it's not part of a tight 1./2./3. plain bullet list with no body text between items
+        numberedIndices.push({ idx, title: inner.replace(/\s+/g, ' ') });
+        inListBlock = false;
+        return;
+      }
+    }
+
+    if (BULLET_LINE_RE.test(trimmed) || LETTER_LIST_RE.test(trimmed)) {
+      inListBlock = true;
+    } else {
+      inListBlock = false;
+    }
+  });
+
+  // Require at least 2 numbered headings AND check they actually have content separating them
+  if (numberedIndices.length >= 2) {
+    const hasSubstantialBodies = numberedIndices.some((h, i) => {
+      const endIdx = i + 1 < numberedIndices.length ? numberedIndices[i + 1].idx : lines.length;
+      const body = lines.slice(h.idx + 1, endIdx).join('\n').trim();
+      return body.length > 0;
+    });
+
+    if (hasSubstantialBodies) {
+      const introText = lines.slice(0, numberedIndices[0].idx).join('\n').trim();
+      const sections: MateriSubSection[] = numberedIndices.map((h, i) => {
+        const endIdx = i + 1 < numberedIndices.length ? numberedIndices[i + 1].idx : lines.length;
+        const body = lines.slice(h.idx + 1, endIdx).join('\n').trim();
+        return {
+          id: `sec-num-${i + 1}`,
+          title: h.title,
+          content: body,
+        };
+      });
+      return { introText, sections, source: 'numbered' };
+    }
+  }
+
+  return { introText: raw, sections: [], source: 'none' };
+}
+
+export type RichTextGroup =
+  | { type: 'heading'; text: string }
+  | { type: 'paragraph'; text: string }
+  | { type: 'bullets'; items: string[] }
+  | { type: 'letters'; items: Array<{ label: string; text: string }> }
+  | { type: 'numbered'; items: Array<{ label: string; text: string }> };
+
+/**
+ * Splits a plain text chunk (without images) into typed display groups so
+ * headings, bullets (`- `), lettered lists (`a–e`), and paragraphs render with
+ * crisp hierarchy and clean mobile indentation.
+ */
+export function groupMateriTextLines(text: string): RichTextGroup[] {
+  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const groups: RichTextGroup[] = [];
+
+  let currentBullets: string[] = [];
+  let currentLetters: Array<{ label: string; text: string }> = [];
+  let currentNumbered: Array<{ label: string; text: string }> = [];
+  let currentPara: string[] = [];
+
+  const flushAll = () => {
+    if (currentPara.length > 0) {
+      groups.push({ type: 'paragraph', text: currentPara.join('\n') });
+      currentPara = [];
+    }
+    if (currentBullets.length > 0) {
+      groups.push({ type: 'bullets', items: currentBullets });
+      currentBullets = [];
+    }
+    if (currentLetters.length > 0) {
+      groups.push({ type: 'letters', items: currentLetters });
+      currentLetters = [];
+    }
+    if (currentNumbered.length > 0) {
+      groups.push({ type: 'numbered', items: currentNumbered });
+      currentNumbered = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushAll();
+      continue;
+    }
+
+    const explicitM = trimmed.match(EXPLICIT_HEADING_RE);
+    if (explicitM && explicitM[1].trim()) {
+      flushAll();
+      groups.push({
+        type: 'heading',
+        text: explicitM[1].replace(/^\*\*(.+)\*\*$/, '$1').trim(),
+      });
+      continue;
+    }
+
+    if (isNumberedHeadingLine(trimmed, false)) {
+      flushAll();
+      const { inner } = unwrapBoldLine(trimmed);
+      groups.push({ type: 'heading', text: inner });
+      continue;
+    }
+
+    const { inner: boldInner, wasBold } = unwrapBoldLine(trimmed);
+    if (wasBold && boldInner.length <= 100) {
+      flushAll();
+      groups.push({ type: 'heading', text: boldInner });
+      continue;
+    }
+
+    const letterM = trimmed.match(LETTER_LIST_RE);
+    if (letterM) {
+      if (currentBullets.length || currentNumbered.length || currentPara.length) flushAll();
+      currentLetters.push({ label: `${letterM[1]}.`, text: letterM[2].trim() });
+      continue;
+    }
+
+    const bulletM = trimmed.match(BULLET_LINE_RE);
+    if (bulletM) {
+      if (currentLetters.length || currentNumbered.length || currentPara.length) flushAll();
+      currentBullets.push(bulletM[1].trim());
+      continue;
+    }
+
+    const numParenM = trimmed.match(NUMBERED_PAREN_LIST_RE);
+    if (numParenM) {
+      if (currentLetters.length || currentBullets.length || currentPara.length) flushAll();
+      currentNumbered.push({ label: `${numParenM[1]}.`, text: numParenM[2].trim() });
+      continue;
+    }
+
+    if (currentLetters.length || currentBullets.length || currentNumbered.length) {
+      flushAll();
+    }
+    currentPara.push(trimmed);
+  }
+
+  flushAll();
+  return groups;
+}
+
+/**
+ * Splits a string on `**bold**` spans into safe plain segments (no raw HTML injection).
+ */
+export function splitInlineBold(text: string): Array<{ bold: boolean; text: string }> {
+  const result: Array<{ bold: boolean; text: string }> = [];
+  const re = /\*\*([^*]+)\*\*/g;
+  let lastIndex = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > lastIndex) {
+      result.push({ bold: false, text: text.slice(lastIndex, m.index) });
+    }
+    result.push({ bold: true, text: m[1] });
+    lastIndex = m.index + m[0].length;
+  }
+
+  if (lastIndex < text.length) {
+    result.push({ bold: false, text: text.slice(lastIndex) });
+  }
+
+  return result;
+}

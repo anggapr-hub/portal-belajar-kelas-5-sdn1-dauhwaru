@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
+  ChevronLeft,
   ChevronRight,
   ExternalLink,
   Eye,
@@ -23,7 +24,13 @@ import {
   toDrivePreviewUrl,
 } from '../services/gasApi';
 import { MateriItem } from '../types';
-import { parseMateriRichBlocks, stripMateriImageMarkup } from '../utils/materiDocxParser';
+import { parseMateriRichBlocks } from '../utils/materiDocxParser';
+import {
+  groupMateriTextLines,
+  parseMateriSubSections,
+  splitInlineBold,
+  stripMateriFormattingForPreview,
+} from '../utils/materiFormat';
 
 interface RuangBelajarViewProps {
   materi: MateriItem[];
@@ -55,6 +62,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMateri, setSelectedMateri] = useState<MateriItem | null>(null);
   const [showDocPreview, setShowDocPreview] = useState(false);
+  const [activeSectionTab, setActiveSectionTab] = useState<string>('ALL');
   const [loadingDirect, setLoadingDirect] = useState(false);
 
   const mapelChips = useMemo(() => {
@@ -119,7 +127,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
       }
       if (q) {
         const topikText = item.Bab_Topik || item.Topik || '';
-        const hay = `${item.Judul_Materi} ${topikText} ${item.Ringkasan_Materi} ${stripMateriImageMarkup(item.Isi_Materi)} ${item.ID_Materi}`.toLowerCase();
+        const hay = `${item.Judul_Materi} ${topikText} ${item.Ringkasan_Materi} ${stripMateriFormattingForPreview(item.Isi_Materi)} ${item.ID_Materi}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -129,10 +137,149 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
   const selectedVideoUrl = selectedMateri?.Link_Video_Youtube || selectedMateri?.Video_URL || '';
   const selectedDocUrl = selectedMateri?.Link_Dokumen_Drive || selectedMateri?.Dokumen_URL || '';
   const embedUrl = extractYouTubeEmbedUrl(selectedVideoUrl);
-  const selectedMateriBlocks = useMemo(
-    () => (selectedMateri ? parseMateriRichBlocks(selectedMateri.Isi_Materi) : []),
+  const selectedMateriSections = useMemo(
+    () => (selectedMateri ? parseMateriSubSections(selectedMateri.Isi_Materi) : { introText: '', sections: [], source: 'none' as const }),
     [selectedMateri]
   );
+  const hasTabbedSections =
+    selectedMateriSections.sections.length >= 2 ||
+    (selectedMateriSections.source === 'explicit' && selectedMateriSections.sections.length >= 1);
+  const readableSectionItems = useMemo(() => {
+    if (!hasTabbedSections) return [];
+    const list: Array<{ id: string; title: string; content: string; isIntro?: boolean }> = [];
+    if (selectedMateriSections.introText.trim()) {
+      list.push({
+        id: 'sec-intro',
+        title: 'Pendahuluan',
+        content: selectedMateriSections.introText.trim(),
+        isIntro: true,
+      });
+    }
+    selectedMateriSections.sections.forEach((sec) => {
+      list.push({ id: sec.id, title: sec.title, content: sec.content });
+    });
+    return list;
+  }, [hasTabbedSections, selectedMateriSections]);
+
+  const renderInlineBold = (text: string) =>
+    splitInlineBold(text).map((seg, i) =>
+      seg.bold ? (
+        <strong key={i} className="font-bold text-slate-900">
+          {seg.text}
+        </strong>
+      ) : (
+        <React.Fragment key={i}>{seg.text}</React.Fragment>
+      )
+    );
+
+  const renderFormattedContent = (rawContent: string, keyPrefix: string) => {
+    const blocks = parseMateriRichBlocks(rawContent);
+    if (blocks.length === 0) {
+      return (
+        <p className="text-sm sm:text-base text-slate-600 leading-relaxed italic">
+          Belum ada uraian pada bagian ini.
+        </p>
+      );
+    }
+    return (
+      <div className="space-y-4">
+        {blocks.map((blk, idx) => {
+          if (blk.type === 'heading' && blk.text) {
+            return (
+              <h4
+                key={`${keyPrefix}-h-${idx}`}
+                className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-2 first:pt-0 pb-1 border-b border-slate-100"
+              >
+                {renderInlineBold(blk.text.replace(/^\*\*(.+)\*\*$/, '$1'))}
+              </h4>
+            );
+          }
+          if (blk.type === 'image' && blk.dataUrl) {
+            return (
+              <figure
+                key={`${keyPrefix}-img-${idx}`}
+                className="my-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4 text-center"
+              >
+                <img
+                  src={blk.dataUrl}
+                  alt={blk.caption || `Gambar ${blk.imageIndex || idx + 1}`}
+                  loading="lazy"
+                  className="max-w-full max-h-[420px] w-auto mx-auto rounded-xl border border-slate-200 bg-white object-contain"
+                />
+                {blk.caption && (
+                  <figcaption className="mt-2.5 text-xs sm:text-sm font-medium text-slate-600">
+                    {blk.caption}
+                  </figcaption>
+                )}
+              </figure>
+            );
+          }
+          if (blk.text) {
+            const groups = groupMateriTextLines(blk.text);
+            return (
+              <div key={`${keyPrefix}-g-${idx}`} className="space-y-3.5">
+                {groups.map((grp, gIdx) => {
+                  if (grp.type === 'heading') {
+                    return (
+                      <h4
+                        key={`${keyPrefix}-gh-${idx}-${gIdx}`}
+                        className="text-[15px] sm:text-base font-bold text-[#0F172A] pt-2 first:pt-0 pb-1 border-b border-slate-100"
+                      >
+                        {grp.text}
+                      </h4>
+                    );
+                  }
+                  if (grp.type === 'bullets') {
+                    return (
+                      <ul
+                        key={`${keyPrefix}-ul-${idx}-${gIdx}`}
+                        className="list-disc pl-5 sm:pl-6 space-y-2 text-[15px] sm:text-base text-slate-700 leading-[1.7]"
+                      >
+                        {grp.items.map((item, liIdx) => (
+                          <li key={liIdx} className="pl-0.5">
+                            {renderInlineBold(item)}
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  }
+                  if (grp.type === 'letters' || grp.type === 'numbered') {
+                    return (
+                      <div
+                        key={`${keyPrefix}-ol-${idx}-${gIdx}`}
+                        className="pl-2 sm:pl-4 space-y-2.5"
+                      >
+                        {grp.items.map((item, liIdx) => (
+                          <div
+                            key={liIdx}
+                            className="flex items-start gap-2.5 text-[15px] sm:text-base text-slate-700 leading-[1.7]"
+                          >
+                            <span className="min-w-[1.35rem] font-bold text-[#0F766E] shrink-0">
+                              {item.label}
+                            </span>
+                            <span className="min-w-0 flex-1">{renderInlineBold(item.text)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  }
+                  return (
+                    <p
+                      key={`${keyPrefix}-p-${idx}-${gIdx}`}
+                      className="text-[15px] sm:text-base text-slate-700 leading-[1.75] whitespace-pre-line"
+                    >
+                      {renderInlineBold(grp.text)}
+                    </p>
+                  );
+                })}
+              </div>
+            );
+          }
+          return null;
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -284,7 +431,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
 
                   <p className="text-xs sm:text-sm text-[#475569] line-clamp-2 leading-relaxed mb-4">
                     {item.Ringkasan_Materi ||
-                      stripMateriImageMarkup(item.Isi_Materi) ||
+                      stripMateriFormattingForPreview(item.Isi_Materi) ||
                       'Klik Baca Materi untuk membuka isi.'}
                   </p>
                 </div>
@@ -309,6 +456,7 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                     type="button"
                     onClick={() => {
                       setShowDocPreview(false);
+                      setActiveSectionTab('ALL');
                       setSelectedMateri(item);
                     }}
                     className="btn-depth inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#0F766E] hover:bg-[#115E59] border border-transparent whitespace-nowrap shrink-0"
@@ -380,61 +528,126 @@ export const RuangBelajarView: React.FC<RuangBelajarViewProps> = ({
                 </section>
               )}
 
-              <section>
-                <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
-                  Isi Materi
-                </h3>
-                <div className="space-y-4">
-                  {selectedMateriBlocks.length === 0 ? (
-                    <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-                      Belum ada uraian isi materi.
-                    </p>
-                  ) : (
-                    selectedMateriBlocks.map((blk, idx) => {
-                      if (blk.type === 'heading' && blk.text) {
-                        return (
-                          <h4
-                            key={`blk-h-${idx}`}
-                            className="text-base sm:text-lg font-bold text-slate-900 pt-2 first:pt-0"
-                          >
-                            {blk.text}
-                          </h4>
-                        );
-                      }
-                      if (blk.type === 'image' && blk.dataUrl) {
-                        return (
-                          <figure
-                            key={`blk-img-${idx}`}
-                            className="my-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4 text-center"
-                          >
-                            <img
-                              src={blk.dataUrl}
-                              alt={blk.caption || `Gambar ${blk.imageIndex || idx + 1}`}
-                              loading="lazy"
-                              className="max-w-full max-h-[420px] w-auto mx-auto rounded-xl border border-slate-200 bg-white object-contain"
-                            />
-                            {blk.caption && (
-                              <figcaption className="mt-2.5 text-xs sm:text-sm font-medium text-slate-600">
-                                {blk.caption}
-                              </figcaption>
-                            )}
-                          </figure>
-                        );
-                      }
-                      if (blk.text) {
-                        return (
-                          <p
-                            key={`blk-p-${idx}`}
-                            className="text-sm sm:text-base text-slate-700 leading-relaxed whitespace-pre-line"
-                          >
-                            {blk.text}
-                          </p>
-                        );
-                      }
-                      return null;
-                    })
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    Isi Materi
+                  </h3>
+                  {hasTabbedSections && (
+                    <span className="text-[11px] font-semibold text-[#0F766E]">
+                      {readableSectionItems.length} bagian bacaan
+                    </span>
                   )}
                 </div>
+
+                {hasTabbedSections && readableSectionItems.length > 0 && (
+                  <nav
+                    aria-label="Navigasi sub-bagian materi"
+                    className="flex flex-wrap items-center gap-2 pb-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveSectionTab('ALL')}
+                      aria-pressed={activeSectionTab === 'ALL'}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap ${
+                        activeSectionTab === 'ALL'
+                          ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-[#ECFDF5] hover:border-[#A7F3D0] hover:text-[#047857]'
+                      }`}
+                    >
+                      Semua Bagian
+                    </button>
+                    {readableSectionItems.map((sec) => {
+                      const isActive = activeSectionTab === sec.id;
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          onClick={() => setActiveSectionTab(sec.id)}
+                          aria-pressed={isActive}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors max-w-full truncate ${
+                            isActive
+                              ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-[#ECFDF5] hover:border-[#A7F3D0] hover:text-[#047857]'
+                          }`}
+                        >
+                          {sec.title}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                )}
+
+                {hasTabbedSections && readableSectionItems.length > 0 ? (
+                  (() => {
+                    const visibleSections =
+                      activeSectionTab === 'ALL'
+                        ? readableSectionItems
+                        : readableSectionItems.filter((s) => s.id === activeSectionTab);
+                    const activeIdx =
+                      activeSectionTab === 'ALL'
+                        ? -1
+                        : readableSectionItems.findIndex((s) => s.id === activeSectionTab);
+                    return (
+                      <div className="space-y-5">
+                        {visibleSections.map((sec, idx) => (
+                          <article
+                            key={sec.id}
+                            className="rounded-2xl border border-slate-200/90 bg-slate-50/40 p-4 sm:p-5 space-y-3.5"
+                          >
+                            <div className="flex items-start gap-2.5 pb-2.5 border-b border-slate-200/80">
+                              <span className="w-1.5 self-stretch rounded-full bg-[#0F766E] shrink-0" />
+                              <h4 className="text-base sm:text-lg font-bold text-[#0F172A] leading-snug">
+                                {sec.title}
+                              </h4>
+                            </div>
+                            {renderFormattedContent(sec.content, `sec-${sec.id}-${idx}`)}
+                          </article>
+                        ))}
+
+                        {activeIdx !== -1 && readableSectionItems.length > 1 && (
+                          <div className="flex items-center justify-between gap-3 pt-1">
+                            <button
+                              type="button"
+                              disabled={activeIdx === 0}
+                              onClick={() =>
+                                setActiveSectionTab(readableSectionItems[activeIdx - 1].id)
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
+                            >
+                              <ChevronLeft className="w-4 h-4" />
+                              <span>Sebelumnya</span>
+                            </button>
+                            <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                              {activeIdx + 1} / {readableSectionItems.length}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={activeIdx === readableSectionItems.length - 1}
+                              onClick={() =>
+                                setActiveSectionTab(readableSectionItems[activeIdx + 1].id)
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-40"
+                            >
+                              <span>Berikutnya</span>
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div className="space-y-4">
+                    {selectedMateri.Isi_Materi.trim() ? (
+                      renderFormattedContent(selectedMateri.Isi_Materi, 'full')
+                    ) : (
+                      <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
+                        Belum ada uraian isi materi.
+                      </p>
+                    )}
+                  </div>
+                )}
               </section>
 
               {selectedVideoUrl && (

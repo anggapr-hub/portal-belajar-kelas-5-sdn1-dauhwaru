@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -9,8 +11,10 @@ import {
   FileQuestion,
   FileText,
   Image as ImageIcon,
+  Layers,
   PauseCircle,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -74,8 +78,15 @@ import {
   parseMateriDocxFile,
   parseMateriRichBlocks,
   serializeMateriBlocksToPlainText,
-  stripMateriImageMarkup,
 } from '../../utils/materiDocxParser';
+import {
+  createMateriSectionId,
+  formatPastedMateri,
+  MateriSubSection,
+  parseMateriSubSections,
+  serializeMateriSubSections,
+  stripMateriFormattingForPreview,
+} from '../../utils/materiFormat';
 import { DriveImage } from '../DriveImage';
 import { GuruBulkImportSoalModal } from './GuruBulkImportSoalModal';
 import { GuruExportSoalModal } from './GuruExportSoalModal';
@@ -172,6 +183,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [togglingMateriId, setTogglingMateriId] = useState<string | null>(null);
   const [parsingMateriDocx, setParsingMateriDocx] = useState(false);
   const [materiDocxPreview, setMateriDocxPreview] = useState<MateriDocxParseResult | null>(null);
+  const [materiInputMode, setMateriInputMode] = useState<'paste' | 'sections'>('paste');
+  const [materiSubSections, setMateriSubSections] = useState<MateriSubSection[]>(() => [
+    { id: createMateriSectionId(), title: '', content: '' },
+  ]);
   const materiFormRef = useRef<HTMLFormElement>(null);
 
   // Soal Form State
@@ -408,6 +423,98 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
     });
     setMateriFile(null);
     setMateriDocxPreview(null);
+    setMateriInputMode('paste');
+    setMateriSubSections([{ id: createMateriSectionId(), title: '', content: '' }]);
+  };
+
+  const handleSwitchMateriInputMode = (nextMode: 'paste' | 'sections') => {
+    if (nextMode === materiInputMode) return;
+    if (nextMode === 'sections') {
+      const parsed = parseMateriSubSections(materiForm.Isi_Materi);
+      if (parsed.sections.length > 0) {
+        const nextList: MateriSubSection[] = [];
+        if (parsed.introText.trim()) {
+          nextList.push({
+            id: createMateriSectionId(),
+            title: 'Pendahuluan',
+            content: parsed.introText.trim(),
+          });
+        }
+        parsed.sections.forEach((s) => {
+          nextList.push({
+            id: createMateriSectionId(),
+            title: s.title,
+            content: s.content,
+          });
+        });
+        setMateriSubSections(nextList);
+      } else {
+        setMateriSubSections([
+          {
+            id: createMateriSectionId(),
+            title: '',
+            content: materiForm.Isi_Materi.trim(),
+          },
+        ]);
+      }
+      setMateriInputMode('sections');
+    } else {
+      const merged = serializeMateriSubSections(materiSubSections);
+      setMateriForm((prev) => ({ ...prev, Isi_Materi: merged }));
+      setMateriInputMode('paste');
+    }
+  };
+
+  const handleFormatPasteMateri = () => {
+    const raw = materiForm.Isi_Materi;
+    if (!raw.trim()) {
+      onNotify('warning', 'Isi materi masih kosong', 'Tempel teks materi terlebih dahulu sebelum dirapikan.');
+      return;
+    }
+    const result = formatPastedMateri(raw);
+    setMateriForm((prev) => ({ ...prev, Isi_Materi: result.formatted }));
+    if (result.changed) {
+      const parts: string[] = [];
+      if (result.stats.headingsBolded > 0) parts.push(`${result.stats.headingsBolded} heading ditebalkan`);
+      if (result.stats.paragraphsSpaced > 0) parts.push(`${result.stats.paragraphsSpaced} spasi paragraf`);
+      if (result.stats.bulletsTidied > 0) parts.push(`${result.stats.bulletsTidied} bullet`);
+      if (result.stats.lettersTidied > 0) parts.push(`${result.stats.lettersTidied} daftar a–e`);
+      onNotify(
+        'success',
+        'Format paste dirapikan',
+        parts.length > 0 ? parts.join(' · ') : 'Struktur spasi dan baris sudah rapi.'
+      );
+    } else {
+      onNotify('info', 'Format sudah rapi', 'Tidak ada perubahan tambahan yang diperlukan.');
+    }
+  };
+
+  const handleFormatSectionContent = (sectionId: string) => {
+    const target = materiSubSections.find((s) => s.id === sectionId);
+    if (!target || !target.content.trim()) {
+      onNotify('warning', 'Isi sub-bagian kosong', 'Isi teks sub-bagian terlebih dahulu.');
+      return;
+    }
+    const result = formatPastedMateri(target.content);
+    setMateriSubSections((prev) =>
+      prev.map((s) => (s.id === sectionId ? { ...s, content: result.formatted } : s))
+    );
+    onNotify(
+      result.changed ? 'success' : 'info',
+      result.changed ? 'Isi sub-bagian dirapikan' : 'Format sudah rapi',
+      result.changed ? 'Heading bernomor, paragraf, bullet, dan daftar a–e telah disesuaikan.' : undefined
+    );
+  };
+
+  const handleMoveSubSection = (index: number, direction: -1 | 1) => {
+    setMateriSubSections((prev) => {
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(targetIndex, 0, moved);
+      return copy;
+    });
   };
 
   const handleDownloadMasterMateriDocx = async () => {
@@ -587,7 +694,10 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       }
 
       const resolveFinalIsiMateri = (): string => {
-        const currentText = materiForm.Isi_Materi.trim();
+        const currentText =
+          materiInputMode === 'sections'
+            ? serializeMateriSubSections(materiSubSections).trim()
+            : materiForm.Isi_Materi.trim();
         if (!materiDocxPreview) return currentText;
 
         const imgByIndex = new Map<number, { dataUrl: string; caption: string }>();
@@ -1965,15 +2075,182 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Isi Materi</label>
-              <textarea
-                rows={4}
-                value={materiForm.Isi_Materi}
-                onChange={(e) => setMateriForm({ ...materiForm, Isi_Materi: e.target.value })}
-                placeholder="Penjelasan lengkap materi..."
-                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg"
-              />
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-slate-700">Isi Materi</label>
+                <div
+                  role="tablist"
+                  aria-label="Mode input isi materi"
+                  className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={materiInputMode === 'paste'}
+                    onClick={() => handleSwitchMateriInputMode('paste')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      materiInputMode === 'paste'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <FileText className="w-3 h-3" />
+                    <span>Paste Teks</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={materiInputMode === 'sections'}
+                    onClick={() => handleSwitchMateriInputMode('sections')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      materiInputMode === 'sections'
+                        ? isGuruMapel
+                          ? 'bg-white text-[#0F766E] shadow-xs'
+                          : 'bg-white text-[#2563EB] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3" />
+                    <span>Sub-Bagian</span>
+                  </button>
+                </div>
+              </div>
+
+              {materiInputMode === 'paste' ? (
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500">
+                      Paste langsung atau pisah dengan heading 1., 2., 3.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleFormatPasteMateri}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors whitespace-nowrap ${
+                        isGuruMapel
+                          ? 'text-[#0F766E] bg-[#ECFDF5] border-[#A7F3D0] hover:bg-[#D1FAE5]'
+                          : 'text-[#2563EB] bg-[#EFF6FF] border-[#BFDBFE] hover:bg-[#DBEAFE]'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Rapikan Format Paste</span>
+                    </button>
+                  </div>
+                  <textarea
+                    rows={5}
+                    value={materiForm.Isi_Materi}
+                    onChange={(e) => setMateriForm({ ...materiForm, Isi_Materi: e.target.value })}
+                    placeholder="Penjelasan lengkap materi... (gunakan 1. Judul, 2. Judul untuk tab otomatis di siswa)"
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg leading-relaxed"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {materiSubSections.map((sec, idx) => (
+                    <div
+                      key={sec.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                            isGuruMapel
+                              ? 'bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]'
+                              : 'bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]'
+                          }`}
+                        >
+                          Bagian {idx + 1}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleFormatSectionContent(sec.id)}
+                            title="Rapikan isi sub-bagian ini"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>Rapikan</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveSubSection(idx, -1)}
+                            title="Pindah ke atas"
+                            className="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-white disabled:opacity-30"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === materiSubSections.length - 1}
+                            onClick={() => handleMoveSubSection(idx, 1)}
+                            title="Pindah ke bawah"
+                            className="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-white disabled:opacity-30"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          {materiSubSections.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMateriSubSections((prev) =>
+                                  prev.filter((item) => item.id !== sec.id)
+                                )
+                              }
+                              title="Hapus sub-bagian"
+                              className="p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={sec.title}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMateriSubSections((prev) =>
+                            prev.map((item) => (item.id === sec.id ? { ...item, title: val } : item))
+                          );
+                        }}
+                        placeholder={`Judul Sub-Bagian (contoh: ${idx + 1}. Pengertian)`}
+                        className="w-full px-3 py-1.5 text-sm font-semibold bg-white border border-slate-200 rounded-lg"
+                      />
+                      <textarea
+                        rows={3}
+                        value={sec.content}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMateriSubSections((prev) =>
+                            prev.map((item) =>
+                              item.id === sec.id ? { ...item, content: val } : item
+                            )
+                          );
+                        }}
+                        placeholder="Isi penjelasan sub-bagian (mendukung bullet - dan daftar a–e)..."
+                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg leading-relaxed"
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMateriSubSections((prev) => [
+                        ...prev,
+                        { id: createMateriSectionId(), title: '', content: '' },
+                      ])
+                    }
+                    className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-dashed text-xs font-bold transition-colors ${
+                      isGuruMapel
+                        ? 'border-[#0F766E]/45 text-[#0F766E] bg-[#F4F7F6] hover:bg-[#ECFDF5]'
+                        : 'border-[#2563EB]/45 text-[#2563EB] bg-[#F8FAFC] hover:bg-[#EFF6FF]'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Sub-Bagian</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div>
@@ -2081,7 +2358,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                       </p>
                       <h3 className="text-sm font-bold text-slate-900">{item.Judul_Materi}</h3>
                       <p className="text-xs text-slate-600 mt-1 line-clamp-2">
-                        {item.Ringkasan_Materi || stripMateriImageMarkup(item.Isi_Materi)}
+                        {item.Ringkasan_Materi || stripMateriFormattingForPreview(item.Isi_Materi)}
                       </p>
                     </div>
 
@@ -2140,16 +2417,46 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           } else {
                             setMateriDocxPreview(null);
                           }
+                          const editableIsi =
+                            embeddedImgs.length > 0
+                              ? serializeMateriBlocksToPlainText(parsedBlocks)
+                              : rawIsi;
+                          const parsedEditSections = parseMateriSubSections(editableIsi);
+                          if (parsedEditSections.source === 'explicit') {
+                            const editSecs: MateriSubSection[] = [];
+                            if (parsedEditSections.introText.trim()) {
+                              editSecs.push({
+                                id: createMateriSectionId(),
+                                title: 'Pendahuluan',
+                                content: parsedEditSections.introText.trim(),
+                              });
+                            }
+                            parsedEditSections.sections.forEach((s) => {
+                              editSecs.push({
+                                id: createMateriSectionId(),
+                                title: s.title,
+                                content: s.content,
+                              });
+                            });
+                            setMateriSubSections(
+                              editSecs.length > 0
+                                ? editSecs
+                                : [{ id: createMateriSectionId(), title: '', content: editableIsi }]
+                            );
+                            setMateriInputMode('sections');
+                          } else {
+                            setMateriSubSections([
+                              { id: createMateriSectionId(), title: '', content: editableIsi },
+                            ]);
+                            setMateriInputMode('paste');
+                          }
                           setMateriForm({
                             ID_Materi: targetId,
                             Semester: normalizeSemester(item.Semester),
                             Topik: item.Bab_Topik || item.Topik || '',
                             Judul_Materi: item.Judul_Materi || '',
                             Ringkasan_Materi: item.Ringkasan_Materi || '',
-                            Isi_Materi:
-                              embeddedImgs.length > 0
-                                ? serializeMateriBlocksToPlainText(parsedBlocks)
-                                : rawIsi,
+                            Isi_Materi: editableIsi,
                             Video_URL: item.Link_Video_Youtube || item.Video_URL || '',
                             Dokumen_URL: item.Link_Dokumen_Drive || item.Dokumen_URL || '',
                             Status: item.Status || 'Aktif',
