@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Award,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -18,6 +19,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
+import { getTabViolationInfo } from '../utils/tabViolation';
 import { BULAN_INDO, DEFAULT_MAPEL_LIST, JENIS_TES_OPTIONS, getMapelLabel } from '../constants';
 import {
   deduplicateLogEvaluasi,
@@ -168,6 +170,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const [examDeadlineMs, setExamDeadlineMs] = useState<number | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [unansweredPromptNumbers, setUnansweredPromptNumbers] = useState<number[] | null>(null);
   const [lastResult, setLastResult] = useState<{
     idHasil: string;
     namaSiswa: string;
@@ -488,6 +491,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
         }
 
         setShowQuickNav(false);
+        setUnansweredPromptNumbers(null);
         setExamStarted(false);
         setExamDeadlineMs(null);
         setRemainingSeconds(null);
@@ -562,20 +566,18 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
       if (now - lastViolationTs < 1200) return;
       lastViolationTs = now;
 
-      setViolations((prev) => {
-        const next = prev + 1;
-        violationsRef.current = next;
-        if (next >= 3) {
-          finishAndSubmitExam('Batas 3 kali pelanggaran pindah tab/aplikasi tercapai.');
-        } else {
-          onNotify(
-            'warning',
-            `Peringatan Keamanan (${next}/3)`,
-            `Terdeteksi berpindah tab atau keluar jendela ujian. Pada pelanggaran ke-3, evaluasi terkirim otomatis.`
-          );
-        }
-        return next;
-      });
+      const next = violationsRef.current + 1;
+      violationsRef.current = next;
+      setViolations(next);
+      if (next >= 3) {
+        void finishAndSubmitExam('Batas 3 kali pelanggaran pindah tab/aplikasi tercapai.');
+      } else {
+        onNotify(
+          'warning',
+          `Peringatan Keamanan (${next}/3)`,
+          `Terdeteksi berpindah tab atau keluar jendela ujian. Pada pelanggaran ke-3, evaluasi terkirim otomatis.`
+        );
+      }
     };
 
     const handleVisibility = () => {
@@ -705,6 +707,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     setCurrentIdx(0);
     setPassageExpanded(true);
     setShowQuickNav(false);
+    setUnansweredPromptNumbers(null);
     setViolations(0);
     violationsRef.current = 0;
     timeoutTriggeredRef.current = false;
@@ -1241,15 +1244,17 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
             <span>Navigasi Nomor Soal (klik nomor untuk lompat langsung):</span>
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded bg-[#ECFDF5] border border-[#A7F3D0] inline-block" />
+                <span className="w-4 h-4 rounded-md bg-[#D1FAE5] border border-[#6EE7B7] text-[#065F46] inline-flex items-center justify-center">
+                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                </span>
                 Sudah Dijawab
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded bg-[#FFFFFF] border border-[#CBD5E1] inline-block" />
+                <span className="w-4 h-4 rounded-md bg-slate-100 border border-slate-300 inline-block" />
                 Belum Dijawab
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-3.5 h-3.5 rounded bg-[#0F766E] ring-2 ring-[#99F6E4] inline-block" />
+                <span className="w-4 h-4 rounded-md bg-[#0F766E] ring-2 ring-[#99F6E4] ring-offset-1 inline-block" />
                 Sedang Dibuka
               </span>
             </div>
@@ -1266,17 +1271,25 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                     type="button"
                     onClick={() => goToQuestion(idx)}
                     aria-label={`Soal nomor ${idx + 1}${isAnswered ? ' (sudah dijawab)' : ' (belum dijawab)'}`}
-                    className={`w-10 h-10 rounded-xl text-xs font-bold tabular-nums border ui-smooth ${
-                      isAnswered
-                        ? isCurrent
-                          ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] ring-2 ring-offset-2 ring-[#99F6E4] shadow-md'
-                          : 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0] shadow-xs hover:bg-[#D1FAE5]'
-                        : isCurrent
+                    className={`relative w-10 h-10 rounded-xl text-xs font-bold tabular-nums border ui-smooth inline-flex items-center justify-center ${
+                      isCurrent
                         ? 'bg-[#0F766E] text-[#FFFFFF] border-[#0F766E] ring-2 ring-offset-2 ring-[#99F6E4] shadow-md'
-                        : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#F8FAFC]'
+                        : isAnswered
+                        ? 'bg-[#D1FAE5] text-[#065F46] border-[#6EE7B7] shadow-xs hover:bg-[#A7F3D0]'
+                        : 'bg-slate-100 text-slate-500 border-slate-300 hover:bg-slate-200/80'
                     }`}
                   >
-                    {idx + 1}
+                    <span>{idx + 1}</span>
+                    {isAnswered && (
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -top-1 -right-1 w-4 h-4 rounded-full flex items-center justify-center border border-white shadow-xs ${
+                          isCurrent ? 'bg-[#047857] text-white' : 'bg-[#059669] text-white'
+                        }`}
+                      >
+                        <Check className="w-2.5 h-2.5 stroke-[3]" />
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -1304,7 +1317,20 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={() => finishAndSubmitExam()}
+                  onClick={() => {
+                    if (submitting) return;
+                    const hasTimeLeft = remainingSeconds === null || remainingSeconds > 0;
+                    if (hasTimeLeft) {
+                      const emptyNums = preparedQuestions
+                        .map((q, idx) => ((answers[q.uid] || '').trim() === '' ? idx + 1 : null))
+                        .filter((n): n is number => n !== null);
+                      if (emptyNums.length > 0) {
+                        setUnansweredPromptNumbers(emptyNums);
+                        return;
+                      }
+                    }
+                    void finishAndSubmitExam();
+                  }}
                   className="btn-depth inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-[#FFFFFF] bg-[#0F766E] hover:bg-[#115E59] border border-transparent rounded-xl disabled:opacity-60"
                 >
                   <Send className="w-4 h-4" />
@@ -1315,6 +1341,88 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
           </div>
         </div>
         </div>
+
+        {unansweredPromptNumbers && unansweredPromptNumbers.length > 0 && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unanswered-modal-title"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs"
+            onClick={() => setUnansweredPromptNumbers(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 id="unanswered-modal-title" className="text-base font-bold text-slate-900">
+                    Masih Ada {unansweredPromptNumbers.length} Soal Belum Dijawab
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                    Periksa kembali soal berikut sebelum mengirim jawaban:{' '}
+                    <span className="font-bold text-slate-900">
+                      Nomor {unansweredPromptNumbers.join(', ')}
+                    </span>
+                    .
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUnansweredPromptNumbers(null)}
+                  aria-label="Tutup peringatan"
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {unansweredPromptNumbers.map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => {
+                      goToQuestion(num - 1);
+                      setUnansweredPromptNumbers(null);
+                    }}
+                    className="min-w-[2.25rem] h-9 px-2 rounded-lg text-xs font-bold tabular-nums bg-slate-100 text-slate-700 border border-slate-300 hover:bg-[#ECFDF5] hover:border-[#6EE7B7] hover:text-[#065F46] ui-smooth"
+                  >
+                    {num}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setUnansweredPromptNumbers(null);
+                    void finishAndSubmitExam();
+                  }}
+                  className="btn-depth px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Kirim Tetap
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstEmptyIdx = unansweredPromptNumbers[0] - 1;
+                    setUnansweredPromptNumbers(null);
+                    goToQuestion(firstEmptyIdx);
+                  }}
+                  className="btn-depth px-4 py-2 text-xs sm:text-sm font-bold text-white bg-[#0F766E] hover:bg-[#115E59] rounded-xl"
+                >
+                  Lompat ke Soal Kosong
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -1449,36 +1557,66 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       </div>
 
                       {/* Proportional Supporting Info */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
-                        <div className="rounded-xl bg-white/90 border border-slate-200/80 px-4 py-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                            Jawaban Benar
-                          </p>
-                          <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums mt-0.5">
-                            {lastResult.benarPG} dari {lastResult.totalPG} soal benar
-                          </p>
-                        </div>
-                        <div className="rounded-xl bg-white/90 border border-slate-200/80 px-4 py-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                            Batas KKTP
-                          </p>
-                          <p className="text-sm sm:text-base font-bold font-mono text-slate-900 tabular-nums mt-0.5">
-                            {resultKktp}
-                          </p>
-                        </div>
-                        <div className="rounded-xl bg-white/90 border border-slate-200/80 px-4 py-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                            Status
-                          </p>
-                          <p
-                            className={`text-sm sm:text-base font-bold mt-0.5 ${
-                              isTuntas ? 'text-[#047857]' : 'text-[#B91C1C]'
-                            }`}
-                          >
-                            {statusRemidi}
-                          </p>
-                        </div>
-                      </div>
+                      {(() => {
+                        const viol = getTabViolationInfo(lastResult.pelanggaran);
+                        return (
+                          <>
+                            {viol.isWarning && (
+                              <div
+                                className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold ${viol.badgeClass}`}
+                              >
+                                <ShieldAlert className="w-4 h-4 shrink-0" />
+                                <span>
+                                  {viol.isAutoSubmit
+                                    ? 'Pelanggaran pindah tab: 3/3 - Terkirim otomatis'
+                                    : `Terdeteksi pindah tab: ${viol.label}`}
+                                </span>
+                              </div>
+                            )}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                              <div className="rounded-xl bg-white/90 border border-slate-200/80 px-3 py-3">
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                  Jawaban Benar
+                                </p>
+                                <p className="text-sm sm:text-base font-bold text-slate-900 tabular-nums mt-0.5">
+                                  {lastResult.benarPG} dari {lastResult.totalPG}
+                                </p>
+                              </div>
+                              <div className="rounded-xl bg-white/90 border border-slate-200/80 px-3 py-3">
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                  Batas KKTP
+                                </p>
+                                <p className="text-sm sm:text-base font-bold font-mono text-slate-900 tabular-nums mt-0.5">
+                                  {resultKktp}
+                                </p>
+                              </div>
+                              <div className="rounded-xl bg-white/90 border border-slate-200/80 px-3 py-3">
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                  Pindah Tab
+                                </p>
+                                <p
+                                  className={`text-sm font-bold tabular-nums mt-0.5 ${viol.textClass}`}
+                                  title={viol.detailNote}
+                                >
+                                  {viol.label}
+                                </p>
+                              </div>
+                              <div className="rounded-xl bg-white/90 border border-slate-200/80 px-3 py-3">
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                  Status
+                                </p>
+                                <p
+                                  className={`text-sm sm:text-base font-bold mt-0.5 ${
+                                    isTuntas ? 'text-[#047857]' : 'text-[#B91C1C]'
+                                  }`}
+                                >
+                                  {statusRemidi}
+                                </p>
+                              </div>
+                            </div>
+                          </>
+                        );
+                      })()}
 
                       <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                         <button
@@ -1525,12 +1663,26 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             </span>
                           </h2>
                         )}
-                        {lastResult.totalPG > 0 && (
-                          <span className="text-xs font-semibold text-slate-600 tabular-nums">
-                            {lastResult.benarPG}/{lastResult.totalPG} soal dinilai otomatis penuh · Tab{' '}
-                            {lastResult.pelanggaran}/3 · KKTP {getMapelKktp(lastResult.mapel)}
-                          </span>
-                        )}
+                        {(() => {
+                          const viol = getTabViolationInfo(lastResult.pelanggaran);
+                          return (
+                            <>
+                              {lastResult.totalPG > 0 && (
+                                <span className="text-xs font-semibold text-slate-600 tabular-nums">
+                                  {lastResult.benarPG}/{lastResult.totalPG} soal dinilai otomatis penuh · KKTP{' '}
+                                  {getMapelKktp(lastResult.mapel)}
+                                </span>
+                              )}
+                              <span
+                                title={viol.detailNote}
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border tabular-nums ${viol.badgeClass}`}
+                              >
+                                {viol.isWarning && <ShieldAlert className="w-3.5 h-3.5 shrink-0" />}
+                                <span>Pindah Tab: {viol.label}</span>
+                              </span>
+                            </>
+                          );
+                        })()}
                         {lastResult.hasUraian && (
                           <span className="text-xs font-semibold text-[#B45309] tabular-nums">
                             · {lastResult.totalNonPg} soal Uraian / manual Menunggu Koreksi Guru
@@ -1976,6 +2128,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       <th className="py-3.5 px-4">Nama Siswa</th>
                       <th className="py-3.5 px-4">Jenis · Mapel</th>
                       <th className="py-3.5 px-4">Paket</th>
+                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Pindah Tab</th>
                       <th className="py-3.5 px-4 text-right">Skor</th>
                       <th className="py-3.5 px-4">
                         {filterResultMapel !== 'Semua'
@@ -1991,6 +2144,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       const rowKktp = getMapelKktp(row.Mapel);
                       const tuntas = Number(row.Skor) >= rowKktp;
                       const detail = parseDetailJawaban(row.Detail_Jawaban);
+                      const viol = getTabViolationInfo(row.Pelanggaran_Tab);
                       const statusLower = String(row.Status_Koreksi || '').trim().toLowerCase();
                       const isGraded = statusLower.includes('sudah dikoreksi');
                       const autoItems = detail.filter((d) => d.benar !== null && d.benar !== undefined);
@@ -2018,6 +2172,15 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             {row.Jenis_Tes} · {getMapelLabel(row.Mapel)}
                           </td>
                           <td className="py-3 px-4 text-slate-600">{row.Paket_Soal}</td>
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            <span
+                              title={viol.detailNote}
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border tabular-nums ${viol.badgeClass}`}
+                            >
+                              {viol.isWarning && <ShieldAlert className="w-3 h-3 shrink-0" />}
+                              <span>{viol.label}</span>
+                            </span>
+                          </td>
                           <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-slate-900">
                             <div>
                               {hasPendingEssay

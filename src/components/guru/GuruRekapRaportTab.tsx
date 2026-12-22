@@ -9,10 +9,12 @@ import {
   Folder,
   Printer,
   RefreshCw,
+  ShieldAlert,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import { getTabViolationInfo } from '../../utils/tabViolation';
 import { DEFAULT_MAPEL_LIST, TAHUN_PELAJARAN_PRESETS, getMapelLabel, isAgamaOrBahasaBaliMapel } from '../../constants';
 import {
   buildRaportRowsFromEvaluasi,
@@ -1326,7 +1328,7 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                       <th className="py-3 px-4">Waktu</th>
                       <th className="py-3 px-4">Absen · Nama</th>
                       <th className="py-3 px-4">Jenis · Mapel · Paket</th>
-                      <th className="py-3 px-4 text-right">Tab</th>
+                      <th className="py-3 px-4 text-center whitespace-nowrap">Pindah Tab</th>
                       <th className="py-3 px-4 text-right">Skor</th>
                       <th className="py-3 px-4 text-right no-print">Koreksi</th>
                     </tr>
@@ -1363,8 +1365,19 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                               </p>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-600">
-                            {row.Pelanggaran_Tab}/3
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            {(() => {
+                              const viol = getTabViolationInfo(row.Pelanggaran_Tab);
+                              return (
+                                <span
+                                  title={viol.detailNote}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border tabular-nums ${viol.badgeClass}`}
+                                >
+                                  {viol.isWarning && <ShieldAlert className="w-3 h-3 shrink-0" />}
+                                  <span>{viol.label}</span>
+                                </span>
+                              );
+                            })()}
                           </td>
                           <td
                             className={`py-3 px-4 text-right font-mono font-bold tabular-nums ${
@@ -1856,12 +1869,26 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 <h3 className="text-lg font-bold text-slate-900 mt-0.5">
                   No. Absen #{gradingRow.No_Absen} · {gradingRow.Nama_Siswa}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                  Dikirim: {formatWaktuIndo(gradingRow.Waktu)} · Status:{' '}
-                  <span className="font-semibold text-slate-700">
-                    {isRowPendingEssay(gradingRow) ? 'Menunggu Koreksi Guru' : 'Sudah Dikoreksi'}
-                  </span>
-                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-1">
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    Dikirim: {formatWaktuIndo(gradingRow.Waktu)} · Status:{' '}
+                    <span className="font-semibold text-slate-700">
+                      {isRowPendingEssay(gradingRow) ? 'Menunggu Koreksi Guru' : 'Sudah Dikoreksi'}
+                    </span>
+                  </p>
+                  {(() => {
+                    const viol = getTabViolationInfo(gradingRow.Pelanggaran_Tab);
+                    return (
+                      <span
+                        title={viol.detailNote}
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border tabular-nums ${viol.badgeClass}`}
+                      >
+                        {viol.isWarning && <ShieldAlert className="w-3 h-3 shrink-0" />}
+                        <span>Pindah Tab: {viol.label}</span>
+                      </span>
+                    );
+                  })()}
+                </div>
               </div>
               <button
                 type="button"
