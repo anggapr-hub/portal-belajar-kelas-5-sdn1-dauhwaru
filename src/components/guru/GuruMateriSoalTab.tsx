@@ -824,6 +824,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       const finalIsiMateri = resolveFinalIsiMateri();
       const isiMateriForPayload = appendReferensiToIsiMateri(finalIsiMateri, normalizedRefLinks);
 
+      const includeIsiAliases = isiMateriForPayload.length < 15000;
       const payload = {
         isEdit: editingMateriId !== null,
         Original_ID_Materi: editingMateriId || '',
@@ -849,8 +850,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         ringkasan_materi: materiForm.Ringkasan_Materi.trim(),
         Ringkasan: materiForm.Ringkasan_Materi.trim(),
         Isi_Materi: isiMateriForPayload,
-        isi_materi: isiMateriForPayload,
-        Isi: isiMateriForPayload,
+        ...(includeIsiAliases
+          ? { isi_materi: isiMateriForPayload, Isi: isiMateriForPayload }
+          : {}),
         Link_Video_Youtube: materiForm.Video_URL.trim(),
         link_video_youtube: materiForm.Video_URL.trim(),
         Video_URL: materiForm.Video_URL.trim(),
@@ -908,10 +910,99 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       resetMateriForm(activeSemester === 'Semester 2' ? 'Semester 2' : 'Semester 1');
       await onRefreshData();
     } catch (err) {
-      onNotify('error', 'Gagal menyimpan materi', err instanceof Error ? err.message : undefined);
+      const msg = err instanceof Error ? err.message : String(err || '');
+      const hasEmbeddedBase64 =
+        materiInputMode === 'sections'
+          ? materiSubSections.some((s) => (s.images || []).some((im) => im.url.startsWith('data:image/')))
+          : /data:image\//i.test(materiForm.Isi_Materi);
+      const isFetchOrSizeError =
+        /failed to fetch|networkerror|load failed|payload|too large|entity|413/i.test(msg) ||
+        hasEmbeddedBase64;
+      if (isFetchOrSizeError) {
+        onNotify(
+          'error',
+          'Gagal mengirim data materi (ukuran gambar terlalu besar)',
+          'Input Anda tidak direset. Hapus/unggah ulang gambar ke Google Drive atau tempel tautan Drive pada sub-bagian lalu klik simpan lagi.'
+        );
+      } else {
+        onNotify('error', 'Gagal menyimpan materi', msg || undefined);
+      }
     } finally {
       setSaving(false);
     }
+  };
+
+  const uploadSubSectionImageToDrive = async (
+    rawDataUrl: string,
+    originalFileName: string,
+    sectionNumber: number
+  ): Promise<string> => {
+    const activeMapel = normalizeMapelCode(selectedMapel);
+    const activeSemester = normalizeSemester(materiForm.Semester || filterSemesterMateri);
+    const activePin = getActiveGuruPin();
+    const targetFolder = isAgamaOrBahasaBaliMapel(activeMapel)
+      ? `05_Mapel_Agama_Bahasa_Bali/${activeMapel}/${activeSemester}`
+      : '03_Materi_Pembelajaran';
+
+    const compressedDataUrl = await compressImageDataUrl(rawDataUrl, 1080, 0.78);
+    const cleanBase64 = compressedDataUrl.replace(/^data:[^;]+;base64,/, '');
+    const safeBaseName = String(originalFileName || `bagian_${sectionNumber}.jpg`)
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .slice(0, 40);
+    const safeFileName = `MTR_IMG_${activeMapel}_B${sectionNumber}_${safeBaseName || 'foto'}_${Date.now().toString().slice(-5)}.jpg`;
+    const tempId = `TMP-IMG-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+    const uploadRes = await gasPost<Record<string, unknown>>('upsertMateri', {
+      ...(activePin ? { pin: activePin } : {}),
+      ID_Materi: tempId,
+      id: tempId,
+      kode: tempId,
+      Semester: activeSemester,
+      semester: activeSemester,
+      Mapel: activeMapel,
+      mapel: activeMapel,
+      mata_pelajaran: activeMapel,
+      Mata_Pelajaran: activeMapel,
+      sheetName: activeMapel,
+      tab: activeMapel,
+      Judul_Materi: `[TEMP_IMG] ${safeFileName}`,
+      Ringkasan_Materi: '',
+      Isi_Materi: '',
+      Status: 'Nonaktif',
+      fileBase64: cleanBase64,
+      fileName: safeFileName,
+      mimeType: 'image/jpeg',
+      targetFolder,
+    });
+
+    const driveUrl = String(
+      uploadRes.data?.Link_Dokumen_Drive ??
+        uploadRes.data?.Dokumen_URL ??
+        uploadRes.data?.Link_Drive ??
+        uploadRes.data?.url ??
+        ''
+    ).trim();
+
+    // Remove only the temporary sheet row (do NOT pass trashDriveFile so the Drive image stays live!)
+    try {
+      await gasPost('deleteMateri', {
+        ...(activePin ? { pin: activePin } : {}),
+        ID_Materi: tempId,
+        id: tempId,
+        Mapel: activeMapel,
+        mapel: activeMapel,
+        sheetName: activeMapel,
+        tab: activeMapel,
+      });
+    } catch {
+      // Non-fatal: temp row is marked Nonaktif so students never see it
+    }
+
+    if (!driveUrl || !/^https?:\/\//i.test(driveUrl)) {
+      throw new Error('Server tidak mengembalikan tautan Google Drive. Coba tempel tautan Drive secara manual.');
+    }
+    return driveUrl;
   };
 
   const handleToggleMateriStatus = async (item: MateriItem) => {
@@ -1873,12 +1964,15 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       )}
 
       {mode === 'materi' ? (
-        <div key="tab-materi" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
+        <div
+          key="tab-materi"
+          className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-6 items-start animate-view-enter"
+        >
           {/* Form Materi */}
           <form
             ref={materiFormRef}
             onSubmit={handleSaveMateri}
-            className="lg:col-span-5 surface-card rounded-2xl p-6 space-y-4 scroll-mt-24"
+            className="surface-card rounded-2xl p-6 space-y-4 scroll-mt-24"
           >
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2349,7 +2443,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                         className="w-full px-3 py-1.5 text-sm font-semibold bg-white border border-slate-200 rounded-lg"
                       />
                       <textarea
-                        rows={3}
+                        rows={5}
                         value={sec.content}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -2360,12 +2454,13 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                           );
                         }}
                         placeholder="Isi penjelasan sub-bagian (mendukung bullet - dan daftar a–e)..."
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg leading-relaxed"
+                        className="w-full min-h-[120px] resize-y px-3.5 py-2.5 text-sm bg-white border border-slate-200 rounded-lg leading-relaxed"
                       />
                       {(sec.images || []).length > 0 && (
                         <div className="space-y-2 pt-1">
                           {(sec.images || []).map((imgItem, imgIdx) => {
                             const isUploadingThis = uploadingSubImgId === imgItem.id;
+                            const isLegacyBase64 = imgItem.url.startsWith('data:image/');
                             const hasImgUrl = imgItem.url.trim() !== '';
                             return (
                               <div
@@ -2376,20 +2471,72 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                   <span className="text-[11px] font-bold text-slate-600">
                                     Gambar {imgIdx + 1}
                                   </span>
-                                  <div className="flex items-center gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {isLegacyBase64 && (
+                                      <button
+                                        type="button"
+                                        disabled={isUploadingThis}
+                                        onClick={async () => {
+                                          setUploadingSubImgId(imgItem.id);
+                                          try {
+                                            const driveUrl = await uploadSubSectionImageToDrive(
+                                              imgItem.url,
+                                              `gambar_${imgIdx + 1}.jpg`,
+                                              idx + 1
+                                            );
+                                            setMateriSubSections((prev) =>
+                                              prev.map((s) =>
+                                                s.id === sec.id
+                                                  ? {
+                                                      ...s,
+                                                      images: (s.images || []).map((im) =>
+                                                        im.id === imgItem.id
+                                                          ? { ...im, url: driveUrl }
+                                                          : im
+                                                      ),
+                                                    }
+                                                  : s
+                                              )
+                                            );
+                                            onNotify(
+                                              'success',
+                                              'Gambar dipindahkan ke Google Drive',
+                                              'Payload simpan kini ringan dan aman.'
+                                            );
+                                          } catch (err) {
+                                            onNotify(
+                                              'error',
+                                              'Gagal mengunggah ke Drive',
+                                              err instanceof Error
+                                                ? err.message
+                                                : 'Gunakan tautan Drive secara manual. Teks Anda tidak direset.'
+                                            );
+                                          } finally {
+                                            setUploadingSubImgId(null);
+                                          }
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] hover:bg-[#FEF3C7] disabled:opacity-50"
+                                      >
+                                        <Upload className="w-3 h-3" />
+                                        <span>{isUploadingThis ? 'Mengunggah...' : 'Pindah ke Drive'}</span>
+                                      </button>
+                                    )}
                                     <label
                                       className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
+                                        isUploadingThis ? 'opacity-60 pointer-events-none' : ''
+                                      } ${
                                         isGuruMapel
                                           ? 'text-[#0F766E] bg-[#ECFDF5] border-[#A7F3D0] hover:bg-[#D1FAE5]'
                                           : 'text-[#2563EB] bg-[#EFF6FF] border-[#BFDBFE] hover:bg-[#DBEAFE]'
                                       }`}
                                     >
                                       <Upload className="w-3 h-3" />
-                                      <span>{isUploadingThis ? 'Memproses...' : 'Unggah Gambar'}</span>
+                                      <span>{isUploadingThis ? 'Mengunggah...' : 'Unggah Gambar'}</span>
                                       <input
                                         type="file"
                                         accept="image/jpeg,image/png,image/webp,image/gif"
                                         className="sr-only"
+                                        disabled={isUploadingThis}
                                         onChange={async (e) => {
                                           const f = e.target.files?.[0];
                                           e.target.value = '';
@@ -2410,37 +2557,36 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                                               reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
                                               reader.readAsDataURL(f);
                                             });
-                                            let finalUrl = await compressImageDataUrl(rawDataUrl, 680, 0.72);
-                                            if (finalUrl.length > 18000) {
-                                              finalUrl = await compressImageDataUrl(rawDataUrl, 500, 0.56);
-                                            }
-                                            setMateriSubSections((prev) => {
-                                              const updated = prev.map((s) =>
+                                            const driveUrl = await uploadSubSectionImageToDrive(
+                                              rawDataUrl,
+                                              f.name,
+                                              idx + 1
+                                            );
+                                            setMateriSubSections((prev) =>
+                                              prev.map((s) =>
                                                 s.id === sec.id
                                                   ? {
                                                       ...s,
                                                       images: (s.images || []).map((im) =>
-                                                        im.id === imgItem.id ? { ...im, url: finalUrl } : im
+                                                        im.id === imgItem.id ? { ...im, url: driveUrl } : im
                                                       ),
                                                     }
                                                   : s
-                                              );
-                                              const totalLen = serializeMateriSubSections(updated).length;
-                                              if (totalLen > 45000) {
-                                                onNotify(
-                                                  'warning',
-                                                  'Ukuran gambar gabungan cukup besar',
-                                                  'Disarankan menggunakan tautan gambar Google Drive agar penyimpanan tetap stabil.'
-                                                );
-                                              }
-                                              return updated;
-                                            });
-                                            onNotify('success', 'Gambar ditambahkan', `Siap ditampilkan di Bagian ${idx + 1}.`);
+                                              )
+                                            );
+                                            onNotify(
+                                              'success',
+                                              'Gambar diunggah ke Google Drive',
+                                              `Tautan Drive tersimpan di Bagian ${idx + 1}.`
+                                            );
                                           } catch (err) {
+                                            const msg = err instanceof Error ? err.message : '';
                                             onNotify(
                                               'error',
-                                              'Gagal memproses gambar',
-                                              err instanceof Error ? err.message : undefined
+                                              'Gagal mengunggah gambar ke Drive',
+                                              /failed to fetch|networkerror|load failed|too large|entity/i.test(msg)
+                                                ? 'Ukuran gambar terlalu besar atau koneksi terputus. Perkecil file atau tempel tautan Drive secara manual — teks Anda tidak direset.'
+                                                : msg || 'Gunakan tautan Google Drive secara manual. Teks Anda tidak direset.'
                                             );
                                           } finally {
                                             setUploadingSubImgId(null);
@@ -2696,7 +2842,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           </form>
 
           {/* List Materi */}
-          <div className="lg:col-span-7 surface-card rounded-2xl p-6">
+          <div className="surface-card rounded-2xl p-6">
             <div className="flex items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-bold text-slate-900">
                 Daftar Materi {getMapelLabel(selectedMapel)} · {filterSemesterMateri} ({filteredMateri.length})
