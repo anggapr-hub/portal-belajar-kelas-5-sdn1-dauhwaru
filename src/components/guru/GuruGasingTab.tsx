@@ -9,6 +9,7 @@ import {
   PauseCircle,
   PenTool,
   Plus,
+  Search,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -71,6 +72,9 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
 }) => {
   const [subTab, setSubTab] = useState<'koreksi' | 'kelola'>('koreksi');
   const [statusFilter, setStatusFilter] = useState<'semua' | 'belum' | 'sudah'>('semua');
+  const [paketFilter, setPaketFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showMultiPaketRekap, setShowMultiPaketRekap] = useState<boolean>(false);
   const [saving, setSaving] = useState(false);
   const [togglingPkgId, setTogglingPkgId] = useState<string | null>(null);
   const [editingGasingId, setEditingGasingId] = useState<string | null>(null);
@@ -93,22 +97,114 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
 
   const deduplicatedHasil = useMemo(() => deduplicateHasilGasing(hasilGasing), [hasilGasing]);
 
+  const availablePaketOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; count: number }>();
+    deduplicatedHasil.forEach((item) => {
+      const raw = String(
+        item.ID_Paket || (item as Record<string, unknown>).Paket_Soal || ''
+      ).trim();
+      if (!raw) return;
+      const key = raw.toUpperCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, { key, label: raw, count: 1 });
+      }
+    });
+    const collator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+    return Array.from(map.values()).sort((a, b) => collator.compare(a.label, b.label));
+  }, [deduplicatedHasil]);
+
+  const effectivePaketFilter =
+    paketFilter !== 'ALL' && availablePaketOptions.some((p) => p.key === paketFilter)
+      ? paketFilter
+      : 'ALL';
+
+  const paketScopedHasil = useMemo(() => {
+    if (effectivePaketFilter === 'ALL') return deduplicatedHasil;
+    return deduplicatedHasil.filter((item) => {
+      const key = String(item.ID_Paket || (item as Record<string, unknown>).Paket_Soal || '')
+        .trim()
+        .toUpperCase();
+      return key === effectivePaketFilter;
+    });
+  }, [deduplicatedHasil, effectivePaketFilter]);
+
   const sudahDikoreksiCount = useMemo(
-    () => deduplicatedHasil.filter((item) => String(item.Nilai_Guru ?? '').trim() !== '').length,
-    [deduplicatedHasil]
+    () => paketScopedHasil.filter((item) => String(item.Nilai_Guru ?? '').trim() !== '').length,
+    [paketScopedHasil]
   );
-  const belumDikoreksiCount = deduplicatedHasil.length - sudahDikoreksiCount;
+  const belumDikoreksiCount = paketScopedHasil.length - sudahDikoreksiCount;
 
   const filteredSubmissions = useMemo(() => {
-    return [...deduplicatedHasil]
+    const q = searchQuery.trim().toLowerCase();
+    return [...paketScopedHasil]
       .sort((a, b) => String(b.Waktu).localeCompare(String(a.Waktu)))
       .filter((item) => {
         const sudah = String(item.Nilai_Guru ?? '').trim() !== '';
-        if (statusFilter === 'belum') return !sudah;
-        if (statusFilter === 'sudah') return sudah;
+        if (statusFilter === 'belum' && sudah) return false;
+        if (statusFilter === 'sudah' && !sudah) return false;
+        if (q) {
+          const nama = resolveGasingNamaSiswa(item);
+          const absen = resolveGasingNoAbsen(item);
+          const hay = `${nama} ${absen} ${item.ID_Paket || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
         return true;
       });
-  }, [deduplicatedHasil, statusFilter]);
+  }, [paketScopedHasil, statusFilter, searchQuery]);
+
+  const multiPaketSummaryRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const sorted = [...deduplicatedHasil].sort((a, b) =>
+      String(b.Waktu).localeCompare(String(a.Waktu))
+    );
+    const map = new Map<
+      string,
+      {
+        key: string;
+        nama: string;
+        absen: string;
+        scores: Record<string, { display: string; num: number | null; isStar100: boolean }>;
+      }
+    >();
+    sorted.forEach((item) => {
+      const nama = resolveGasingNamaSiswa(item) || 'Siswa';
+      const absen = resolveGasingNoAbsen(item) || '-';
+      const pkgKey = String(item.ID_Paket || (item as Record<string, unknown>).Paket_Soal || '')
+        .trim()
+        .toUpperCase();
+      if (!pkgKey) return;
+      const studentKey = `${absen.trim().toLowerCase()}__${nama.trim().toLowerCase()}`;
+      let entry = map.get(studentKey);
+      if (!entry) {
+        entry = { key: studentKey, nama, absen, scores: {} };
+        map.set(studentKey, entry);
+      }
+      if (entry.scores[pkgKey]) return;
+      const rawNilai = String(item.Nilai_Guru ?? '').trim();
+      if (rawNilai === '') {
+        entry.scores[pkgKey] = { display: 'Belum', num: null, isStar100: false };
+      } else {
+        const parsed = Number(rawNilai);
+        const isStar100 = hasGasingStar100(item);
+        entry.scores[pkgKey] = {
+          display: isStar100 ? '100 ⭐' : rawNilai,
+          num: Number.isFinite(parsed) ? parsed : null,
+          isStar100,
+        };
+      }
+    });
+    return Array.from(map.values())
+      .filter((row) => (!q ? true : `${row.nama} ${row.absen}`.toLowerCase().includes(q)))
+      .sort((a, b) => {
+        const numA = parseInt(a.absen, 10);
+        const numB = parseInt(b.absen, 10);
+        if (Number.isFinite(numA) && Number.isFinite(numB) && numA !== numB) return numA - numB;
+        return a.nama.localeCompare(b.nama, 'id');
+      });
+  }, [deduplicatedHasil, searchQuery]);
 
   const resetSoalForm = () => {
     setEditingGasingId(null);
@@ -520,7 +616,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
                 : 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] shadow-[0_2px_6px_rgba(15,23,42,0.06)] hover:bg-[#F8FAFC]'
             }`}
           >
-            Semua ({deduplicatedHasil.length})
+            Semua ({paketScopedHasil.length})
           </button>
           <button
             type="button"
@@ -556,12 +652,156 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
       </div>
 
       {subTab === 'koreksi' ? (
-        <div key="gasing-sub-koreksi" className="surface-card rounded-2xl overflow-hidden animate-view-enter">
+        <div key="gasing-sub-koreksi" className="space-y-4 animate-view-enter">
+          <div className="surface-card rounded-2xl p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari nama siswa, absen, atau kode paket..."
+                  className="w-full pl-10 pr-4 py-2 text-sm bg-slate-50 border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#0F766E] focus:bg-white"
+                />
+              </div>
+              {availablePaketOptions.length > 0 && multiPaketSummaryRows.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={showMultiPaketRekap}
+                  onClick={() => setShowMultiPaketRekap((v) => !v)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap self-start sm:self-auto ${
+                    showMultiPaketRekap
+                      ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                      : 'bg-white text-[#0F172A] border-[#CBD5E1] hover:bg-slate-50'
+                  }`}
+                >
+                  {showMultiPaketRekap
+                    ? 'Tutup Rekap Paket'
+                    : `Rekap Multi-Paket (${multiPaketSummaryRows.length} siswa)`}
+                </button>
+              )}
+            </div>
+
+            {availablePaketOptions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100" role="group" aria-label="Filter paket GASING guru">
+                <button
+                  type="button"
+                  aria-pressed={effectivePaketFilter === 'ALL'}
+                  onClick={() => setPaketFilter('ALL')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap tabular-nums ${
+                    effectivePaketFilter === 'ALL'
+                      ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-[#ECFDF5] hover:border-[#A7F3D0] hover:text-[#047857]'
+                  }`}
+                >
+                  Semua Paket ({deduplicatedHasil.length})
+                </button>
+                {availablePaketOptions.map((pkg) => {
+                  const active = effectivePaketFilter === pkg.key;
+                  return (
+                    <button
+                      key={pkg.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setPaketFilter(pkg.key)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border font-mono transition-colors whitespace-nowrap tabular-nums ${
+                        active
+                          ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-[#ECFDF5] hover:border-[#A7F3D0] hover:text-[#047857]'
+                      }`}
+                    >
+                      {pkg.label} ({pkg.count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {showMultiPaketRekap && multiPaketSummaryRows.length > 0 && (
+            <div className="surface-card rounded-2xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 bg-[#F4F7F6] flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#0F172A]">
+                  Rekap Nilai Siswa per Paket ({availablePaketOptions.length} Paket)
+                </h3>
+                <span className="text-[11px] font-medium text-slate-500">
+                  Rata-rata dihitung dari paket yang sudah dikoreksi.
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                      <th className="py-2.5 px-4 whitespace-nowrap">Absen · Nama Siswa</th>
+                      {availablePaketOptions.map((pkg) => (
+                        <th key={pkg.key} className="py-2.5 px-3 text-center font-mono whitespace-nowrap">
+                          {pkg.label}
+                        </th>
+                      ))}
+                      <th className="py-2.5 px-4 text-center whitespace-nowrap">Rata-Rata</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {multiPaketSummaryRows.map((row) => {
+                      const nums = availablePaketOptions
+                        .map((pkg) => row.scores[pkg.key]?.num)
+                        .filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+                      const avg = nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+                      return (
+                        <tr key={row.key} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                            <span className="font-mono text-slate-500 mr-1.5">#{row.absen}</span>
+                            {row.nama}
+                          </td>
+                          {availablePaketOptions.map((pkg) => {
+                            const cell = row.scores[pkg.key];
+                            if (!cell) {
+                              return (
+                                <td key={pkg.key} className="py-2.5 px-3 text-center text-slate-400">
+                                  -
+                                </td>
+                              );
+                            }
+                            if (cell.num === null) {
+                              return (
+                                <td key={pkg.key} className="py-2.5 px-3 text-center whitespace-nowrap">
+                                  <span className="text-[11px] font-bold text-[#B45309]">
+                                    Belum Dikoreksi
+                                  </span>
+                                </td>
+                              );
+                            }
+                            return (
+                              <td key={pkg.key} className="py-2.5 px-3 text-center font-mono font-bold tabular-nums whitespace-nowrap">
+                                <span
+                                  className={
+                                    cell.isStar100 ? 'text-[#92400E]' : 'text-[#047857]'
+                                  }
+                                >
+                                  {cell.display}
+                                </span>
+                              </td>
+                            );
+                          })}
+                          <td className="py-2.5 px-4 text-center font-mono font-extrabold text-[#0F172A] tabular-nums whitespace-nowrap">
+                            {avg === null ? '-' : Number.isInteger(avg) ? String(avg) : avg.toFixed(1)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="surface-card rounded-2xl overflow-hidden">
           {filteredSubmissions.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-600">
               {deduplicatedHasil.length === 0
                 ? 'Belum ada siswa yang mengirimkan foto latihan GASING.'
-                : 'Tidak ada kiriman pada filter status koreksi ini.'}
+                : 'Tidak ada kiriman pada filter status/paket ini.'}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -764,6 +1004,7 @@ export const GuruGasingTab: React.FC<GuruGasingTabProps> = ({
               </table>
             </div>
           )}
+          </div>
         </div>
       ) : (
         <div key="gasing-sub-kelola" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-view-enter">
