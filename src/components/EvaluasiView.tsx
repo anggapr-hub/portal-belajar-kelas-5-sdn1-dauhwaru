@@ -9,6 +9,7 @@ import {
   ChevronUp,
   ClipboardCheck,
   Clock,
+  Download,
   Eye,
   KeyRound,
   LayoutGrid,
@@ -193,6 +194,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
   const [filterResultJenis, setFilterResultJenis] = useState<string>('Semua');
   const [filterResultMapel, setFilterResultMapel] = useState<string>('Semua');
   const [reviewRow, setReviewRow] = useState<LogEvaluasiItem | null>(null);
+  const [catatanModalRow, setCatatanModalRow] = useState<LogEvaluasiItem | null>(null);
 
   const strictMode = Boolean(pengaturan.KEAMANAN_KETAT ?? true);
   const showAnswerKey = Boolean(pengaturan.TAMPILKAN_KUNCI ?? false);
@@ -209,7 +211,382 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
     if (reviewRow && !logEvaluasi.some((r) => r.ID_Hasil === reviewRow.ID_Hasil)) {
       setReviewRow(null);
     }
-  }, [logEvaluasi, lastResult, reviewRow]);
+    if (catatanModalRow && !logEvaluasi.some((r) => r.ID_Hasil === catatanModalRow.ID_Hasil)) {
+      setCatatanModalRow(null);
+    }
+  }, [logEvaluasi, lastResult, reviewRow, catatanModalRow]);
+
+  const handleDownloadHasilSiswa = useCallback(
+    (row: LogEvaluasiItem) => {
+      const escapeHtml = (value: unknown): string =>
+        String(value ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+
+      const formatTanggalLahirIndo = (raw?: string): string => {
+        const s = String(raw || '').trim();
+        if (!s) return '';
+        const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (isoMatch) {
+          const year = Number(isoMatch[1]);
+          const monthIdx = Number(isoMatch[2]) - 1;
+          const day = Number(isoMatch[3]);
+          const bulan = BULAN_INDO[monthIdx];
+          if (bulan && day >= 1 && day <= 31) {
+            return `${day} ${bulan} ${year}`;
+          }
+        }
+        const parsed = new Date(s);
+        if (!Number.isNaN(parsed.getTime()) && /\d{4}/.test(s) && /T|:|\//i.test(s)) {
+          return parsed.toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          });
+        }
+        return s;
+      };
+
+      const rowKktp = getMapelKktp(row.Mapel);
+      const viol = getTabViolationInfo(row.Pelanggaran_Tab);
+      const details = parseDetailJawaban(row.Detail_Jawaban);
+      const statusLower = String(row.Status_Koreksi || '').trim().toLowerCase();
+      const isGraded = statusLower.includes('sudah dikoreksi');
+      const hasPending =
+        !isGraded &&
+        (statusLower.includes('menunggu') ||
+          details.some(
+            (d) =>
+              (isNonPgTipe(d.tipe) || normalizeAtomicSoalTipe(d.tipe) === 'Uraian') &&
+              (d.benar === null || d.benar === undefined)
+          ));
+      const tuntas = Number(row.Skor) >= rowKktp;
+      const keterangan = hasPending
+        ? 'Menunggu Koreksi Guru'
+        : tuntas
+        ? `Tidak Remidi · Tuntas / Lulus KKTP (${rowKktp})`
+        : `Remidi · Belum Tuntas / Perlu Remidi (KKTP ${rowKktp})`;
+      const statusColor = hasPending ? '#B45309' : tuntas ? '#047857' : '#B91C1C';
+      const statusBg = hasPending ? '#FFFBEB' : tuntas ? '#ECFDF5' : '#FEF2F2';
+      const statusBorder = hasPending ? '#FDE68A' : tuntas ? '#A7F3D0' : '#FECACA';
+      const catatanUmum = String(row.Catatan_Guru || '').trim();
+      const tglLahirIndo = formatTanggalLahirIndo(row.Tanggal_Lahir);
+      const nisnText = String(row.NISN || '').trim();
+      const notedItems = details
+        .map((d, idx) => ({ item: d, no: idx + 1, note: String(d.catatanKoreksi || '').trim() }))
+        .filter((x) => x.note !== '');
+
+      const infoRows: Array<[string, string]> = [
+        ['ID Hasil', String(row.ID_Hasil || '-')],
+        ['Waktu Kirim', formatWaktuIndo(row.Waktu)],
+        ['Nama Siswa', String(row.Nama_Siswa || '-')],
+        ['No. Absen', String(row.No_Absen || '-')],
+        ...(nisnText ? [['NISN', nisnText] as [string, string]] : []),
+        ...(tglLahirIndo ? [['Tanggal Lahir', tglLahirIndo] as [string, string]] : []),
+        ['Semester', String(row.Semester || '-')],
+        ['Jenis Tes', String(row.Jenis_Tes || '-')],
+        ['Mata Pelajaran', getMapelLabel(row.Mapel)],
+        ['Paket Soal', String(row.Paket_Soal || '-')],
+        ['KKTP Mapel', String(rowKktp)],
+        ['Pindah Tab', `${viol.label}${viol.detailNote ? ` (${viol.detailNote})` : ''}`],
+      ];
+
+      const infoRowsHtml = infoRows
+        .map(
+          ([label, value]) =>
+            `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`
+        )
+        .join('');
+
+      const catatanUmumHtml = catatanUmum
+        ? `<div class="section">
+            <div class="section-title">Catatan / Umpan Balik Guru</div>
+            <div class="note-box">${escapeHtml(catatanUmum)}</div>
+          </div>`
+        : '';
+
+      const notedItemsHtml =
+        notedItems.length > 0
+          ? `<div class="section">
+              <div class="section-title">Rincian Catatan per Butir Soal (${notedItems.length})</div>
+              ${notedItems
+                .map(
+                  ({ item, no, note }) =>
+                    `<div class="item-card">
+                      <div class="item-head">Soal ${no} · ${escapeHtml(item.tipe)}</div>
+                      ${
+                        String(item.pertanyaan || '').trim()
+                          ? `<div class="item-q">${escapeHtml(item.pertanyaan)}</div>`
+                          : ''
+                      }
+                      <div class="item-ans"><strong>Jawaban Siswa:</strong> ${escapeHtml(
+                        formatReadableStudentAnswer(item.tipe, item.jawabanSiswa)
+                      )}</div>
+                      <div class="item-note"><strong>Catatan Guru:</strong> ${escapeHtml(note)}</div>
+                    </div>`
+                )
+                .join('')}
+            </div>`
+          : '';
+
+      const docTitle = `Hasil Evaluasi - ${String(row.Nama_Siswa || 'Siswa')} - ${getMapelLabel(
+        row.Mapel
+      )}`;
+
+      const html = `<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(docTitle)}</title>
+  <style>
+    @page { size: A4; margin: 16mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+      color: #0f172a;
+      background: #f1f5f9;
+      line-height: 1.45;
+      font-size: 13px;
+    }
+    .toolbar {
+      max-width: 780px;
+      margin: 0 auto 14px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .btn-print {
+      border: 1px solid #0f766e;
+      background: #0f766e;
+      color: #ffffff;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-close {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sheet {
+      max-width: 780px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 28px 32px;
+    }
+    .header {
+      border-bottom: 2.5px solid #0f766e;
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+      color: #0f172a;
+    }
+    .subtitle {
+      margin: 3px 0 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: #0f766e;
+    }
+    .score-card {
+      text-align: right;
+      background: ${statusBg};
+      border: 1px solid ${statusBorder};
+      border-radius: 10px;
+      padding: 10px 16px;
+      min-width: 150px;
+    }
+    .score-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #475569;
+    }
+    .score-value {
+      font-size: 26px;
+      font-weight: 800;
+      color: ${statusColor};
+      line-height: 1.15;
+      margin-top: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .status-banner {
+      margin-bottom: 16px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid ${statusBorder};
+      background: ${statusBg};
+      color: ${statusColor};
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    table.meta {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 18px;
+    }
+    table.meta th, table.meta td {
+      border: 1px solid #e2e8f0;
+      padding: 7px 11px;
+      text-align: left;
+      font-size: 12.5px;
+      vertical-align: top;
+    }
+    table.meta th {
+      width: 32%;
+      background: #f8fafc;
+      color: #334155;
+      font-weight: 700;
+    }
+    .section {
+      margin-top: 18px;
+      page-break-inside: avoid;
+    }
+    .section-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: #0f766e;
+      margin-bottom: 8px;
+    }
+    .note-box {
+      border: 1px solid #a7f3d0;
+      background: #ecfdf5;
+      color: #065f46;
+      border-radius: 8px;
+      padding: 11px 14px;
+      white-space: pre-line;
+      font-size: 12.5px;
+    }
+    .item-card {
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid #0f766e;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+      background: #ffffff;
+      page-break-inside: avoid;
+    }
+    .item-head {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #0f766e;
+      margin-bottom: 4px;
+    }
+    .item-q {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #0f172a;
+      margin-bottom: 4px;
+      white-space: pre-line;
+    }
+    .item-ans {
+      font-size: 12px;
+      color: #334155;
+      margin-bottom: 4px;
+      white-space: pre-line;
+    }
+    .item-note {
+      font-size: 12px;
+      color: #047857;
+      padding-top: 5px;
+      border-top: 1px dashed #cbd5e1;
+      white-space: pre-line;
+    }
+    .footer {
+      margin-top: 22px;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 11px;
+      color: #64748b;
+      display: flex;
+      justify-content: space-between;
+    }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .toolbar { display: none !important; }
+      .sheet { border: none; border-radius: 0; padding: 0; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <button type="button" class="btn-print" onclick="window.print()">Cetak / Simpan PDF</button>
+    <button type="button" class="btn-close" onclick="window.close()">Tutup</button>
+  </div>
+  <div class="sheet">
+    <div class="header">
+      <div>
+        <h1 class="title">HASIL EVALUASI SISWA</h1>
+        <p class="subtitle">SD Negeri 1 Dauh Waru · Kelas 5</p>
+      </div>
+      <div class="score-card">
+        <div class="score-label">${hasPending ? 'Skor Sementara' : 'Skor Akhir'}</div>
+        <div class="score-value">${escapeHtml(row.Skor)}</div>
+      </div>
+    </div>
+    <div class="status-banner">Keterangan: ${escapeHtml(keterangan)}</div>
+    <table class="meta">
+      <tbody>${infoRowsHtml}</tbody>
+    </table>
+    ${catatanUmumHtml}
+    ${notedItemsHtml}
+    <div class="footer">
+      <span>Portal Belajar &amp; Evaluasi Kelas 5 SD Negeri 1 Dauh Waru</span>
+      <span>Dicetak: ${escapeHtml(formatWaktuIndo(new Date().toISOString()))}</span>
+    </div>
+  </div>
+</body>
+</html>`;
+
+      const printWin = window.open('', '_blank', 'width=860,height=920');
+      if (!printWin) {
+        onNotify(
+          'warning',
+          'Jendela cetak diblokir browser',
+          'Izinkan pop-up pada browser ini agar pratinjau cetak / Simpan sebagai PDF dapat dibuka.'
+        );
+        return;
+      }
+      printWin.document.open();
+      printWin.document.write(html);
+      printWin.document.close();
+      printWin.focus();
+      setTimeout(() => {
+        try {
+          printWin.print();
+        } catch {
+          // User dapat menekan tombol Cetak / Simpan PDF di halaman pratinjau
+        }
+      }, 250);
+    },
+    [getMapelKktp, onNotify]
+  );
 
   const getOptionText = useCallback(
     (idSoal: string, key?: string, mapel?: string, semester?: string): string => {
@@ -2230,6 +2607,16 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             ) : (
                               <span className="text-slate-400">-</span>
                             )}
+                            {detail.some((d) => String(d.catatanKoreksi || '').trim() !== '') && (
+                              <button
+                                type="button"
+                                onClick={() => setCatatanModalRow(row)}
+                                className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#0F766E] hover:underline"
+                              >
+                                Catatan per butir (
+                                {detail.filter((d) => String(d.catatanKoreksi || '').trim() !== '').length})
+                              </button>
+                            )}
                           </td>
                           {showAnswerKey && (
                             <td className="py-3 px-4 text-right">
@@ -2269,14 +2656,24 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       {reviewRow.Nama_Siswa} (Absen {reviewRow.No_Absen}) · Skor {reviewRow.Skor}
                     </h3>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setReviewRow(null)}
-                    aria-label="Tutup kunci jawaban"
-                    className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadHasilSiswa(reviewRow)}
+                      className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0F766E] bg-[#ECFDF5] border border-[#A7F3D0] hover:bg-[#D1FAE5] rounded-xl"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Unduh Hasil Saya</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReviewRow(null)}
+                      aria-label="Tutup kunci jawaban"
+                      className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="p-6 overflow-y-auto space-y-3">
@@ -2285,6 +2682,36 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                       <span className="font-bold">Catatan Guru:</span> {reviewRow.Catatan_Guru}
                     </div>
                   )}
+                  {(() => {
+                    const notedItems = parseDetailJawaban(reviewRow.Detail_Jawaban)
+                      .map((item, idx) => ({
+                        item,
+                        no: idx + 1,
+                        note: String(item.catatanKoreksi || '').trim(),
+                      }))
+                      .filter((entry) => entry.note !== '');
+                    if (notedItems.length === 0) return null;
+                    return (
+                      <div className="rounded-xl border border-[#A7F3D0] bg-[#F0FDFA] p-3.5 space-y-2">
+                        <p className="text-xs font-bold text-[#0F766E]">
+                          Rincian Butir dengan Catatan Guru ({notedItems.length})
+                        </p>
+                        <div className="space-y-1.5">
+                          {notedItems.map(({ item, no, note }) => (
+                            <div
+                              key={`noted-${item.idSoal}-${no}`}
+                              className="text-xs text-slate-700 bg-white/90 border border-[#CCFBF1] rounded-lg px-3 py-2"
+                            >
+                              <p className="font-semibold text-slate-900">
+                                Soal {no} · {item.tipe}
+                              </p>
+                              <p className="text-[#047857] mt-0.5 whitespace-pre-line">{note}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {parseDetailJawaban(reviewRow.Detail_Jawaban).map((item, idx) => {
                     const isSinglePg = normalizeAtomicSoalTipe(item.tipe) === 'PG';
                     const isItemGraded =
@@ -2363,6 +2790,136 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
               </div>
             </div>
           )}
+
+          {/* Student Item Notes Modal (no answer key exposed) */}
+          {catatanModalRow && (() => {
+            const modalDetails = parseDetailJawaban(catatanModalRow.Detail_Jawaban);
+            const notedItems = modalDetails
+              .map((item, idx) => ({
+                item,
+                no: idx + 1,
+                note: String(item.catatanKoreksi || '').trim(),
+              }))
+              .filter((entry) => entry.note !== '');
+            const modalKktp = getMapelKktp(catatanModalRow.Mapel);
+            const modalViol = getTabViolationInfo(catatanModalRow.Pelanggaran_Tab);
+            const modalStatusLower = String(catatanModalRow.Status_Koreksi || '').trim().toLowerCase();
+            const modalPending =
+              !modalStatusLower.includes('sudah dikoreksi') &&
+              (modalStatusLower.includes('menunggu') ||
+                modalDetails.some(
+                  (d) =>
+                    (isNonPgTipe(d.tipe) || normalizeAtomicSoalTipe(d.tipe) === 'Uraian') &&
+                    (d.benar === null || d.benar === undefined)
+                ));
+            const modalTuntas = Number(catatanModalRow.Skor) >= modalKktp;
+            return (
+              <div
+                className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+                onClick={() => setCatatanModalRow(null)}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden"
+                >
+                  <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-bold text-[#0F766E] uppercase">
+                        Catatan Hasil Evaluasi · {catatanModalRow.Jenis_Tes} ·{' '}
+                        {getMapelLabel(catatanModalRow.Mapel)}
+                      </p>
+                      <h3 className="text-lg font-bold text-slate-900">
+                        {catatanModalRow.Nama_Siswa} (Absen {catatanModalRow.No_Absen}) · Skor{' '}
+                        {modalPending ? `${catatanModalRow.Skor} (Sementara)` : catatanModalRow.Skor}
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadHasilSiswa(catatanModalRow)}
+                        className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0F766E] bg-[#ECFDF5] border border-[#A7F3D0] hover:bg-[#D1FAE5] rounded-xl"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Unduh Hasil Saya</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCatatanModalRow(null)}
+                        aria-label="Tutup catatan hasil"
+                        className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                      >
+                        <X className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-6 overflow-y-auto space-y-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="px-2.5 py-1 rounded-full font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                        KKTP: {modalKktp}
+                      </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-full font-semibold border ${
+                          modalPending
+                            ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                            : modalTuntas
+                            ? 'bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]'
+                            : 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                        }`}
+                      >
+                        {modalPending
+                          ? 'Menunggu Koreksi Guru'
+                          : modalTuntas
+                          ? 'Tuntas / Lulus KKTP'
+                          : 'Perlu Remidi'}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold border tabular-nums ${modalViol.badgeClass}`}
+                      >
+                        {modalViol.isWarning && <ShieldAlert className="w-3 h-3 shrink-0" />}
+                        <span>Pindah Tab: {modalViol.label}</span>
+                      </span>
+                    </div>
+
+                    {String(catatanModalRow.Catatan_Guru || '').trim() !== '' && (
+                      <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5 text-xs text-[#047857]">
+                        <span className="font-bold">Catatan Umum Guru:</span>{' '}
+                        {catatanModalRow.Catatan_Guru}
+                      </div>
+                    )}
+
+                    {notedItems.length > 0 && (
+                      <div className="space-y-2.5">
+                        <p className="text-xs font-bold text-[#0F766E]">
+                          Rincian Butir dengan Catatan Guru ({notedItems.length})
+                        </p>
+                        {notedItems.map(({ item, no, note }) => (
+                          <div
+                            key={`modal-note-${item.idSoal}-${no}`}
+                            className="rounded-xl border border-[#A7F3D0] bg-[#F0FDFA] p-4 space-y-1.5 text-xs"
+                          >
+                            <p className="font-bold text-slate-800">
+                              Soal {no} · {item.tipe}
+                            </p>
+                            <p className="text-sm font-medium text-slate-900 whitespace-pre-line">
+                              {item.pertanyaan}
+                            </p>
+                            <p className="text-slate-700">
+                              <span className="font-semibold">Jawaban Siswa:</span>{' '}
+                              {formatReadableStudentAnswer(item.tipe, item.jawabanSiswa)}
+                            </p>
+                            <p className="pt-1 border-t border-[#CCFBF1] text-[#047857] whitespace-pre-line">
+                              <span className="font-semibold">Catatan Guru:</span> {note}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>
