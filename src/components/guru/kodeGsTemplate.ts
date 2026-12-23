@@ -1426,6 +1426,37 @@ function handleSubmitGasingSiswa_(env, payload) {
   var sheet = ensureSheetWithHeaders_(env.ssBankSoal, 'Hasil_GASING', HEADERS.HASIL_GASING);
   var id = String(payload.ID_Gasing || payload.id || ('HG-' + Date.now())).trim();
 
+  var rawPaket = String(payload.ID_Paket || '').trim();
+  var rawAbsen = String(payload.No_Absen || '').trim();
+  var normPaket = rawPaket.toUpperCase();
+  var cleanAbsen = rawAbsen.replace(/^#/, '').trim();
+  var normAbsen = /^\d+$/.test(cleanAbsen)
+    ? String(parseInt(cleanAbsen, 10))
+    : cleanAbsen.replace(/^0+(?=\d)/, '').toUpperCase();
+
+  if (normPaket && normAbsen) {
+    var existingRows = sheetToObjects_(sheet);
+    for (var ri = 0; ri < existingRows.length; ri++) {
+      var ex = existingRows[ri];
+      var exId = String(ex.ID_Gasing || ex.id || ex.kode || '').trim();
+      if (exId && exId === id) continue;
+      var exPaket = String(ex.ID_Paket || ex.Paket_Soal || '').trim().toUpperCase();
+      var exAbsenRaw = String(ex.No_Absen || ex.no_absen || '').trim().replace(/^#/, '').trim();
+      var exAbsen = /^\d+$/.test(exAbsenRaw)
+        ? String(parseInt(exAbsenRaw, 10))
+        : exAbsenRaw.replace(/^0+(?=\d)/, '').toUpperCase();
+      if (exPaket === normPaket && exAbsen === normAbsen) {
+        throw new Error(
+          'Nomor Absen ' +
+            normAbsen +
+            ' sudah mengirim pada paket ' +
+            rawPaket +
+            '. Hubungi guru agar kiriman lama dihapus terlebih dahulu sebelum mengirim ulang.'
+        );
+      }
+    }
+  }
+
   var targetFolder = resolveTargetFolder_(env, payload.targetFolder, env.folders.gasingSiswa);
   var fotoUrls = [];
 

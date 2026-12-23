@@ -59,6 +59,16 @@ interface SelectedPhotoItem {
   previewUrl: string;
 }
 
+const normalizeGasingAbsenKey = (raw: unknown): string => {
+  const s = String(raw ?? '').trim().replace(/^#/, '').trim();
+  if (!s) return '';
+  if (/^\d+$/.test(s)) return String(parseInt(s, 10));
+  return s.replace(/^0+(?=\d)/, '').toUpperCase();
+};
+
+const normalizeGasingPaketKey = (raw: unknown): string =>
+  String(raw ?? '').trim().toUpperCase();
+
 export const GasingView: React.FC<GasingViewProps> = ({
   gasingSoal,
   hasilGasing,
@@ -327,6 +337,31 @@ export const GasingView: React.FC<GasingViewProps> = ({
       return;
     }
 
+    const targetPaketId = getGasingPackageId(currentPaket);
+    const targetPaketKey = normalizeGasingPaketKey(targetPaketId);
+    const targetAbsenKey = normalizeGasingAbsenKey(noAbsen);
+    const existingDuplicate = deduplicatedHasil.find((row) => {
+      const rowPaketKey = normalizeGasingPaketKey(
+        row.ID_Paket || (row as Record<string, unknown>).Paket_Soal || ''
+      );
+      const rowAbsenKey = normalizeGasingAbsenKey(resolveGasingNoAbsen(row) || row.No_Absen);
+      return (
+        Boolean(targetPaketKey) &&
+        Boolean(targetAbsenKey) &&
+        rowPaketKey === targetPaketKey &&
+        rowAbsenKey === targetAbsenKey
+      );
+    });
+    if (existingDuplicate) {
+      const existingName = resolveGasingNamaSiswa(existingDuplicate) || 'Siswa';
+      onNotify(
+        'warning',
+        'Nomor Absen sudah mengirim paket ini',
+        `Nomor Absen ${targetAbsenKey} sudah mengirim pada paket ${targetPaketId} (${existingName}). Silakan hubungi guru agar kiriman lama dihapus terlebih dahulu sebelum mengirim ulang.`
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       const rawFiles = selectedFiles.map((item) => item.file);
@@ -412,6 +447,22 @@ export const GasingView: React.FC<GasingViewProps> = ({
   };
 
   const deduplicatedHasil = useMemo(() => deduplicateHasilGasing(hasilGasing), [hasilGasing]);
+
+  const duplicateForCurrentInput = useMemo(() => {
+    if (!currentPaket) return null;
+    const targetPaketKey = normalizeGasingPaketKey(getGasingPackageId(currentPaket));
+    const targetAbsenKey = normalizeGasingAbsenKey(noAbsen);
+    if (!targetPaketKey || !targetAbsenKey) return null;
+    return (
+      deduplicatedHasil.find((row) => {
+        const rowPaketKey = normalizeGasingPaketKey(
+          row.ID_Paket || (row as Record<string, unknown>).Paket_Soal || ''
+        );
+        const rowAbsenKey = normalizeGasingAbsenKey(resolveGasingNoAbsen(row) || row.No_Absen);
+        return rowPaketKey === targetPaketKey && rowAbsenKey === targetAbsenKey;
+      }) || null
+    );
+  }, [currentPaket, noAbsen, deduplicatedHasil]);
 
   const availablePaketOptions = useMemo(() => {
     const map = new Map<string, { key: string; label: string; count: number }>();
@@ -838,6 +889,28 @@ export const GasingView: React.FC<GasingViewProps> = ({
                 </div>
               )}
             </div>
+
+            {duplicateForCurrentInput && currentPaket && (
+              <div
+                role="alert"
+                className="rounded-xl bg-[#FFFBEB] border border-[#FDE68A] px-3.5 py-2.5 text-xs text-[#92400E] leading-relaxed"
+              >
+                <p className="font-bold">
+                  Kiriman sudah ada (batas 1x kirim per paket)
+                </p>
+                <p className="mt-0.5">
+                  Nomor Absen{' '}
+                  <span className="font-mono font-bold">
+                    {normalizeGasingAbsenKey(noAbsen)}
+                  </span>{' '}
+                  sudah mengirim pada paket{' '}
+                  <span className="font-mono font-bold">
+                    {getGasingPackageId(currentPaket)}
+                  </span>
+                  . Hubungi guru agar kiriman lama dihapus terlebih dahulu jika ingin mengirim ulang.
+                </p>
+              </div>
+            )}
 
             <button
               type="submit"
