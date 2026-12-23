@@ -724,10 +724,13 @@ function handleUpsertSoal_(env, payload) {
       var existingVals = sheet.getRange(2, idColIdx + 1, sheet.getLastRow() - 1, 1).getValues();
       var existingSet = {};
       for (var i = 0; i < existingVals.length; i++) {
-        var val = String(existingVals[i][0] || '').trim();
+        var val = String(existingVals[i][0] || '').trim().toLowerCase();
         if (val) existingSet[val] = true;
       }
-      while (existingSet[id]) {
+      if (existingSet[id.toLowerCase()] && payload.manualId === true) {
+        throw new Error('ID Soal "' + id + '" sudah digunakan pada mapel ' + mapel + '. Gunakan ID lain atau edit soal yang sudah ada.');
+      }
+      while (existingSet[id.toLowerCase()]) {
         id = 'SOAL-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
       }
     }

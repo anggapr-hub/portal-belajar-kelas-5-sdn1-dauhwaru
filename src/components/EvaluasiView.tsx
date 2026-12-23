@@ -1318,7 +1318,7 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   type="button"
                   disabled={submitting}
                   onClick={() => {
-                    if (submitting) return;
+                    if (submitting || submittingRef.current) return;
                     const hasTimeLeft = remainingSeconds === null || remainingSeconds > 0;
                     if (hasTimeLeft) {
                       const emptyNums = preparedQuestions
@@ -1401,12 +1401,13 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                   type="button"
                   disabled={submitting}
                   onClick={() => {
+                    if (submitting || submittingRef.current) return;
                     setUnansweredPromptNumbers(null);
                     void finishAndSubmitExam();
                   }}
                   className="btn-depth px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50"
                 >
-                  Kirim Tetap
+                  {submitting ? 'Mengirim...' : 'Kirim Tetap'}
                 </button>
                 <button
                   type="button"
@@ -2348,6 +2349,12 @@ export const EvaluasiView: React.FC<EvaluasiViewProps> = ({
                             </span>
                             {keyOptText ? ` (${keyOptText})` : ''}
                           </p>
+                          {String(item.catatanKoreksi || '').trim() !== '' && (
+                            <p className="pt-1 text-[#047857]">
+                              <span className="font-semibold">Catatan Guru:</span>{' '}
+                              {String(item.catatanKoreksi).trim()}
+                            </p>
+                          )}
                         </div>
                       </div>
                     );

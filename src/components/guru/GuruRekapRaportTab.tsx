@@ -91,7 +91,7 @@ function isRowPendingEssay(row: LogEvaluasiItem): boolean {
     (d) =>
       d.benar === null ||
       d.benar === undefined ||
-      (isManualReviewSoalTipe(d.tipe) && statusStr.includes('menunggu'))
+      ((isManualReviewSoalTipe(d.tipe) || isNonPgTipe(d.tipe)) && statusStr.includes('menunggu'))
   );
 }
 
@@ -193,6 +193,8 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   // Essay / Uraian grading modal
   const [gradingRow, setGradingRow] = useState<LogEvaluasiItem | null>(null);
   const [essayScores, setEssayScores] = useState<Record<string, number>>({});
+  const [essayNotes, setEssayNotes] = useState<Record<string, string>>({});
+  const [essayScoreTouched, setEssayScoreTouched] = useState<Record<string, boolean>>({});
   const [gradingCatatanGuru, setGradingCatatanGuru] = useState('');
   const [savingAction, setSavingAction] = useState(false);
 
@@ -364,15 +366,20 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const openEssayGrading = (row: LogEvaluasiItem) => {
     const details = parseDetailJawaban(row.Detail_Jawaban);
     const initial: Record<string, number> = {};
+    const initialNotes: Record<string, string> = {};
     details.forEach((d, idx) => {
+      const key = getDetailItemKey(d, idx);
       const bobot = Number(d.bobot || 1);
-      initial[getDetailItemKey(d, idx)] = isItemManualEditable(d)
+      initial[key] = isItemManualEditable(d)
         ? d.skorItem !== undefined && d.skorItem !== null && Number.isFinite(Number(d.skorItem))
           ? Number(d.skorItem)
           : 0
         : getAutoGradedItemScore(d, bobot);
+      initialNotes[key] = String(d.catatanKoreksi || '');
     });
     setEssayScores(initial);
+    setEssayNotes(initialNotes);
+    setEssayScoreTouched({});
     setGradingCatatanGuru(String(row.Catatan_Guru || ''));
     setGradingRow(row);
   };
@@ -380,21 +387,34 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
   const gradingLiveSummary = useMemo(() => {
     if (!gradingRow) return null;
     const details = parseDetailJawaban(gradingRow.Detail_Jawaban);
+    const isSudahDikoreksi = String(gradingRow.Status_Koreksi || '')
+      .trim()
+      .toLowerCase()
+      .includes('sudah dikoreksi');
     let pgCount = 0;
     let pgMax = 0;
     let pgEarned = 0;
     let essayCount = 0;
+    let essayGradedCount = 0;
     let essayMax = 0;
     let essayEarned = 0;
 
     details.forEach((d, idx) => {
+      const key = getDetailItemKey(d, idx);
       const bobot = Number(d.bobot || 1);
       if (isItemManualEditable(d)) {
         essayCount += 1;
         essayMax += bobot;
-        const raw = Number(essayScores[getDetailItemKey(d, idx)] ?? d.skorItem ?? 0);
+        const raw = Number(essayScores[key] ?? d.skorItem ?? 0);
         const clamped = Math.min(bobot, Math.max(0, Number.isFinite(raw) ? raw : 0));
         essayEarned += clamped;
+        if (
+          isSudahDikoreksi ||
+          (d.benar !== null && d.benar !== undefined) ||
+          Boolean(essayScoreTouched[key])
+        ) {
+          essayGradedCount += 1;
+        }
       } else {
         pgCount += 1;
         pgMax += bobot;
@@ -415,11 +435,12 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
       pgMax,
       pgEarned,
       essayCount,
+      essayGradedCount,
       essayMax,
       essayEarned,
       finalScore,
     };
-  }, [gradingRow, essayScores]);
+  }, [gradingRow, essayScores, essayScoreTouched]);
 
   const handleSaveEssayGrade = async () => {
     if (!gradingRow) return;
@@ -437,12 +458,21 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
         const skorItem = manual
           ? Math.min(bobot, Math.max(0, Number.isFinite(rawVal) ? rawVal : 0))
           : getAutoGradedItemScore(d, bobot);
+        const itemNote = manual
+          ? String(essayNotes[key] ?? d.catatanKoreksi ?? '').trim()
+          : String(d.catatanKoreksi ?? '').trim();
         earned += skorItem;
-        return {
+        const nextItem: DetailJawabanItem = {
           ...d,
           skorItem,
           benar: manual ? skorItem >= bobot * 0.5 : d.benar,
         };
+        if (itemNote) {
+          nextItem.catatanKoreksi = itemNote;
+        } else {
+          delete nextItem.catatanKoreksi;
+        }
+        return nextItem;
       });
       const finalScore = totalBobot > 0 ? Math.round((earned / totalBobot) * 100) : gradingRow.Skor;
       const catatan = gradingCatatanGuru.trim();
@@ -839,6 +869,24 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
 
   const handleExportCsv = () => {
     const { headers, rows } = getExportTableData();
+    if (section === 'evaluasi' || section === 'analisis') {
+      const nextHeaders = [...headers, 'Catatan per Butir'];
+      const nextRows = rows.map((rowArr, idx) => {
+        const item = filteredEvaluasi[idx];
+        const noteText = item
+          ? parseDetailJawaban(item.Detail_Jawaban)
+              .map((d, dIdx) => {
+                const n = String(d.catatanKoreksi || '').trim();
+                return n ? `Butir ${dIdx + 1}: ${n}` : '';
+              })
+              .filter(Boolean)
+              .join(' | ')
+          : '';
+        return [...rowArr, noteText];
+      });
+      exportToCsv(nextHeaders, nextRows, `rekap-${section}-${Date.now()}.csv`);
+      return;
+    }
     exportToCsv(headers, rows, `rekap-${section}-${Date.now()}.csv`);
   };
 
@@ -1364,6 +1412,15 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                                 Catatan: {row.Catatan_Guru}
                               </p>
                             )}
+                            {details.some((d) => String(d.catatanKoreksi || '').trim() !== '') && (
+                              <p className="text-[11px] text-[#0F766E] mt-0.5 line-clamp-1">
+                                Catatan butir:{' '}
+                                {details
+                                  .filter((d) => String(d.catatanKoreksi || '').trim() !== '')
+                                  .length}{' '}
+                                catatan tersimpan
+                              </p>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-center whitespace-nowrap">
                             {(() => {
@@ -1538,7 +1595,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                                 details.map((d, idx) => (
                                   <span
                                     key={`${row.ID_Hasil}-${idx}`}
-                                    title={`${d.pertanyaan}\nJawaban: ${d.jawabanSiswa || '-'}`}
+                                    title={`${d.pertanyaan}\nJawaban: ${d.jawabanSiswa || '-'}${
+                                      String(d.catatanKoreksi || '').trim()
+                                        ? `\nCatatan Guru: ${String(d.catatanKoreksi).trim()}`
+                                        : ''
+                                    }`}
                                     className={`w-6 h-6 rounded text-[11px] font-mono font-bold flex items-center justify-center ${
                                       d.benar === true
                                         ? 'bg-[#ECFDF5] text-[#047857]'
@@ -1911,7 +1972,11 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                 {gradingLiveSummary.essayCount > 0 && (
                   <span>
                     Uraian / Jawaban Singkat:{' '}
-                    <strong>{gradingLiveSummary.essayEarned}</strong>/{gradingLiveSummary.essayMax}
+                    <strong>{gradingLiveSummary.essayEarned}</strong>/{gradingLiveSummary.essayMax}{' '}
+                    <span className="text-slate-500">
+                      (Terkoreksi: <strong>{gradingLiveSummary.essayGradedCount}</strong>/
+                      {gradingLiveSummary.essayCount} butir)
+                    </span>
                   </span>
                 )}
               </div>
@@ -1995,31 +2060,58 @@ export const GuruRekapRaportTab: React.FC<GuruRekapRaportTabProps> = ({
                       </p>
                     )}
                     {manual && (
-                      <div className="pt-2 flex flex-wrap items-center gap-3">
-                        <label
-                          htmlFor={`grade-score-${idx}`}
-                          className="text-xs font-semibold text-slate-800"
-                        >
-                          Nilai Butir (0–{bobot}):
-                        </label>
-                        <input
-                          id={`grade-score-${idx}`}
-                          type="number"
-                          min={0}
-                          max={bobot}
-                          step="0.5"
-                          value={essayScores[itemKey] ?? 0}
-                          onChange={(e) =>
-                            setEssayScores((prev) => ({
-                              ...prev,
-                              [itemKey]: Number(e.target.value),
-                            }))
-                          }
-                          className="w-24 px-2.5 py-1.5 text-sm font-mono font-bold bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#2563EB]"
-                        />
-                        <span className="text-xs text-slate-500 tabular-nums">
-                          / {bobot} poin maksimal
-                        </span>
+                      <div className="pt-2 space-y-2">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <label
+                            htmlFor={`grade-score-${idx}`}
+                            className="text-xs font-semibold text-slate-800"
+                          >
+                            Nilai Butir (0–{bobot}):
+                          </label>
+                          <input
+                            id={`grade-score-${idx}`}
+                            type="number"
+                            min={0}
+                            max={bobot}
+                            step="0.5"
+                            value={essayScores[itemKey] ?? 0}
+                            onChange={(e) => {
+                              setEssayScores((prev) => ({
+                                ...prev,
+                                [itemKey]: Number(e.target.value),
+                              }));
+                              setEssayScoreTouched((prev) => ({
+                                ...prev,
+                                [itemKey]: true,
+                              }));
+                            }}
+                            className="w-24 px-2.5 py-1.5 text-sm font-mono font-bold bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#2563EB]"
+                          />
+                          <span className="text-xs text-slate-500 tabular-nums">
+                            / {bobot} poin maksimal
+                          </span>
+                        </div>
+                        <div>
+                          <label
+                            htmlFor={`grade-note-${idx}`}
+                            className="block text-xs font-semibold text-slate-700 mb-1"
+                          >
+                            Catatan Guru per Butir (Opsional)
+                          </label>
+                          <input
+                            id={`grade-note-${idx}`}
+                            type="text"
+                            value={essayNotes[itemKey] ?? ''}
+                            onChange={(e) =>
+                              setEssayNotes((prev) => ({
+                                ...prev,
+                                [itemKey]: e.target.value,
+                              }))
+                            }
+                            placeholder="Tulis catatan singkat untuk jawaban butir ini..."
+                            className="w-full px-3 py-1.5 text-xs bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#2563EB]"
+                          />
+                        </div>
                       </div>
                     )}
                   </div>

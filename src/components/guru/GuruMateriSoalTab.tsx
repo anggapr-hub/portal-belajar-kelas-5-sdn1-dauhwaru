@@ -1157,8 +1157,9 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         ? normalizeSemester(soalForm.Semester || filterSemesterSoal)
         : filterSemesterSoal;
 
+      const paketBersih = normalizePaketSoal(soalForm.Paket_Soal);
       const existingIds = new Set(
-        soal.map((s) => String(s.ID_Soal || '').trim()).filter(Boolean)
+        soal.map((s) => String(s.ID_Soal || '').trim().toLowerCase()).filter(Boolean)
       );
       const generateUniqueSoalId = () => {
         let candidate = '';
@@ -1167,18 +1168,40 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
             .toString()
             .padStart(4, '0');
           candidate = `SOAL-${Date.now()}-${rand4}`;
-        } while (existingIds.has(candidate));
+        } while (existingIds.has(candidate.toLowerCase()));
         return candidate;
       };
 
       const typedId = soalForm.ID_Soal.trim();
+      const hasManualId = !isEditing && typedId !== '';
+      if (hasManualId) {
+        const typedLower = typedId.toLowerCase();
+        const duplicateInSameMapel = soal.find(
+          (s) =>
+            normalizeMapelCode(s.Mapel) === activeMapel &&
+            String(s.ID_Soal || '').trim().toLowerCase() === typedLower
+        );
+        if (duplicateInSameMapel) {
+          const dupPaket = normalizePaketSoal(duplicateInSameMapel.Paket_Soal);
+          const samePaket = dupPaket === paketBersih;
+          onNotify(
+            'warning',
+            'ID Soal sudah digunakan',
+            samePaket
+              ? `ID "${typedId}" sudah dipakai pada mapel ${getMapelLabel(activeMapel)} · ${paketBersih}. Gunakan ID lain atau edit soal yang sudah ada.`
+              : `ID "${typedId}" sudah dipakai pada mapel ${getMapelLabel(activeMapel)} (${dupPaket}). Gunakan ID lain agar tidak menimpa soal yang sudah ada.`
+          );
+          setSaving(false);
+          return;
+        }
+      }
+
       const id = isEditing
         ? editingSoalId
-        : typedId && !existingIds.has(typedId)
+        : typedId
         ? typedId
         : generateUniqueSoalId();
 
-      const paketBersih = normalizePaketSoal(soalForm.Paket_Soal);
       const atomicTipe: AtomicSoalType = normalizeAtomicSoalTipe(soalForm.Tipe_Soal);
 
       let encodedOpsi = {
@@ -1267,6 +1290,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
         : sanitizeWacanaHtml(soalForm.Teks_Bacaan);
       const payload = {
         isNew: !isEditing,
+        manualId: hasManualId,
         ID_Soal: id,
         id,
         kode: id,
