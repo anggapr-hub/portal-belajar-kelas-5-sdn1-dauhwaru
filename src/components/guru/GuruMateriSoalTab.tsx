@@ -177,6 +177,14 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
   const [filterTipeSoal, setFilterTipeSoal] = useState<'ALL' | SoalTipeDropdownValue>('ALL');
   const [showExportSoalModal, setShowExportSoalModal] = useState(false);
   const [togglingPaketKey, setTogglingPaketKey] = useState<string | null>(null);
+  const [deletingPaketKey, setDeletingPaketKey] = useState<string | null>(null);
+  const [confirmDeletePaket, setConfirmDeletePaket] = useState<{
+    key: string;
+    jenisTes: string;
+    paketSoal: string;
+    items: SoalItem[];
+    activeCount: number;
+  } | null>(null);
   const [togglingSoalId, setTogglingSoalId] = useState<string | null>(null);
   const [durasiDrafts, setDurasiDrafts] = useState<Record<string, string>>({});
   const [savingDurasiKey, setSavingDurasiKey] = useState<string | null>(null);
@@ -1544,6 +1552,75 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
       );
     } finally {
       setTogglingPaketKey(null);
+    }
+  };
+
+  const handleDeletePaketSoal = async (group: {
+    key: string;
+    jenisTes: string;
+    paketSoal: string;
+    items: SoalItem[];
+    activeCount: number;
+  }) => {
+    if (group.items.length === 0) return;
+    setDeletingPaketKey(group.key);
+    try {
+      const targetMapel = normalizeMapelCode(group.items[0]?.Mapel || selectedMapel);
+      const targetSemester = normalizeSemester(group.items[0]?.Semester || filterSemesterSoal);
+      const targetJenis = normalizeJenisTes(group.jenisTes || group.items[0]?.Jenis_Tes);
+      const targetPaket = normalizePaketSoal(group.paketSoal || group.items[0]?.Paket_Soal);
+      const uniqueTipes = Array.from(
+        new Set(group.items.map((item) => normalizeAtomicSoalTipe(item.Tipe_Soal)))
+      );
+      const tipePayload = uniqueTipes.length === 1 ? uniqueTipes[0] : '';
+      const activePin = getActiveGuruPin();
+
+      await gasPost('deletePaketSoal', {
+        ...(activePin ? { pin: activePin } : {}),
+        Mapel: targetMapel,
+        Semester: targetSemester,
+        Jenis_Tes: targetJenis,
+        Paket_Soal: targetPaket,
+        Tipe_Soal: tipePayload,
+        trashDriveFile: true,
+      });
+
+      const ids = group.items
+        .map((item) => String(item.ID_Soal || item.id || item.kode || '').trim())
+        .filter(Boolean);
+      const deletedIdSet = new Set(group.items.map((item) => item.ID_Soal));
+
+      if (ids.length > 0) {
+        removePendingSavedSoalByIds(ids);
+        ids.forEach((id) => saveSoalWacana(id, ''));
+      }
+      const deletedKeys = group.items.flatMap((item) => getSoalSyncKeys(item));
+      if (deletedKeys.length > 0) {
+        markItemsDeleted('soal', deletedKeys);
+      }
+
+      onSoalChange?.((prev) => prev.filter((s) => !deletedIdSet.has(s.ID_Soal)));
+      if (filterPaketKey === group.key) {
+        setFilterPaketKey('ALL');
+      }
+      if (editingSoalId && deletedIdSet.has(editingSoalId)) {
+        resetSoalForm();
+      }
+      setConfirmDeletePaket(null);
+      onNotify(
+        'success',
+        'Paket soal dihapus',
+        `${getMapelLabel(targetMapel)} · ${targetSemester} · ${targetJenis} · ${targetPaket} (${group.items.length} soal) telah dihapus.`
+      );
+      await onRefreshData();
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal menghapus paket soal',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setDeletingPaketKey(null);
     }
   };
 
@@ -4250,6 +4327,7 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                     const isActive = group.activeCount > 0;
                     const isSelectedFilter = filterPaketKey === group.key;
                     const isBusy = togglingPaketKey === group.key;
+                    const isDeleting = deletingPaketKey === group.key;
                     const durasiKey = makePaketDurationKey(
                       selectedMapel,
                       filterSemesterSoal,
@@ -4339,24 +4417,35 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
                             </div>
                           </button>
 
-                          <button
-                            type="button"
-                            disabled={isBusy || saving}
-                            onClick={() => handleTogglePaketStatus(group)}
-                            className={`btn-depth px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 disabled:opacity-50 ${
-                              isActive
-                                ? 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#FEF2F2] hover:text-[#B91C1C] hover:border-[#FECACA]'
-                                : isGuruMapel
-                                ? 'bg-[#0F766E] text-[#FFFFFF] border-transparent hover:bg-[#115E59]'
-                                : 'bg-[#2563EB] text-[#FFFFFF] border-transparent hover:bg-[#1D4ED8]'
-                            }`}
-                          >
-                            {isBusy
-                              ? 'Menyimpan...'
-                              : isActive
-                              ? 'Nonaktifkan'
-                              : 'Aktifkan'}
-                          </button>
+                          <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusy || isDeleting || saving}
+                              onClick={() => handleTogglePaketStatus(group)}
+                              className={`btn-depth px-3 py-1.5 rounded-xl text-xs font-bold border shrink-0 disabled:opacity-50 ${
+                                isActive
+                                  ? 'bg-[#FFFFFF] text-[#334155] border-[#CBD5E1] hover:bg-[#FEF2F2] hover:text-[#B91C1C] hover:border-[#FECACA]'
+                                  : isGuruMapel
+                                  ? 'bg-[#0F766E] text-[#FFFFFF] border-transparent hover:bg-[#115E59]'
+                                  : 'bg-[#2563EB] text-[#FFFFFF] border-transparent hover:bg-[#1D4ED8]'
+                              }`}
+                            >
+                              {isBusy
+                                ? 'Menyimpan...'
+                                : isActive
+                                ? 'Nonaktifkan'
+                                : 'Aktifkan'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy || isDeleting || saving}
+                              onClick={() => setConfirmDeletePaket(group)}
+                              className="btn-depth inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] hover:bg-[#FEE2E2] shrink-0 disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{isDeleting ? 'Menghapus...' : 'Hapus Paket'}</span>
+                            </button>
+                          </div>
                         </div>
 
                         <div className="pt-2 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
@@ -4726,6 +4815,73 @@ export const GuruMateriSoalTab: React.FC<GuruMateriSoalTabProps> = ({
           onClose={() => setShowExportSoalModal(false)}
           onNotify={onNotify}
         />
+      )}
+      {confirmDeletePaket && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-paket-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => {
+            if (!deletingPaketKey) setConfirmDeletePaket(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-modal-enter bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 sm:p-6 space-y-4"
+          >
+            <div className="space-y-1.5">
+              <h3
+                id="confirm-delete-paket-title"
+                className="text-base font-bold text-slate-900"
+              >
+                Hapus Paket Soal?
+              </h3>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Seluruh butir soal pada paket berikut akan dihapus permanen dari Bank Soal:
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3.5 text-xs text-slate-800 space-y-1">
+              <p>
+                <span className="font-semibold">Mapel:</span>{' '}
+                {getMapelLabel(confirmDeletePaket.items[0]?.Mapel || selectedMapel)}
+              </p>
+              <p>
+                <span className="font-semibold">Semester:</span>{' '}
+                {normalizeSemester(confirmDeletePaket.items[0]?.Semester || filterSemesterSoal)}
+              </p>
+              <p>
+                <span className="font-semibold">Jenis Tes:</span> {confirmDeletePaket.jenisTes}
+              </p>
+              <p>
+                <span className="font-semibold">Paket Soal:</span> {confirmDeletePaket.paketSoal}
+              </p>
+              <p>
+                <span className="font-semibold">Jumlah Soal:</span>{' '}
+                <strong>{confirmDeletePaket.items.length} soal</strong>
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingPaketKey !== null}
+                onClick={() => setConfirmDeletePaket(null)}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingPaketKey !== null}
+                onClick={() => void handleDeletePaketSoal(confirmDeletePaket)}
+                className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{deletingPaketKey ? 'Menghapus...' : 'Ya, Hapus Paket'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

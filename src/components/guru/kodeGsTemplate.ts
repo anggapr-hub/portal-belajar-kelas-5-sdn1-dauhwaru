@@ -230,6 +230,9 @@ function doPost(e) {
       case 'deleteSoal':
         result = handleDeleteSoal_(env, payload);
         break;
+      case 'deletePaketSoal':
+        result = handleDeletePaketSoal_(env, payload);
+        break;
       case 'submitEvaluasi':
         result = handleSubmitEvaluasi_(env.ssMaster, payload);
         break;
@@ -1054,6 +1057,86 @@ function handleDeleteSoal_(env, payload) {
     trashDriveFilesFromPayload_(payload);
   }
   return { deleted: deleted, id: targetId };
+}
+
+function handleDeletePaketSoal_(env, payload) {
+  var mapel = normalizeMapel_(payload.Mapel || payload.mapel || payload.sheetName || payload.tab || '');
+  if (!mapel) throw new Error('Mapel paket soal tidak ditemukan.');
+  var sheet = env.ssBankSoal.getSheetByName(mapel);
+  if (!sheet || sheet.getLastRow() <= 1) {
+    return { deleted: 0, mapel: mapel, ids: [] };
+  }
+
+  var targetSem = String(payload.Semester || payload.semester || '').trim().toLowerCase();
+  var targetJenis = normalizeEvalJenis_(payload.Jenis_Tes || payload.jenis_tes || '');
+  var targetPaket = String(payload.Paket_Soal || payload.paket_soal || payload.Paket || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\\s+/g, ' ');
+  var rawTipe = String(payload.Tipe_Soal || payload.tipe_soal || '').trim().toLowerCase();
+  var filterByTipe =
+    rawTipe !== '' &&
+    rawTipe !== 'all' &&
+    rawTipe !== 'semua' &&
+    rawTipe.indexOf('gabungan') === -1 &&
+    rawTipe.indexOf('gab.') === -1;
+
+  if (!targetPaket) throw new Error('Nama Paket Soal tidak ditemukan.');
+
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var numRows = sheet.getLastRow() - 1;
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) {
+    return String(h || '').trim();
+  });
+  var semCol = headers.indexOf('Semester');
+  var jenisCol = headers.indexOf('Jenis_Tes');
+  var paketCol = headers.indexOf('Paket_Soal');
+  var tipeCol = headers.indexOf('Tipe_Soal');
+  var idCol = headers.indexOf('ID_Soal');
+  var imgCol = headers.indexOf('Gambar_URL');
+
+  if (paketCol === -1) throw new Error('Kolom Paket_Soal tidak ditemukan pada sheet ' + mapel + '.');
+
+  var values = sheet.getRange(2, 1, numRows, lastCol).getValues();
+  var rowsToDelete = [];
+  var deletedIds = [];
+  var driveUrls = [];
+
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    var rowSem = semCol !== -1 ? String(row[semCol] || '').trim().toLowerCase() : '';
+    var rowJenis = jenisCol !== -1 ? normalizeEvalJenis_(row[jenisCol]) : '';
+    var rowPaket = String(row[paketCol] || '').trim().toLowerCase().replace(/\\s+/g, ' ');
+    var rowTipe = tipeCol !== -1 ? String(row[tipeCol] || '').trim().toLowerCase() : '';
+
+    if (rowPaket !== targetPaket) continue;
+    if (targetSem && rowSem !== targetSem) continue;
+    if (targetJenis && rowJenis !== targetJenis) continue;
+    if (filterByTipe && rowTipe !== rawTipe) continue;
+
+    rowsToDelete.push(i + 2);
+    if (idCol !== -1 && row[idCol]) deletedIds.push(String(row[idCol]).trim());
+    if (imgCol !== -1 && row[imgCol]) driveUrls.push(String(row[imgCol]).trim());
+  }
+
+  for (var d = rowsToDelete.length - 1; d >= 0; d--) {
+    sheet.deleteRow(rowsToDelete[d]);
+  }
+
+  if (payload.trashDriveFile && driveUrls.length > 0) {
+    for (var u = 0; u < driveUrls.length; u++) {
+      trashDriveFilesFromPayload_({ Gambar_URL: driveUrls[u], linkDrive: driveUrls[u], Link_Drive: driveUrls[u] });
+    }
+  }
+
+  return {
+    deleted: rowsToDelete.length,
+    mapel: mapel,
+    semester: String(payload.Semester || payload.semester || ''),
+    jenisTes: targetJenis,
+    paketSoal: String(payload.Paket_Soal || payload.paket_soal || payload.Paket || ''),
+    ids: deletedIds,
+  };
 }
 
 function normalizeEvalAbsen_(raw) {
