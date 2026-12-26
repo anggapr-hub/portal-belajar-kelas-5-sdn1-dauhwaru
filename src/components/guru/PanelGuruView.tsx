@@ -823,17 +823,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               <span>Pengaturan &amp; Ubah PIN</span>
             </button>
           )}
-          {!isGuruMapel && (
-            <button
-              type="button"
-              onClick={() => setShowKodeGsModal(true)}
-              className="btn-depth inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold whitespace-nowrap text-[#0F172A] bg-[#FFFFFF] hover:bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl"
-              title="Lihat, salin, atau unduh script backend Kode.gs"
-            >
-              <FileCode2 className="w-3.5 h-3.5" />
-              <span>Kode.gs</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => {

@@ -396,7 +396,51 @@ export default function App() {
   };
 
   const canGoBack = activeView !== 'beranda' && history.length > 1 && !examLocked;
+  const showFloatingBack = canGoBack;
   const isGuruMapelActive = activeView === 'guru' && guruSession?.role === 'GURU_MAPEL';
+  const [isBackIdle, setIsBackIdle] = useState(false);
+  const backIdleTimerRef = useRef<number | null>(null);
+
+  const wakeBackButton = useCallback(() => {
+    setIsBackIdle(false);
+    if (backIdleTimerRef.current !== null) {
+      window.clearTimeout(backIdleTimerRef.current);
+    }
+    backIdleTimerRef.current = window.setTimeout(() => {
+      setIsBackIdle(true);
+    }, 4000);
+  }, []);
+
+  useEffect(() => {
+    if (!showFloatingBack) {
+      if (backIdleTimerRef.current !== null) {
+        window.clearTimeout(backIdleTimerRef.current);
+        backIdleTimerRef.current = null;
+      }
+      setIsBackIdle(false);
+      return;
+    }
+
+    wakeBackButton();
+    const handleActivity = () => wakeBackButton();
+    window.addEventListener('scroll', handleActivity, { passive: true });
+    window.addEventListener('pointermove', handleActivity, { passive: true });
+    window.addEventListener('touchstart', handleActivity, { passive: true });
+    window.addEventListener('pointerdown', handleActivity, { passive: true });
+    window.addEventListener('focus', handleActivity, true);
+
+    return () => {
+      if (backIdleTimerRef.current !== null) {
+        window.clearTimeout(backIdleTimerRef.current);
+        backIdleTimerRef.current = null;
+      }
+      window.removeEventListener('scroll', handleActivity);
+      window.removeEventListener('pointermove', handleActivity);
+      window.removeEventListener('touchstart', handleActivity);
+      window.removeEventListener('pointerdown', handleActivity);
+      window.removeEventListener('focus', handleActivity, true);
+    };
+  }, [showFloatingBack, wakeBackButton]);
 
   const handleGoBack = () => {
     if (!canGoBack) return;
@@ -496,14 +540,16 @@ export default function App() {
         </div>
       </main>
 
-      {canGoBack && (
+      {showFloatingBack && (
         <button
           type="button"
           onClick={handleGoBack}
-          className={`no-print fixed bottom-5 left-5 z-40 inline-flex items-center gap-2.5 px-5 py-3 text-xs sm:text-sm font-bold backdrop-blur-md border shadow-[0_12px_28px_-6px_rgba(15,23,42,0.24),0_4px_10px_-2px_rgba(15,23,42,0.1)] rounded-full hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-6px_rgba(15,23,42,0.34)] active:scale-[0.98] ui-smooth ${
-            isGuruMapelActive
-              ? 'text-amber-950 bg-amber-50/95 border-amber-300 hover:bg-orange-600 hover:text-white hover:border-transparent'
-              : 'text-[#0F172A] bg-white/95 border-[#CBD5E1] hover:bg-[#0F172A] hover:text-white hover:border-transparent'
+          onMouseEnter={wakeBackButton}
+          onFocus={wakeBackButton}
+          onTouchStart={wakeBackButton}
+          onPointerDown={wakeBackButton}
+          className={`no-print fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-[max(1.25rem,env(safe-area-inset-left))] z-40 inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#0F172A] bg-white/95 backdrop-blur-md border border-[#CBD5E1] shadow-[0_12px_28px_-6px_rgba(15,23,42,0.22),0_4px_10px_-2px_rgba(15,23,42,0.08)] rounded-full hover:bg-[#0F172A] hover:text-white hover:border-transparent active:scale-[0.98] transition-opacity duration-200 ${
+            isBackIdle ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
           }`}
         >
           <ArrowLeft className="w-4 h-4" />
