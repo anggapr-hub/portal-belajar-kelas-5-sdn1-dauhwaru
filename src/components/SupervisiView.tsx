@@ -24,6 +24,7 @@ interface SupervisiDocItem {
   kategori: string;
   tahunPelajaran: string;
   semester: string;
+  mapel?: string;
   waktu: string;
   url: string;
   keterangan: string;
@@ -85,6 +86,7 @@ function normalizeSupervisiDoc(raw: Record<string, unknown>, idx: number): Super
   const kategori = asText(raw.kategori) || asText(raw.Kategori) || 'Lainnya';
   const tahunPelajaran = asText(raw.tahunPelajaran) || asText(raw.Tahun_Pelajaran);
   const semester = asText(raw.semester) || asText(raw.Semester);
+  const mapel = asText(raw.mapel) || asText(raw.Mapel) || asText(raw.mata_pelajaran);
   const waktu = asText(raw.waktu) || asText(raw.Waktu) || asText(raw.tanggal);
   const url =
     asText(raw.url) ||
@@ -114,6 +116,7 @@ function normalizeSupervisiDoc(raw: Record<string, unknown>, idx: number): Super
     kategori,
     tahunPelajaran,
     semester,
+    mapel,
     waktu,
     url,
     keterangan,
@@ -160,6 +163,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
   const [filterTahun, setFilterTahun] = useState<string>('Semua');
   const [filterSemester, setFilterSemester] = useState<string>('Semua');
   const [filterStatusCatatan, setFilterStatusCatatan] = useState<string>('Semua');
+  const [filterMapel, setFilterMapel] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Per-document note modal state
@@ -259,6 +263,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
       setVerified(false);
       setScope('');
       setMapel('');
+      setFilterMapel('Semua');
       setItems([]);
       setLoadError(
         err instanceof Error
@@ -286,6 +291,15 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
     return Array.from(set).sort((a, b) => b.localeCompare(a, 'id', { numeric: true }));
   }, [items]);
 
+  const availableMapels = useMemo(() => {
+    const set = new Set<string>();
+    items.forEach((doc) => {
+      const m = (doc.mapel || '').trim();
+      if (m) set.add(m);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [items]);
+
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return items.filter((doc) => {
@@ -300,14 +314,15 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
           return false;
         }
       }
+      if (filterMapel !== 'Semua' && (doc.mapel || '').trim() !== filterMapel) return false;
       if (filterStatusCatatan === 'Sudah Dicatati' && !doc.catatanSupervisi.trim()) return false;
       if (filterStatusCatatan === 'Belum Dicatati' && doc.catatanSupervisi.trim()) return false;
       if (!q) return true;
-      return `${doc.judul} ${doc.kategori} ${doc.semester} ${doc.tahunPelajaran} ${doc.keterangan} ${doc.catatanSupervisi}`
+      return `${doc.judul} ${doc.kategori} ${doc.semester} ${doc.tahunPelajaran} ${doc.mapel || ''} ${doc.keterangan} ${doc.catatanSupervisi}`
         .toLowerCase()
         .includes(q);
     });
-  }, [items, filterKategori, filterTahun, filterSemester, filterStatusCatatan, searchQuery]);
+  }, [items, filterKategori, filterTahun, filterSemester, filterMapel, filterStatusCatatan, searchQuery]);
 
   const handleSubmitKey = (e: React.FormEvent) => {
     e.preventDefault();
@@ -640,7 +655,8 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
             <span className="font-bold text-slate-900">
               {namaGuru || asText(pengaturan.NAMA_GURU) || '-'}
             </span>
-            {nipGuru ? ` (NIP. ${nipGuru})` : ''} — {sekolah}
+            {nipGuru ? ` (NIP. ${nipGuru})` : ''}
+            {mapel || scope ? ` · ${[mapel, scope].filter(Boolean).join(' / ')}` : ''} — {sekolah}
           </p>
         </div>
         <div className="text-xs text-slate-500 sm:text-right shrink-0">
@@ -686,6 +702,21 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
               <option value="Semester 1">Semester 1</option>
               <option value="Semester 2">Semester 2</option>
             </select>
+            {availableMapels.length > 0 && (
+              <select
+                aria-label="Filter Mapel"
+                value={filterMapel}
+                onChange={(e) => setFilterMapel(e.target.value)}
+                className="px-3 py-2 text-xs font-semibold bg-white border border-[#CBD5E1] rounded-xl text-slate-700 focus:outline-none focus:border-[#0F766E]"
+              >
+                <option value="Semua">Semua Mapel</option>
+                {availableMapels.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               aria-label="Filter Status Catatan"
               value={filterStatusCatatan}
