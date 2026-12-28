@@ -269,6 +269,27 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
     tandaTangan: string;
     waktu: string;
   } | null>(null);
+  const [mapelSupervisiSummaries, setMapelSupervisiSummaries] = useState<
+    Array<{
+      scope: string;
+      mapel: string;
+      catatan: string;
+      namaKepsek: string;
+      tandaTangan: string;
+      waktu: string;
+    }>
+  >([]);
+
+  const isStrictMapelSupervisiScope = useCallback((scopeVal: string, mapelVal: string) => {
+    const s = String(scopeVal || '').trim().toUpperCase();
+    const m = String(mapelVal || '').trim().toLowerCase();
+    if (s === 'KELAS_5' || s === 'KELAS 5' || m.includes('kelas 5') || m.includes('umum')) {
+      return false;
+    }
+    return Boolean(
+      s === 'MAPEL_AGAMA' || s === 'MAPEL_BALI' || isAgamaOrBahasaBaliMapel(mapelVal)
+    );
+  }, []);
 
   const loadSupervisiReadOnly = useCallback(async (kodeRaw: string) => {
     const cleanKey = String(kodeRaw || '').trim();
@@ -288,6 +309,12 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
 
       const nextScope = String(data?.scope ?? '').trim();
       const nextMapel = String(data?.mapel ?? '').trim();
+      if (isGuruMapel && !isStrictMapelSupervisiScope(nextScope, nextMapel)) {
+        setSupervisiContext({ scope: '', mapel: '' });
+        setSupervisiDocNotes({});
+        setSupervisiSummary(null);
+        return;
+      }
       setSupervisiContext({ scope: nextScope, mapel: nextMapel });
 
       const nextMap: Record<string, { catatan: string; penulis: string; waktu: string }> = {};
@@ -327,13 +354,18 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
 
       const ev = data?.evaluasiSupervisi;
       if (ev) {
+        const evScope = String(ev.scope ?? ev.Scope ?? '').trim();
+        const evMapel = String(ev.mapel ?? ev.Mapel ?? '').trim();
+        const evAllowed =
+          !isGuruMapel ||
+          ((!evScope && !evMapel) || isStrictMapelSupervisiScope(evScope, evMapel));
         const catatan = String(ev.catatanUmum ?? ev.catatan ?? ev.Catatan ?? '').trim();
         const tandaTangan = String(ev.tandaTangan ?? ev.Tanda_Tangan ?? '').trim();
         const namaKepsek = String(
           ev.namaKepalaSekolah ?? ev.Nama_Kepala_Sekolah ?? ''
         ).trim();
         const waktu = String(ev.waktuSimpan ?? ev.waktu ?? ev.updatedAt ?? '').trim();
-        if (catatan || tandaTangan || waktu) {
+        if (evAllowed && (catatan || tandaTangan || waktu)) {
           setSupervisiSummary({ catatan, namaKepsek, tandaTangan, waktu });
         } else {
           setSupervisiSummary(null);
@@ -344,15 +376,167 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
     } catch {
       // Abaikan diam-diam bila kode belum valid/offline agar tidak mengganggu arsip utama
     }
-  }, []);
+  }, [isGuruMapel, isStrictMapelSupervisiScope]);
+
+  const loadMapelSupervisiReadOnly = useCallback(async () => {
+    const kelas5Key = String(pengaturan?.KODE_SUPERVISI || '').trim().toUpperCase();
+    const sanitizeKey = (raw: unknown): string => {
+      const clean = String(raw ?? '').trim();
+      if (!clean) return '';
+      const upper = clean.toUpperCase();
+      if (upper === 'KS1DW2026' || (kelas5Key && upper === kelas5Key)) return '';
+      return clean;
+    };
+    const targets = [
+      {
+        expectedScope: 'MAPEL_AGAMA',
+        key: sanitizeKey(
+          pengaturan?.KODE_SUPERVISI_AGAMA ?? pengaturan?.kode_supervisi_agama
+        ),
+      },
+      {
+        expectedScope: 'MAPEL_BALI',
+        key: sanitizeKey(
+          pengaturan?.KODE_SUPERVISI_BALI ?? pengaturan?.kode_supervisi_bali
+        ),
+      },
+    ].filter((t) => Boolean(t.key));
+
+    if (targets.length === 0) {
+      setSupervisiContext({ scope: '', mapel: '' });
+      setSupervisiDocNotes({});
+      setSupervisiSummary(null);
+      setMapelSupervisiSummaries([]);
+      return;
+    }
+
+    const nextNotes: Record<string, { catatan: string; penulis: string; waktu: string }> = {};
+    const nextSummaries: Array<{
+      scope: string;
+      mapel: string;
+      catatan: string;
+      namaKepsek: string;
+      tandaTangan: string;
+      waktu: string;
+    }> = [];
+
+    for (const target of targets) {
+      try {
+        const data = await gasGet<{
+          scope?: string;
+          mapel?: string;
+          items?: Array<Record<string, unknown>>;
+          evaluasiSupervisi?: Record<string, unknown> | null;
+        }>('getAdministrasiPublik', { key: target.key });
+
+        const nextScope = String(data?.scope ?? '').trim().toUpperCase();
+        const nextMapel = String(data?.mapel ?? '').trim();
+        if (
+          !isStrictMapelSupervisiScope(nextScope, nextMapel) ||
+          (nextScope && nextScope !== target.expectedScope)
+        ) {
+          continue;
+        }
+        const resolvedScope = nextScope || target.expectedScope;
+        const rawItems = Array.isArray(data?.items) ? data.items : [];
+        rawItems.forEach((raw) => {
+          const itemScope = String(raw.scope ?? raw.Scope ?? '').trim().toUpperCase();
+          if (itemScope === 'KELAS_5' || itemScope === 'KELAS 5') return;
+          if (itemScope && itemScope !== resolvedScope) return;
+          const catatan = String(
+            raw.catatanSupervisi ??
+              raw.Catatan_Supervisi ??
+              raw.catatanKepalaSekolah ??
+              raw.catatan_supervisi ??
+              ''
+          ).trim();
+          if (!catatan) return;
+          const entry = {
+            catatan,
+            penulis: String(
+              raw.penulisCatatan ??
+                raw.penulisSupervisi ??
+                raw.Penulis_Supervisi ??
+                raw.penulis ??
+                ''
+            ).trim(),
+            waktu: String(
+              raw.waktuCatatan ??
+                raw.waktuCatatanSupervisi ??
+                raw.Waktu_Supervisi ??
+                raw.updatedAt ??
+                ''
+            ).trim(),
+          };
+          [raw.ID_Admin, raw.Target_ID, raw.docId, raw.idDokumen, raw.id].forEach((k) => {
+            const cleanId = String(k ?? '').trim();
+            if (cleanId) nextNotes[cleanId] = entry;
+          });
+        });
+
+        const ev = data?.evaluasiSupervisi;
+        if (ev) {
+          const evScope = String(ev.scope ?? ev.Scope ?? '').trim().toUpperCase();
+          const evMapel = String(ev.mapel ?? ev.Mapel ?? '').trim();
+          const evMatches =
+            (!evScope && (!evMapel || isStrictMapelSupervisiScope(resolvedScope, evMapel))) ||
+            evScope === resolvedScope;
+          const catatan = String(ev.catatanUmum ?? ev.catatan ?? ev.Catatan ?? '').trim();
+          const tandaTangan = String(ev.tandaTangan ?? ev.Tanda_Tangan ?? '').trim();
+          const namaKepsek = String(
+            ev.namaKepalaSekolah ?? ev.Nama_Kepala_Sekolah ?? ''
+          ).trim();
+          const waktu = String(ev.waktuSimpan ?? ev.waktu ?? ev.updatedAt ?? '').trim();
+          if (evMatches && (catatan || tandaTangan)) {
+            nextSummaries.push({
+              scope: resolvedScope,
+              mapel: nextMapel || (resolvedScope === 'MAPEL_AGAMA' ? 'Pendidikan Agama' : 'Bahasa Bali'),
+              catatan,
+              namaKepsek,
+              tandaTangan,
+              waktu,
+            });
+          }
+        }
+      } catch {
+        // Abaikan diam-diam bila kode mapel belum valid/offline
+      }
+    }
+
+    setSupervisiDocNotes(nextNotes);
+    setMapelSupervisiSummaries(nextSummaries);
+    setSupervisiContext({ scope: '', mapel: '' });
+    setSupervisiSummary(null);
+  }, [
+    pengaturan?.KODE_SUPERVISI,
+    pengaturan?.KODE_SUPERVISI_AGAMA,
+    pengaturan?.kode_supervisi_agama,
+    pengaturan?.KODE_SUPERVISI_BALI,
+    pengaturan?.kode_supervisi_bali,
+    isStrictMapelSupervisiScope,
+  ]);
 
   useEffect(() => {
+    if (isGuruMapel) {
+      void loadMapelSupervisiReadOnly();
+      return;
+    }
+    setMapelSupervisiSummaries([]);
     const incoming = String(pengaturan?.KODE_SUPERVISI || '').trim();
     if (incoming) {
       setKodeSupervisi(incoming);
       void loadSupervisiReadOnly(incoming);
+    } else {
+      setSupervisiContext({ scope: '', mapel: '' });
+      setSupervisiDocNotes({});
+      setSupervisiSummary(null);
     }
-  }, [pengaturan?.KODE_SUPERVISI, loadSupervisiReadOnly]);
+  }, [
+    pengaturan?.KODE_SUPERVISI,
+    isGuruMapel,
+    loadSupervisiReadOnly,
+    loadMapelSupervisiReadOnly,
+  ]);
 
   const supervisiLink = useMemo(() => {
     const clean = kodeSupervisi.trim();
@@ -496,19 +680,17 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
     return { noted, total };
   }, [administrasi, isGuruMapel, getKepsekNote]);
 
-  const isMapelSupervisiScope = useMemo(() => {
-    const s = supervisiContext.scope.toUpperCase();
-    return Boolean(
-      s === 'MAPEL_AGAMA' || s === 'MAPEL_BALI' || supervisiContext.mapel
-    );
-  }, [supervisiContext]);
+  const isMapelSupervisiScope = useMemo(
+    () => isStrictMapelSupervisiScope(supervisiContext.scope, supervisiContext.mapel),
+    [supervisiContext, isStrictMapelSupervisiScope]
+  );
 
   const hasMapelSupervisiBlock = Boolean(
     isGuruMapel &&
+      isMapelSupervisiScope &&
       (supervisiSummary?.catatan ||
         supervisiSummary?.tandaTangan ||
-        supervisiDocStats.noted > 0 ||
-        isMapelSupervisiScope)
+        supervisiDocStats.noted > 0)
   );
 
   const downloadableFilteredDocs = useMemo(() => {
@@ -982,7 +1164,69 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
           </div>
         </div>
       )}
-      {hasMapelSupervisiBlock && (
+      {isGuruMapel &&
+        mapelSupervisiSummaries.map((entry) => (
+          <div
+            key={entry.scope}
+            className="surface-card rounded-2xl p-4 sm:p-5 border border-[#A7F3D0] bg-[#ECFDF5]/60 space-y-2 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-extrabold text-[#0F766E] tracking-tight">
+                  CATATAN &amp; EVALUASI SUPERVISI
+                </p>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]">
+                  {entry.scope}
+                </span>
+                {entry.mapel && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
+                    {entry.mapel}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {entry.tandaTangan && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-[#047857] border border-[#A7F3D0]">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Terverifikasi</span>
+                  </span>
+                )}
+                {entry.waktu && (
+                  <span className="text-[11px] text-[#047857] tabular-nums">
+                    Diperbarui: {formatWaktuIndo(entry.waktu)}
+                  </span>
+                )}
+              </div>
+            </div>
+            {entry.catatan && (
+              <p className="text-slate-800 whitespace-pre-line leading-relaxed">
+                {entry.catatan}
+              </p>
+            )}
+            {(entry.namaKepsek || entry.tandaTangan) && (
+              <div className="pt-1.5 border-t border-[#A7F3D0]/70 flex flex-wrap items-center justify-between gap-2">
+                {entry.namaKepsek && (
+                  <span className="font-semibold text-slate-700">
+                    Kepala Sekolah: {entry.namaKepsek}
+                  </span>
+                )}
+                {entry.tandaTangan &&
+                  (entry.tandaTangan.startsWith('data:image/') ? (
+                    <img
+                      src={entry.tandaTangan}
+                      alt="Tanda tangan Kepala Sekolah"
+                      className="h-10 max-w-[160px] object-contain bg-white border border-[#A7F3D0] rounded-lg px-1.5 py-0.5"
+                    />
+                  ) : (
+                    <span className="text-[11px] font-semibold text-[#047857]">
+                      {entry.tandaTangan}
+                    </span>
+                  ))}
+              </div>
+            )}
+          </div>
+        ))}
+      {!isGuruMapel && hasMapelSupervisiBlock && (
         <div className="surface-card rounded-2xl p-4 sm:p-5 border border-[#A7F3D0] bg-[#ECFDF5]/60 space-y-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">

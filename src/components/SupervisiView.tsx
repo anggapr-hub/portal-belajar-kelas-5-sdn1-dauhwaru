@@ -25,6 +25,7 @@ interface SupervisiDocItem {
   tahunPelajaran: string;
   semester: string;
   mapel?: string;
+  scope?: string;
   waktu: string;
   url: string;
   keterangan: string;
@@ -87,6 +88,7 @@ function normalizeSupervisiDoc(raw: Record<string, unknown>, idx: number): Super
   const tahunPelajaran = asText(raw.tahunPelajaran) || asText(raw.Tahun_Pelajaran);
   const semester = asText(raw.semester) || asText(raw.Semester);
   const mapel = asText(raw.mapel) || asText(raw.Mapel) || asText(raw.mata_pelajaran);
+  const scope = asText(raw.scope) || asText(raw.Scope);
   const waktu = asText(raw.waktu) || asText(raw.Waktu) || asText(raw.tanggal);
   const url =
     asText(raw.url) ||
@@ -117,6 +119,7 @@ function normalizeSupervisiDoc(raw: Record<string, unknown>, idx: number): Super
     tahunPelajaran,
     semester,
     mapel,
+    scope,
     waktu,
     url,
     keterangan,
@@ -142,6 +145,26 @@ function matchCategory(docKategori: string, filter: string): boolean {
     return k.includes('kisi') || k.includes('soal');
   }
   return k.includes(f);
+}
+
+const AGAMA_DOC_RE =
+  /(?:^|[\s_.,\-/()])(agama|pendidikan agama|pabp|pais|pak|pah|pab|hindu|islam|kristen|katolik|buddha|khonghucu)(?:$|[\s_.,\-/()])/i;
+const BALI_DOC_RE =
+  /(?:^|[\s_.,\-/()])(bahasa bali|basa bali|basa_bali|b_bali|b\.bali|bali)(?:$|[\s_.,\-/()])/i;
+
+function matchDocToScope(doc: SupervisiDocItem, activeScope: string): boolean {
+  const s = activeScope.trim().toUpperCase();
+  if (s !== 'MAPEL_AGAMA' && s !== 'MAPEL_BALI') return true;
+
+  const docScope = (doc.scope || '').trim().toUpperCase();
+  if (docScope === 'KELAS_5' || docScope === 'KELAS 5') return false;
+  if (docScope === 'MAPEL_AGAMA' || docScope === 'MAPEL_BALI') {
+    return docScope === s;
+  }
+
+  const docMapel = (doc.mapel || '').trim();
+  const target = docMapel || `${doc.judul} ${doc.kategori} ${doc.keterangan}`;
+  return s === 'MAPEL_AGAMA' ? AGAMA_DOC_RE.test(target) : BALI_DOC_RE.test(target);
 }
 
 export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNotify }) => {
@@ -208,13 +231,17 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
         normalizeSupervisiDoc((it || {}) as Record<string, unknown>, idx)
       );
 
+      const nextScope = asText(data?.scope);
+      const nextMapel = asText(data?.mapel);
+      const scopedItems = normalized.filter((doc) => matchDocToScope(doc, nextScope));
+
       setSekolah(asText(data?.sekolah) || 'SD Negeri 1 Dauh Waru');
       setKelas(asText(data?.kelas) || 'Kelas 5');
       setNamaGuru(asText(data?.namaGuru) || asText(pengaturan.NAMA_GURU));
       setNipGuru(asText(data?.nipGuru) || asText(pengaturan.NIP_GURU));
-      setScope(asText(data?.scope));
-      setMapel(asText(data?.mapel));
-      setItems(normalized);
+      setScope(nextScope);
+      setMapel(nextMapel);
+      setItems(scopedItems);
 
       const ev = (data?.evaluasiSupervisi || null) as Record<string, unknown> | null;
       if (ev) {
@@ -758,9 +785,19 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
       {filteredItems.length === 0 ? (
         <div className="surface-card rounded-2xl p-10 text-center border border-[#CBD5E1]">
           <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2.5" />
-          <p className="text-sm font-bold text-slate-800">Tidak ada dokumen yang sesuai filter</p>
+          <p className="text-sm font-bold text-slate-800">
+            {items.length === 0 &&
+            (scope.trim().toUpperCase() === 'MAPEL_AGAMA' ||
+              scope.trim().toUpperCase() === 'MAPEL_BALI')
+              ? 'Belum ada dokumen untuk mapel ini'
+              : 'Tidak ada dokumen yang sesuai filter'}
+          </p>
           <p className="text-xs text-slate-500 mt-0.5">
-            Ubah kategori atau kata kunci pencarian untuk melihat dokumen administrasi lainnya.
+            {items.length === 0 &&
+            (scope.trim().toUpperCase() === 'MAPEL_AGAMA' ||
+              scope.trim().toUpperCase() === 'MAPEL_BALI')
+              ? `0 Dokumen tersedia untuk ${mapel || scope.replace(/_/g, ' ')}.`
+              : 'Ubah kategori atau kata kunci pencarian untuk melihat dokumen administrasi lainnya.'}
           </p>
         </div>
       ) : (

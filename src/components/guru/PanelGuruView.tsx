@@ -5,11 +5,13 @@ import {
   Award,
   BookOpen,
   ClipboardCheck,
+  Copy,
   Download,
   FileCode2,
   FileQuestion,
   FolderOpen,
   KeyRound,
+  Link as LinkIcon,
   Lock,
   Save,
   Settings,
@@ -931,7 +933,100 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-6"
           >
+            {isGuruMapel && (() => {
+              const kelas5Key = String(data.pengaturan.KODE_SUPERVISI || '').trim().toUpperCase();
+              const sanitizeMapelKey = (raw: unknown): string => {
+                const clean = String(raw ?? '').trim();
+                if (!clean) return '';
+                const upper = clean.toUpperCase();
+                if (upper === 'KS1DW2026' || (kelas5Key && upper === kelas5Key)) return '';
+                return clean;
+              };
+              const origin = typeof window !== 'undefined' ? window.location.origin : '';
+              const mapelSupervisiLinks = [
+                {
+                  id: 'agama',
+                  label: 'Pendidikan Agama',
+                  key: sanitizeMapelKey(
+                    data.pengaturan.KODE_SUPERVISI_AGAMA ??
+                      data.pengaturan.kode_supervisi_agama
+                  ),
+                },
+                {
+                  id: 'bali',
+                  label: 'Bahasa Bali',
+                  key: sanitizeMapelKey(
+                    data.pengaturan.KODE_SUPERVISI_BALI ??
+                      data.pengaturan.kode_supervisi_bali
+                  ),
+                },
+              ];
+              const copyMapelLink = async (label: string, url: string) => {
+                if (!url) return;
+                try {
+                  await navigator.clipboard.writeText(url);
+                  onNotify('success', `Link Supervisi ${label} disalin`, url);
+                } catch {
+                  const ta = document.createElement('textarea');
+                  ta.value = url;
+                  ta.style.position = 'fixed';
+                  ta.style.opacity = '0';
+                  document.body.appendChild(ta);
+                  ta.select();
+                  document.execCommand('copy');
+                  document.body.removeChild(ta);
+                  onNotify('success', `Link Supervisi ${label} disalin`, url);
+                }
+              };
+              return (
+                <div className="surface-card rounded-2xl p-4 sm:p-5 border border-[#CBD5E1] space-y-3">
+                  <div className="flex items-center gap-2">
+                    <LinkIcon className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <h2 className="text-sm font-bold text-[#1E293B]">
+                      Link Supervisi Kepala Sekolah (Mapel)
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {mapelSupervisiLinks.map((item) => {
+                      const url =
+                        item.key && origin
+                          ? `${origin}/?menu=supervisi&key=${encodeURIComponent(item.key)}`
+                          : '';
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-xl border border-[#D8E2DF] bg-[#F8FAFC] px-3.5 py-2.5 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-[#1E293B]">{item.label}</p>
+                            {url ? (
+                              <p className="text-[11px] font-mono text-[#52606D] truncate">
+                                {url}
+                              </p>
+                            ) : (
+                              <p className="text-[11px] text-slate-400 italic">
+                                Kode supervisi belum tersedia
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!url}
+                            onClick={() => void copyMapelLink(item.label, url)}
+                            className="btn-depth inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-[#0F766E] bg-[#ECFDF5] border border-[#A7F3D0] hover:bg-[#D1FAE5] disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Salin</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
             <GuruAdminDriveTab
               administrasi={data.administrasi}
               daftarMapel={allowedMapelList}
