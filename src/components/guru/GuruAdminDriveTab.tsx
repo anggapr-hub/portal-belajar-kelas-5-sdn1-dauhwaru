@@ -259,6 +259,10 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   const [supervisiDocNotes, setSupervisiDocNotes] = useState<
     Record<string, { catatan: string; penulis: string; waktu: string }>
   >({});
+  const [supervisiContext, setSupervisiContext] = useState<{
+    scope: string;
+    mapel: string;
+  }>({ scope: '', mapel: '' });
   const [supervisiSummary, setSupervisiSummary] = useState<{
     catatan: string;
     namaKepsek: string;
@@ -270,14 +274,21 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
     const cleanKey = String(kodeRaw || '').trim();
     if (!cleanKey) {
       setSupervisiDocNotes({});
+      setSupervisiContext({ scope: '', mapel: '' });
       setSupervisiSummary(null);
       return;
     }
     try {
       const data = await gasGet<{
+        scope?: string;
+        mapel?: string;
         items?: Array<Record<string, unknown>>;
         evaluasiSupervisi?: Record<string, unknown> | null;
       }>('getAdministrasiPublik', { key: cleanKey });
+
+      const nextScope = String(data?.scope ?? '').trim();
+      const nextMapel = String(data?.mapel ?? '').trim();
+      setSupervisiContext({ scope: nextScope, mapel: nextMapel });
 
       const nextMap: Record<string, { catatan: string; penulis: string; waktu: string }> = {};
       const rawItems = Array.isArray(data?.items) ? data.items : [];
@@ -339,11 +350,9 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
     const incoming = String(pengaturan?.KODE_SUPERVISI || '').trim();
     if (incoming) {
       setKodeSupervisi(incoming);
-      if (!isGuruMapel) {
-        void loadSupervisiReadOnly(incoming);
-      }
+      void loadSupervisiReadOnly(incoming);
     }
-  }, [pengaturan?.KODE_SUPERVISI, isGuruMapel, loadSupervisiReadOnly]);
+  }, [pengaturan?.KODE_SUPERVISI, loadSupervisiReadOnly]);
 
   const supervisiLink = useMemo(() => {
     const clean = kodeSupervisi.trim();
@@ -472,13 +481,35 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   );
 
   const supervisiDocStats = useMemo(() => {
-    const total = administrasi.length;
-    const noted = administrasi.reduce(
+    const baseDocs = isGuruMapel
+      ? administrasi.filter((doc) => {
+          const docMapel = String(doc.Mapel ?? doc.mapel ?? '');
+          const textHay = `${doc.Judul_Dokumen || doc.Judul} ${doc.Catatan || doc.Keterangan || ''}`;
+          return isAgamaOrBahasaBaliMapel(docMapel) || isAgamaOrBahasaBaliMapel(textHay);
+        })
+      : administrasi;
+    const total = baseDocs.length;
+    const noted = baseDocs.reduce(
       (acc, doc) => (getKepsekNote(doc) ? acc + 1 : acc),
       0
     );
     return { noted, total };
-  }, [administrasi, getKepsekNote]);
+  }, [administrasi, isGuruMapel, getKepsekNote]);
+
+  const isMapelSupervisiScope = useMemo(() => {
+    const s = supervisiContext.scope.toUpperCase();
+    return Boolean(
+      s === 'MAPEL_AGAMA' || s === 'MAPEL_BALI' || supervisiContext.mapel
+    );
+  }, [supervisiContext]);
+
+  const hasMapelSupervisiBlock = Boolean(
+    isGuruMapel &&
+      (supervisiSummary?.catatan ||
+        supervisiSummary?.tandaTangan ||
+        supervisiDocStats.noted > 0 ||
+        isMapelSupervisiScope)
+  );
 
   const downloadableFilteredDocs = useMemo(() => {
     return filteredDocs.filter((doc) => {
@@ -884,6 +915,16 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                     <p className="font-extrabold text-[#0F766E] tracking-tight">
                       CATATAN &amp; EVALUASI SUPERVISI
                     </p>
+                    {supervisiContext.scope && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]">
+                        {supervisiContext.scope}
+                      </span>
+                    )}
+                    {supervisiContext.mapel && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
+                        {supervisiContext.mapel}
+                      </span>
+                    )}
                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-[#0F766E] border border-[#A7F3D0] tabular-nums">
                       {supervisiDocStats.noted} dari {supervisiDocStats.total} dokumen tercatat
                     </span>
@@ -939,6 +980,69 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               )
             )}
           </div>
+        </div>
+      )}
+      {hasMapelSupervisiBlock && (
+        <div className="surface-card rounded-2xl p-4 sm:p-5 border border-[#A7F3D0] bg-[#ECFDF5]/60 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-extrabold text-[#0F766E] tracking-tight">
+                CATATAN &amp; EVALUASI SUPERVISI
+              </p>
+              {supervisiContext.scope && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]">
+                  {supervisiContext.scope}
+                </span>
+              )}
+              {supervisiContext.mapel && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
+                  {supervisiContext.mapel}
+                </span>
+              )}
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-[#0F766E] border border-[#A7F3D0] tabular-nums">
+                {supervisiDocStats.noted} dari {supervisiDocStats.total} dokumen tercatat
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {supervisiSummary?.tandaTangan && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-[#047857] border border-[#A7F3D0]">
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>Terverifikasi</span>
+                </span>
+              )}
+              {supervisiSummary?.waktu && (
+                <span className="text-[11px] text-[#047857] tabular-nums">
+                  Diperbarui: {formatWaktuIndo(supervisiSummary.waktu)}
+                </span>
+              )}
+            </div>
+          </div>
+          {supervisiSummary?.catatan && (
+            <p className="text-slate-800 whitespace-pre-line leading-relaxed">
+              {supervisiSummary.catatan}
+            </p>
+          )}
+          {(supervisiSummary?.namaKepsek || supervisiSummary?.tandaTangan) && (
+            <div className="pt-1.5 border-t border-[#A7F3D0]/70 flex flex-wrap items-center justify-between gap-2">
+              {supervisiSummary?.namaKepsek && (
+                <span className="font-semibold text-slate-700">
+                  Kepala Sekolah: {supervisiSummary.namaKepsek}
+                </span>
+              )}
+              {supervisiSummary?.tandaTangan &&
+                (supervisiSummary.tandaTangan.startsWith('data:image/') ? (
+                  <img
+                    src={supervisiSummary.tandaTangan}
+                    alt="Tanda tangan Kepala Sekolah"
+                    className="h-10 max-w-[160px] object-contain bg-white border border-[#A7F3D0] rounded-lg px-1.5 py-0.5"
+                  />
+                ) : (
+                  <span className="text-[11px] font-semibold text-[#047857]">
+                    {supervisiSummary.tandaTangan}
+                  </span>
+                ))}
+            </div>
+          )}
         </div>
       )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
