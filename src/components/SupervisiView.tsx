@@ -168,11 +168,14 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
 
   // Evaluasi supervisi state
   const [catatanEvaluasi, setCatatanEvaluasi] = useState('');
+  const [savedCatatanEvaluasi, setSavedCatatanEvaluasi] = useState('');
   const [namaKepsek, setNamaKepsek] = useState(String(pengaturan.NAMA_KEPSEK || '').trim());
   const [tandaTangan, setTandaTangan] = useState('');
   const [savedTandaTangan, setSavedTandaTangan] = useState('');
   const [waktuSimpanEvaluasi, setWaktuSimpanEvaluasi] = useState('');
   const [savingEvaluasi, setSavingEvaluasi] = useState(false);
+  const [deletingEvaluasi, setDeletingEvaluasi] = useState(false);
+  const [confirmDeleteEvaluasi, setConfirmDeleteEvaluasi] = useState(false);
   const [showSignPad, setShowSignPad] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
@@ -208,7 +211,10 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
           asText(ev.Nama_Kepala_Sekolah) ||
           asText(pengaturan.NAMA_KEPSEK);
         const savedSign = asText(ev.tandaTangan) || asText(ev.Tanda_Tangan);
-        setCatatanEvaluasi(asText(ev.catatanUmum) || asText(ev.catatan) || asText(ev.Catatan));
+        const savedCatatan =
+          asText(ev.catatanUmum) || asText(ev.catatan) || asText(ev.Catatan);
+        setCatatanEvaluasi(savedCatatan);
+        setSavedCatatanEvaluasi(savedCatatan);
         setTandaTangan(savedSign);
         setSavedTandaTangan(savedSign);
         setNamaKepsek(savedKepsek);
@@ -219,12 +225,14 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
       } else {
         const fallbackKepsek = asText(pengaturan.NAMA_KEPSEK);
         setCatatanEvaluasi('');
+        setSavedCatatanEvaluasi('');
         setTandaTangan('');
         setSavedTandaTangan('');
         setWaktuSimpanEvaluasi('');
         setNamaKepsek((prev) => prev || fallbackKepsek);
         setNotePenulis((prev) => prev || fallbackKepsek);
       }
+      setConfirmDeleteEvaluasi(false);
 
       setVerified(true);
       setActiveKey(cleanKey);
@@ -465,6 +473,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
     }
 
     setSavingEvaluasi(true);
+    setConfirmDeleteEvaluasi(false);
     try {
       await gasPost('simpanSupervisiUmum', {
         key: activeKey,
@@ -472,6 +481,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
         tandaTangan,
         namaKepalaSekolah: cleanKepsek,
       });
+      setSavedCatatanEvaluasi(cleanCatatan);
       setSavedTandaTangan(tandaTangan);
       setWaktuSimpanEvaluasi(new Date().toISOString());
       onNotify(
@@ -487,6 +497,42 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
       );
     } finally {
       setSavingEvaluasi(false);
+    }
+  };
+
+  const handleDeleteEvaluasiCatatan = async () => {
+    if (!activeKey) return;
+    const cleanKepsek = namaKepsek.trim() || asText(pengaturan.NAMA_KEPSEK) || 'Kepala Sekolah';
+
+    setDeletingEvaluasi(true);
+    try {
+      await gasPost('simpanSupervisiUmum', {
+        key: activeKey,
+        catatanUmum: '',
+        catatan: '',
+        tandaTangan,
+        namaKepalaSekolah: cleanKepsek,
+      });
+      setCatatanEvaluasi('');
+      setSavedCatatanEvaluasi('');
+      setSavedTandaTangan(tandaTangan);
+      setWaktuSimpanEvaluasi(new Date().toISOString());
+      setConfirmDeleteEvaluasi(false);
+      onNotify(
+        'success',
+        'Catatan evaluasi umum dihapus',
+        tandaTangan
+          ? 'Nama Kepala Sekolah dan tanda tangan verifikasi tetap dipertahankan.'
+          : 'Catatan evaluasi umum telah dikosongkan.'
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal menghapus catatan evaluasi',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setDeletingEvaluasi(false);
     }
   };
 
@@ -874,10 +920,48 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
           </div>
         </div>
 
-        <div className="pt-2 flex justify-end">
+        {(savedCatatanEvaluasi.trim() || catatanEvaluasi.trim()) && confirmDeleteEvaluasi && (
+          <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#991B1B]">
+              Hapus catatan evaluasi umum? Nama Kepala Sekolah &amp; tanda tangan verifikasi tetap dipertahankan.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={deletingEvaluasi}
+                onClick={() => setConfirmDeleteEvaluasi(false)}
+                className="px-2.5 py-1 rounded-lg font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deletingEvaluasi || savingEvaluasi}
+                onClick={() => void handleDeleteEvaluasiCatatan()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-white bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60"
+              >
+                {deletingEvaluasi && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{deletingEvaluasi ? 'Menghapus...' : 'Ya, Hapus'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
+          {(savedCatatanEvaluasi.trim() || catatanEvaluasi.trim()) && !confirmDeleteEvaluasi && (
+            <button
+              type="button"
+              disabled={savingEvaluasi || deletingEvaluasi}
+              onClick={() => setConfirmDeleteEvaluasi(true)}
+              className="mr-auto inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] disabled:opacity-60"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Hapus Catatan</span>
+            </button>
+          )}
           <button
             type="submit"
-            disabled={savingEvaluasi}
+            disabled={savingEvaluasi || deletingEvaluasi}
             className="btn-depth inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60"
           >
             {savingEvaluasi ? (
