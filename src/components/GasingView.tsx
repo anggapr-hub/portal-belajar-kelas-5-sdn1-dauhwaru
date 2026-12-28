@@ -1097,6 +1097,9 @@ export const GasingView: React.FC<GasingViewProps> = ({
                   </tbody>
                 </table>
               </div>
+              <p className="text-xs text-slate-500 px-4 py-2.5">
+                Catatan: Rata-rata diambil dari paket yang sudah dinilai. Tanda '-' tidak dihitung sebagai nilai 0, dan nilai paket yang masih dibuka baru tampil setelah ditutup.
+              </p>
             </div>
           )}
 
