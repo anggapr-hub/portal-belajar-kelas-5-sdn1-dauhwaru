@@ -1,4 +1,4 @@
-export type AppView = 'beranda' | 'belajar' | 'evaluasi' | 'gasing' | 'guru';
+export type AppView = 'beranda' | 'belajar' | 'evaluasi' | 'gasing' | 'guru' | 'supervisi';
 
 export type SyncStatus = 'connected' | 'syncing' | 'error';
 
@@ -15,6 +15,7 @@ export interface GuruSession {
 export interface PengaturanData {
   PIN_GURU: string | number;
   PIN_GURU_MAPEL?: string | number;
+  KODE_SUPERVISI?: string;
   KKTP: number;
   KKTP_PER_MAPEL_JSON?: string;
   TOKEN_GLOBAL: string;

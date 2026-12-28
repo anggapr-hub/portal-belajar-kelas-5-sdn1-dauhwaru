@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  CheckCircle2,
   Download,
   ExternalLink,
   Eye,
@@ -8,6 +9,7 @@ import {
   Folder,
   Link as LinkIcon,
   Loader2,
+  MessageSquare,
   Trash2,
   Upload,
   X,
@@ -24,6 +26,7 @@ import {
   extractGoogleDriveId,
   fileToBase64,
   formatWaktuIndo,
+  gasGet,
   gasPost,
   getAdminDocSyncKeys,
   markItemsDeleted,
@@ -31,7 +34,7 @@ import {
   toDriveFileOpenUrl,
   toDrivePreviewUrl,
 } from '../../services/gasApi';
-import { AdministrasiDocItem } from '../../types';
+import { AdministrasiDocItem, PengaturanData } from '../../types';
 
 function isLikelyImageDoc(doc: AdministrasiDocItem): boolean {
   const url = String(doc.Link_Drive || doc.File_URL || '').toLowerCase();
@@ -194,6 +197,8 @@ interface GuruAdminDriveTabProps {
   administrasi: AdministrasiDocItem[];
   daftarMapel?: string[];
   isGuruMapel?: boolean;
+  pengaturan?: PengaturanData;
+  onPengaturanChange?: (patch: Partial<PengaturanData>) => void;
   onAdministrasiChange?: (
     updater: AdministrasiDocItem[] | ((prev: AdministrasiDocItem[]) => AdministrasiDocItem[])
   ) => void;
@@ -205,6 +210,8 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   administrasi,
   daftarMapel,
   isGuruMapel = false,
+  pengaturan,
+  onPengaturanChange,
   onAdministrasiChange,
   onRefreshData,
   onNotify,
@@ -245,6 +252,155 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   const [uploadMode, setUploadMode] = useState<'file' | 'link'>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [driveLink, setDriveLink] = useState('');
+  const [kodeSupervisi, setKodeSupervisi] = useState(
+    String(pengaturan?.KODE_SUPERVISI || '').trim()
+  );
+  const [savingKodeSupervisi, setSavingKodeSupervisi] = useState(false);
+  const [supervisiDocNotes, setSupervisiDocNotes] = useState<
+    Record<string, { catatan: string; penulis: string; waktu: string }>
+  >({});
+  const [supervisiSummary, setSupervisiSummary] = useState<{
+    catatan: string;
+    namaKepsek: string;
+    tandaTangan: string;
+    waktu: string;
+  } | null>(null);
+
+  const loadSupervisiReadOnly = useCallback(async (kodeRaw: string) => {
+    const cleanKey = String(kodeRaw || '').trim();
+    if (!cleanKey) {
+      setSupervisiDocNotes({});
+      setSupervisiSummary(null);
+      return;
+    }
+    try {
+      const data = await gasGet<{
+        items?: Array<Record<string, unknown>>;
+        evaluasiSupervisi?: Record<string, unknown> | null;
+      }>('getAdministrasiPublik', { key: cleanKey });
+
+      const nextMap: Record<string, { catatan: string; penulis: string; waktu: string }> = {};
+      const rawItems = Array.isArray(data?.items) ? data.items : [];
+      rawItems.forEach((raw) => {
+        const catatan = String(
+          raw.catatanSupervisi ??
+            raw.Catatan_Supervisi ??
+            raw.catatanKepalaSekolah ??
+            raw.catatan_supervisi ??
+            ''
+        ).trim();
+        if (!catatan) return;
+        const entry = {
+          catatan,
+          penulis: String(
+            raw.penulisCatatan ??
+              raw.penulisSupervisi ??
+              raw.Penulis_Supervisi ??
+              raw.penulis ??
+              ''
+          ).trim(),
+          waktu: String(
+            raw.waktuCatatan ??
+              raw.waktuCatatanSupervisi ??
+              raw.Waktu_Supervisi ??
+              raw.updatedAt ??
+              ''
+          ).trim(),
+        };
+        [raw.ID_Admin, raw.Target_ID, raw.docId, raw.idDokumen, raw.id].forEach((k) => {
+          const cleanId = String(k ?? '').trim();
+          if (cleanId) nextMap[cleanId] = entry;
+        });
+      });
+      setSupervisiDocNotes(nextMap);
+
+      const ev = data?.evaluasiSupervisi;
+      if (ev) {
+        const catatan = String(ev.catatanUmum ?? ev.catatan ?? ev.Catatan ?? '').trim();
+        const tandaTangan = String(ev.tandaTangan ?? ev.Tanda_Tangan ?? '').trim();
+        const namaKepsek = String(
+          ev.namaKepalaSekolah ?? ev.Nama_Kepala_Sekolah ?? ''
+        ).trim();
+        const waktu = String(ev.waktuSimpan ?? ev.waktu ?? ev.updatedAt ?? '').trim();
+        if (catatan || tandaTangan || waktu) {
+          setSupervisiSummary({ catatan, namaKepsek, tandaTangan, waktu });
+        } else {
+          setSupervisiSummary(null);
+        }
+      } else {
+        setSupervisiSummary(null);
+      }
+    } catch {
+      // Abaikan diam-diam bila kode belum valid/offline agar tidak mengganggu arsip utama
+    }
+  }, []);
+
+  useEffect(() => {
+    const incoming = String(pengaturan?.KODE_SUPERVISI || '').trim();
+    if (incoming) {
+      setKodeSupervisi(incoming);
+      if (!isGuruMapel) {
+        void loadSupervisiReadOnly(incoming);
+      }
+    }
+  }, [pengaturan?.KODE_SUPERVISI, isGuruMapel, loadSupervisiReadOnly]);
+
+  const supervisiLink = useMemo(() => {
+    const clean = kodeSupervisi.trim();
+    if (!clean || typeof window === 'undefined') return '';
+    return `${window.location.origin}/?menu=supervisi&key=${encodeURIComponent(clean)}`;
+  }, [kodeSupervisi]);
+
+  const handleSaveKodeSupervisi = async () => {
+    const clean = kodeSupervisi.trim();
+    if (!clean) {
+      onNotify('warning', 'Kode supervisi kosong', 'Isi kode akses supervisi terlebih dahulu.');
+      return;
+    }
+    setSavingKodeSupervisi(true);
+    try {
+      await gasPost('savePengaturan', {
+        KODE_SUPERVISI: clean,
+        kode_supervisi: clean,
+      });
+      onPengaturanChange?.({ KODE_SUPERVISI: clean });
+      void loadSupervisiReadOnly(clean);
+      onNotify(
+        'success',
+        'Kode Supervisi disimpan',
+        'Tautan supervisi siap dibagikan kepada Kepala Sekolah.'
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal menyimpan Kode Supervisi',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setSavingKodeSupervisi(false);
+    }
+  };
+
+  const handleCopySupervisiLink = async () => {
+    if (!supervisiLink) {
+      onNotify('warning', 'Simpan kode dulu', 'Masukkan Kode Supervisi sebelum menyalin tautan.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(supervisiLink);
+      onNotify('success', 'Link Supervisi disalin', supervisiLink);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = supervisiLink;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      onNotify('success', 'Link Supervisi disalin', supervisiLink);
+    }
+  };
 
   useEffect(() => {
     if (isGuruMapel && !mapelOptions.includes(mapel)) {
@@ -280,6 +436,49 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
       return true;
     });
   }, [administrasi, filterTahun, filterSemester, filterKategori, isGuruMapel]);
+
+  const getKepsekNote = useCallback(
+    (doc: AdministrasiDocItem) => {
+      const idAdmin = String(doc.ID_Admin || '').trim();
+      const targetId = String(doc.Target_ID ?? '').trim();
+      const mapped =
+        (idAdmin ? supervisiDocNotes[idAdmin] : undefined) ||
+        (targetId ? supervisiDocNotes[targetId] : undefined);
+      if (mapped) return mapped;
+      const fallbackCatatan = String(
+        doc.catatanSupervisi ??
+          doc.Catatan_Supervisi ??
+          doc.catatanKepalaSekolah ??
+          ''
+      ).trim();
+      if (!fallbackCatatan) return null;
+      return {
+        catatan: fallbackCatatan,
+        penulis: String(
+          doc.penulisCatatan ??
+            doc.penulisSupervisi ??
+            doc.Penulis_Supervisi ??
+            ''
+        ).trim(),
+        waktu: String(
+          doc.waktuCatatan ??
+            doc.waktuCatatanSupervisi ??
+            doc.Waktu_Supervisi ??
+            ''
+        ).trim(),
+      };
+    },
+    [supervisiDocNotes]
+  );
+
+  const supervisiDocStats = useMemo(() => {
+    const total = administrasi.length;
+    const noted = administrasi.reduce(
+      (acc, doc) => (getKepsekNote(doc) ? acc + 1 : acc),
+      0
+    );
+    return { noted, total };
+  }, [administrasi, getKepsekNote]);
 
   const downloadableFilteredDocs = useMemo(() => {
     return filteredDocs.filter((doc) => {
@@ -636,7 +835,113 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-6">
+      {!isGuruMapel && (
+        <div className="surface-card rounded-2xl p-5 border border-[#CBD5E1] flex flex-col lg:flex-row lg:items-end gap-3.5">
+          <div className="flex-1 space-y-1.5 min-w-0">
+            <h2 className="text-sm font-bold text-slate-900">
+              Link Supervisi Kepala Sekolah (Terpisah dari PIN Guru)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Atur <strong>KODE_SUPERVISI</strong> untuk membuka halaman khusus baca dokumen &amp; beri catatan supervisi.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <input
+                type="text"
+                value={kodeSupervisi}
+                onChange={(e) => setKodeSupervisi(e.target.value)}
+                placeholder="Contoh: SUP-KEPSEK-2026"
+                aria-label="Kode Supervisi"
+                className="flex-1 sm:max-w-xs px-3 py-2 text-sm font-mono bg-slate-50 border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#0F766E] focus:bg-white"
+              />
+              <button
+                type="button"
+                disabled={savingKodeSupervisi}
+                onClick={() => void handleSaveKodeSupervisi()}
+                className="btn-depth inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 shrink-0"
+              >
+                {savingKodeSupervisi && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{savingKodeSupervisi ? 'Menyimpan...' : 'Simpan Kode'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopySupervisiLink()}
+                className="btn-depth inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-[#0F766E] bg-[#ECFDF5] border border-[#A7F3D0] hover:bg-[#D1FAE5] shrink-0"
+              >
+                <LinkIcon className="w-3.5 h-3.5" />
+                <span>Salin Link Supervisi</span>
+              </button>
+            </div>
+            {supervisiLink && (
+              <p className="text-[11px] font-mono text-slate-500 truncate pt-0.5">
+                {supervisiLink}
+              </p>
+            )}
+            {supervisiSummary ? (
+              <div className="mt-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-3.5 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-extrabold text-[#0F766E] tracking-tight">
+                      CATATAN &amp; EVALUASI SUPERVISI
+                    </p>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-[#0F766E] border border-[#A7F3D0] tabular-nums">
+                      {supervisiDocStats.noted} dari {supervisiDocStats.total} dokumen tercatat
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {supervisiSummary.tandaTangan && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-[#047857] border border-[#A7F3D0]">
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>Terverifikasi</span>
+                      </span>
+                    )}
+                    {supervisiSummary.waktu && (
+                      <span className="text-[11px] text-[#047857] tabular-nums">
+                        Diperbarui: {formatWaktuIndo(supervisiSummary.waktu)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {supervisiSummary.catatan && (
+                  <p className="text-slate-800 whitespace-pre-line leading-relaxed">
+                    {supervisiSummary.catatan}
+                  </p>
+                )}
+                {(supervisiSummary.namaKepsek || supervisiSummary.tandaTangan) && (
+                  <div className="pt-1.5 border-t border-[#A7F3D0]/70 flex flex-wrap items-center justify-between gap-2">
+                    {supervisiSummary.namaKepsek && (
+                      <span className="font-semibold text-slate-700">
+                        Kepala Sekolah: {supervisiSummary.namaKepsek}
+                      </span>
+                    )}
+                    {supervisiSummary.tandaTangan &&
+                      (supervisiSummary.tandaTangan.startsWith('data:image/') ? (
+                        <img
+                          src={supervisiSummary.tandaTangan}
+                          alt="Tanda tangan Kepala Sekolah"
+                          className="h-10 max-w-[160px] object-contain bg-white border border-[#A7F3D0] rounded-lg px-1.5 py-0.5"
+                        />
+                      ) : (
+                        <span className="text-[11px] font-semibold text-[#047857]">
+                          {supervisiSummary.tandaTangan}
+                        </span>
+                      ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              supervisiDocStats.noted > 0 && (
+                <div className="pt-1.5">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECFDF5] text-[#0F766E] border border-[#A7F3D0] tabular-nums">
+                    {supervisiDocStats.noted} dari {supervisiDocStats.total} dokumen tercatat
+                  </span>
+                </div>
+              )
+            )}
+          </div>
+        </div>
+      )}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left: Upload / Link Form */}
       <form
         onSubmit={handleUploadDoc}
@@ -921,6 +1226,24 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                     {docNote && (
                       <p className="text-xs text-slate-600 mt-1 break-words">{docNote}</p>
                     )}
+                    {(() => {
+                      const kepsekNote = getKepsekNote(doc);
+                      if (!kepsekNote) return null;
+                      return (
+                        <div className="mt-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 px-3 py-2 text-xs space-y-0.5">
+                          <p className="inline-flex items-center gap-1 font-bold text-[#0F766E]">
+                            <MessageSquare className="w-3 h-3 shrink-0" />
+                            <span>Catatan Kepala Sekolah</span>
+                          </p>
+                          <p className="text-slate-800 whitespace-pre-line break-words">
+                            {kepsekNote.catatan}
+                          </p>
+                          <p className="text-[11px] text-[#047857]">
+                            Kepala Sekolah{kepsekNote.waktu ? ` · ${formatWaktuIndo(kepsekNote.waktu)}` : ''}
+                          </p>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1235,6 +1558,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
           </div>
         );
       })()}
+      </div>
     </div>
   );
 };

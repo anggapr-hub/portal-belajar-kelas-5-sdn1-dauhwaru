@@ -6,6 +6,7 @@ export const MENU_SLUG_BY_VIEW: Record<AppView, string> = {
   evaluasi: 'evaluasi',
   gasing: 'gasing',
   guru: 'panel-guru',
+  supervisi: 'supervisi',
 };
 
 const VIEW_ALIASES: Record<string, AppView> = {
@@ -25,6 +26,7 @@ const VIEW_ALIASES: Record<string, AppView> = {
   'panel-guru': 'guru',
   panelguru: 'guru',
   admin: 'guru',
+  supervisi: 'supervisi',
 };
 
 function normalizeToken(raw: string | null | undefined): string {
@@ -102,5 +104,19 @@ export function syncBrowserUrl(view: AppView, mode: 'push' | 'replace' = 'push')
     }
   } catch {
     // Abaikan bila dibatasi sandbox
+  }
+}
+
+export function getSupervisiKeyFromLocation(href?: string): string {
+  try {
+    const target = href ?? (typeof window !== 'undefined' ? window.location.href : '');
+    if (!target) return '';
+    const url = new URL(
+      target,
+      typeof window !== 'undefined' ? window.location.origin : 'https://localhost'
+    );
+    return String(url.searchParams.get('key') || '').trim();
+  } catch {
+    return '';
   }
 }

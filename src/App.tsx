@@ -4,6 +4,7 @@ import { EvaluasiView } from './components/EvaluasiView';
 import { GasingView } from './components/GasingView';
 import { HomeView } from './components/HomeView';
 import { RuangBelajarView } from './components/RuangBelajarView';
+import { SupervisiView } from './components/SupervisiView';
 import { ToastContainer } from './components/ToastContainer';
 import { TopBar } from './components/TopBar';
 import { GuruArea, PanelGuruView } from './components/guru/PanelGuruView';
@@ -63,6 +64,7 @@ const VIEW_BACKGROUNDS: Record<AppView, string> = {
   evaluasi: 'bg-pastel-evaluasi',
   gasing: 'bg-pastel-gasing',
   guru: 'bg-pastel-guru',
+  supervisi: 'bg-pastel-beranda',
 };
 
 interface HistoryEntry {
@@ -395,7 +397,8 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const canGoBack = activeView !== 'beranda' && history.length > 1 && !examLocked;
+  const canGoBack =
+    activeView !== 'beranda' && activeView !== 'supervisi' && history.length > 1 && !examLocked;
   const showFloatingBack = canGoBack;
   const isGuruMapelActive = activeView === 'guru' && guruSession?.role === 'GURU_MAPEL';
   const [isBackIdle, setIsBackIdle] = useState(false);
@@ -457,7 +460,7 @@ export default function App() {
         isGuruMapelActive ? 'bg-pastel-guru-mapel theme-guru-mapel' : VIEW_BACKGROUNDS[activeView]
       }`}
     >
-      {!examLocked && (
+      {!examLocked && activeView !== 'supervisi' && (
         <TopBar
           activeView={activeView}
           onNavigate={handleNavigate}
@@ -536,6 +539,10 @@ export default function App() {
               onRefreshData={() => refreshData(true)}
               onNotify={notify}
             />
+          )}
+
+          {activeView === 'supervisi' && (
+            <SupervisiView pengaturan={data.pengaturan} onNotify={notify} />
           )}
         </div>
       </main>
