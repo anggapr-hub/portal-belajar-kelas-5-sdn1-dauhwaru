@@ -682,7 +682,12 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
             <span className="font-bold text-slate-900">
               {namaGuru || asText(pengaturan.NAMA_GURU) || '-'}
             </span>
-            {nipGuru ? ` (NIP. ${nipGuru})` : ''}
+            {nipGuru
+              ? scope.trim().toUpperCase() === 'MAPEL_AGAMA' ||
+                scope.trim().toUpperCase() === 'MAPEL_BALI'
+                ? ` (NIPPPK: ${nipGuru})`
+                : ` (NIP. ${nipGuru})`
+              : ''}
             {mapel || scope ? ` · ${[mapel, scope].filter(Boolean).join(' / ')}` : ''} — {sekolah}
           </p>
         </div>
