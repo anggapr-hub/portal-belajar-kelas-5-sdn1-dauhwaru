@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { getSupervisiKeyFromLocation } from '../services/deepLink';
@@ -162,6 +163,8 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
   const [noteText, setNoteText] = useState('');
   const [notePenulis, setNotePenulis] = useState(String(pengaturan.NAMA_KEPSEK || '').trim());
   const [savingNote, setSavingNote] = useState(false);
+  const [deletingNote, setDeletingNote] = useState(false);
+  const [confirmDeleteNote, setConfirmDeleteNote] = useState(false);
 
   // Evaluasi supervisi state
   const [catatanEvaluasi, setCatatanEvaluasi] = useState('');
@@ -302,6 +305,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
     setNoteDoc(doc);
     setNoteText(doc.catatanSupervisi);
     setNotePenulis(doc.penulisCatatan || namaKepsek || asText(pengaturan.NAMA_KEPSEK));
+    setConfirmDeleteNote(false);
   };
 
   const handleSaveDocNote = async (e: React.FormEvent) => {
@@ -345,6 +349,44 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
       );
     } finally {
       setSavingNote(false);
+    }
+  };
+
+  const handleDeleteDocNote = async () => {
+    if (!noteDoc || !activeKey || !noteDoc.catatanSupervisi.trim()) return;
+    const cleanAuthor = notePenulis.trim() || namaKepsek.trim() || 'Kepala Sekolah';
+
+    setDeletingNote(true);
+    try {
+      await gasPost('simpanCatatanDokumenSupervisi', {
+        key: activeKey,
+        docId: noteDoc.id,
+        penulis: cleanAuthor,
+        catatan: '',
+      });
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === noteDoc.id
+            ? {
+                ...it,
+                catatanSupervisi: '',
+                penulisCatatan: '',
+                waktuCatatan: '',
+              }
+            : it
+        )
+      );
+      setConfirmDeleteNote(false);
+      setNoteDoc(null);
+      onNotify('success', 'Catatan dokumen dihapus', noteDoc.judul);
+    } catch (err) {
+      onNotify(
+        'error',
+        'Gagal menghapus catatan',
+        err instanceof Error ? err.message : undefined
+      );
+    } finally {
+      setDeletingNote(false);
     }
   };
 
@@ -859,7 +901,10 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
           aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => {
-            if (!savingNote) setNoteDoc(null);
+            if (!savingNote && !deletingNote) {
+              setConfirmDeleteNote(false);
+              setNoteDoc(null);
+            }
           }}
         >
           <form
@@ -876,10 +921,13 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
               </div>
               <button
                 type="button"
-                disabled={savingNote}
-                onClick={() => setNoteDoc(null)}
+                disabled={savingNote || deletingNote}
+                onClick={() => {
+                  setConfirmDeleteNote(false);
+                  setNoteDoc(null);
+                }}
                 aria-label="Tutup modal catatan"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 disabled:opacity-50"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -919,18 +967,59 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
               />
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            {noteDoc.catatanSupervisi.trim() && confirmDeleteNote && (
+              <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[#991B1B]">
+                  Hapus catatan tersimpan untuk dokumen ini?
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={deletingNote}
+                    onClick={() => setConfirmDeleteNote(false)}
+                    className="px-2.5 py-1 rounded-lg font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingNote || savingNote}
+                    onClick={() => void handleDeleteDocNote()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-white bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-60"
+                  >
+                    {deletingNote && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{deletingNote ? 'Menghapus...' : 'Ya, Hapus'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {noteDoc.catatanSupervisi.trim() && !confirmDeleteNote && (
+                <button
+                  type="button"
+                  disabled={savingNote || deletingNote}
+                  onClick={() => setConfirmDeleteNote(true)}
+                  className="mr-auto inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FEE2E2] disabled:opacity-60"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Hapus Catatan</span>
+                </button>
+              )}
               <button
                 type="button"
-                disabled={savingNote}
-                onClick={() => setNoteDoc(null)}
-                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50"
+                disabled={savingNote || deletingNote}
+                onClick={() => {
+                  setConfirmDeleteNote(false);
+                  setNoteDoc(null);
+                }}
+                className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                disabled={savingNote}
+                disabled={savingNote || deletingNote}
                 className="btn-depth inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold text-white bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60"
               >
                 {savingNote && <Loader2 className="w-4 h-4 animate-spin" />}
