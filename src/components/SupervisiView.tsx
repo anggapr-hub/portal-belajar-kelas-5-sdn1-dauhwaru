@@ -44,6 +44,8 @@ interface SupervisiResponse {
   kelas?: string;
   namaGuru?: string;
   nipGuru?: string;
+  scope?: string;
+  mapel?: string;
   items?: Array<Record<string, unknown>>;
   evaluasiSupervisi?: Record<string, unknown> | null;
 }
@@ -150,6 +152,8 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
   const [kelas, setKelas] = useState('Kelas 5');
   const [namaGuru, setNamaGuru] = useState(String(pengaturan.NAMA_GURU || '').trim());
   const [nipGuru, setNipGuru] = useState(String(pengaturan.NIP_GURU || '').trim());
+  const [scope, setScope] = useState('');
+  const [mapel, setMapel] = useState('');
   const [items, setItems] = useState<SupervisiDocItem[]>([]);
 
   const [filterKategori, setFilterKategori] = useState<string>('Semua');
@@ -184,6 +188,8 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
     const cleanKey = kode.trim();
     if (!cleanKey) {
       setVerified(false);
+      setScope('');
+      setMapel('');
       setItems([]);
       setLoadError('');
       return;
@@ -202,6 +208,8 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
       setKelas(asText(data?.kelas) || 'Kelas 5');
       setNamaGuru(asText(data?.namaGuru) || asText(pengaturan.NAMA_GURU));
       setNipGuru(asText(data?.nipGuru) || asText(pengaturan.NIP_GURU));
+      setScope(asText(data?.scope));
+      setMapel(asText(data?.mapel));
       setItems(normalized);
 
       const ev = (data?.evaluasiSupervisi || null) as Record<string, unknown> | null;
@@ -249,6 +257,8 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
       }
     } catch (err) {
       setVerified(false);
+      setScope('');
+      setMapel('');
       setItems([]);
       setLoadError(
         err instanceof Error
@@ -333,6 +343,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
         docId: noteDoc.id,
         catatan: cleanNote,
         penulis: cleanAuthor,
+        ...(scope ? { scope } : {}),
       });
       const nowIso = new Date().toISOString();
       setItems((prev) =>
@@ -371,6 +382,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
         docId: noteDoc.id,
         penulis: cleanAuthor,
         catatan: '',
+        ...(scope ? { scope } : {}),
       });
       setItems((prev) =>
         prev.map((it) =>
@@ -480,6 +492,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
         catatanUmum: cleanCatatan,
         tandaTangan,
         namaKepalaSekolah: cleanKepsek,
+        ...(scope ? { scope } : {}),
       });
       setSavedCatatanEvaluasi(cleanCatatan);
       setSavedTandaTangan(tandaTangan);
@@ -512,6 +525,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
         catatan: '',
         tandaTangan,
         namaKepalaSekolah: cleanKepsek,
+        ...(scope ? { scope } : {}),
       });
       setCatatanEvaluasi('');
       setSavedCatatanEvaluasi('');
@@ -602,10 +616,22 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
       {/* Header */}
       <div className="surface-card rounded-2xl p-5 sm:p-6 border border-[#CBD5E1] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1.5">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Mode Supervisi (Hanya Lihat + Catatan)</span>
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Mode Supervisi (Hanya Lihat + Catatan)</span>
+            </span>
+            {scope && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]">
+                {scope}
+              </span>
+            )}
+            {mapel && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                {mapel}
+              </span>
+            )}
+          </div>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
             SUPERVISI ADMINISTRASI GURU
           </h1>
@@ -810,7 +836,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
               )}
             </div>
           </div>
-          {savedTandaTangan && (
+          {Boolean(tandaTangan) && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Terverifikasi</span>
