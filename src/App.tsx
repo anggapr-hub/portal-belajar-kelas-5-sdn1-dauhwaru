@@ -542,7 +542,7 @@ export default function App() {
           )}
 
           {activeView === 'supervisi' && (
-            <SupervisiView pengaturan={data.pengaturan} onNotify={notify} />
+            <SupervisiView pengaturan={data.pengaturan} siswa={data.siswa} onNotify={notify} />
           )}
         </div>
       </main>

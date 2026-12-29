@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Award,
   BookOpen,
+  CalendarDays,
   ClipboardCheck,
   Copy,
   Download,
@@ -19,7 +20,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { DEFAULT_MAPEL_LIST, GURU_MAPEL_ALLOWED_CODES, getMapelLabel } from '../../constants';
+import { DEFAULT_MAPEL_LIST, GAS_WEBAPP_URL, GURU_MAPEL_ALLOWED_CODES, getMapelLabel } from '../../constants';
 import {
   buildRaportRowsFromEvaluasi,
   filterRaportRowsByDeleted,
@@ -54,9 +55,10 @@ import { GuruMateriSoalTab } from './GuruMateriSoalTab';
 import { GuruRekapRaportTab } from './GuruRekapRaportTab';
 import { KodeGsModal } from './KodeGsModal';
 import { TokenEvaluasiCard } from './TokenEvaluasiCard';
+import { PortalAbsensiKaldikTab, PortalScope, SiswaRow } from '../PortalAbsensiKaldikTab';
 
 export type GuruArea = 'hub' | 'administrasi' | 'akademik' | 'pengaturan';
-export type AkademikSubTab = 'materi' | 'soal' | 'rekap' | 'gasing' | 'raport';
+export type AkademikSubTab = 'materi' | 'soal' | 'rekap' | 'gasing' | 'raport' | 'absensi';
 
 interface PanelGuruViewProps {
   data: PortalData;
@@ -145,6 +147,31 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   const allowedMapelSet = useMemo(
     () => new Set(allowedMapelList.map((m) => normalizeMapelCode(m).toLowerCase())),
     [allowedMapelList]
+  );
+
+  const absensiMapelScopes = useMemo<PortalScope[]>(() => {
+    if (!isGuruMapel) return ['KELAS_5'];
+    const scopes: PortalScope[] = [];
+    if (allowedMapelSet.has('agama')) scopes.push('MAPEL_AGAMA');
+    if (allowedMapelSet.has('bahasa_bali')) scopes.push('MAPEL_BALI');
+    return scopes.length > 0 ? scopes : ['MAPEL_AGAMA', 'MAPEL_BALI'];
+  }, [isGuruMapel, allowedMapelSet]);
+  const [absensiScope, setAbsensiScope] = useState<PortalScope>('MAPEL_AGAMA');
+  const activeAbsensiScope: PortalScope = isGuruMapel
+    ? absensiMapelScopes.includes(absensiScope)
+      ? absensiScope
+      : absensiMapelScopes[0]
+    : 'KELAS_5';
+  const normalizedSiswaRows = useMemo<SiswaRow[]>(
+    () =>
+      (data.siswa || [])
+        .map((s, idx) => ({
+          No_Absen: (s.No_Absen ?? s.no_absen ?? s.noAbsen ?? idx + 1) as string | number,
+          Nama_Siswa: String(s.Nama_Siswa ?? s.nama_siswa ?? s.Nama ?? ''),
+          NISN: s.NISN || s.nisn ? String(s.NISN ?? s.nisn) : undefined,
+        }))
+        .filter((s) => s.Nama_Siswa.trim()),
+    [data.siswa]
   );
 
   // Settings form state
@@ -745,6 +772,22 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
         ? 'bg-[#0F766E] text-white shadow-sm'
         : 'bg-[#2563EB] text-white shadow-sm',
     },
+    {
+      id: 'absensi',
+      label: 'Absensi & Kaldik',
+      subtitle: isGuruMapel ? 'Agama & Bahasa Bali' : 'Harian, jadwal & HEB/HES',
+      value: normalizedSiswaRows.length,
+      icon: CalendarDays,
+      idleStyle: isGuruMapel
+        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0F766E]'
+        : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
+      activeStyle: isGuruMapel
+        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0F766E]/40'
+        : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
+      iconWrapStyle: isGuruMapel
+        ? 'bg-[#0F766E] text-white shadow-sm'
+        : 'bg-[#0F766E] text-white shadow-sm',
+    },
   ];
   const akademikCards = isGuruMapel
     ? allAkademikCards.filter((card) => card.id !== 'gasing')
@@ -1200,7 +1243,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             {/* Distinctly Colored Interactive Section Cards */}
             <div
               className={`grid grid-cols-1 sm:grid-cols-2 ${
-                isGuruMapel ? 'lg:grid-cols-4' : 'lg:grid-cols-5'
+                isGuruMapel ? 'lg:grid-cols-5' : 'lg:grid-cols-3 xl:grid-cols-6'
               } gap-3.5 items-stretch no-print`}
             >
               {akademikCards.map((card) => {
@@ -1346,6 +1389,37 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
                     />
+                  )}
+
+                  {akademikTab === 'absensi' && (
+                    <div className="space-y-3">
+                      {isGuruMapel && absensiMapelScopes.length > 1 && (
+                        <div className="no-print flex flex-wrap gap-2">
+                          {absensiMapelScopes.map((sc) => (
+                            <button
+                              key={sc}
+                              type="button"
+                              onClick={() => setAbsensiScope(sc)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ui-smooth ${
+                                activeAbsensiScope === sc
+                                  ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                  : 'bg-white text-[#1E293B] border-[#CBD5E1] hover:bg-[#F4F7F6]'
+                              }`}
+                            >
+                              {sc === 'MAPEL_AGAMA' ? 'Mapel Agama' : 'Mapel Bahasa Bali'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <PortalAbsensiKaldikTab
+                        key={activeAbsensiScope}
+                        gasUrl={GAS_WEBAPP_URL}
+                        scope={activeAbsensiScope}
+                        mode="guru"
+                        siswaList={normalizedSiswaRows}
+                        pengaturan={data.pengaturan}
+                      />
+                    </div>
                   )}
                 </motion.div>
               </AnimatePresence>
@@ -1516,7 +1590,11 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
         data={scopedData}
         isGuruMapel={isGuruMapel}
         initialCategory={
-          (akademikTab === 'rekap' ? 'evaluasi' : isGuruMapel && (akademikTab === 'gasing' || akademikTab === 'raport') ? 'evaluasi' : akademikTab) as BulkDeleteCategoryId
+          (akademikTab === 'rekap' || akademikTab === 'absensi'
+            ? 'evaluasi'
+            : isGuruMapel && (akademikTab === 'gasing' || akademikTab === 'raport')
+            ? 'evaluasi'
+            : akademikTab) as BulkDeleteCategoryId
         }
         onMateriChange={onMateriChange}
         onSoalChange={onSoalChange}

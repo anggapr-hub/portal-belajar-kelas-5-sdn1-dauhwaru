@@ -1,0 +1,850 @@
+import React, { useEffect, useMemo, useState } from 'react';
+
+export type PortalScope = 'KELAS_5' | 'MAPEL_AGAMA' | 'MAPEL_BALI';
+
+export interface SiswaRow {
+  No_Absen: string | number;
+  Nama_Siswa: string;
+  NISN?: string;
+}
+
+export interface JadwalRow {
+  ID_Jadwal?: string;
+  Tahun_Ajaran: string;
+  Semester: string;
+  Hari: string;
+  Jam_Ke: string;
+  Jam_Mulai: string;
+  Jam_Selesai: string;
+  Mapel: string;
+  Target_Scope: PortalScope;
+  Nama_Guru: string;
+  NIP_Atau_NIPPPK: string;
+  Keterangan?: string;
+}
+
+export interface KaldikRow {
+  Tanggal: string;
+  Tahun_Ajaran: string;
+  Semester: string;
+  Target_Scope: 'SEMUA' | PortalScope;
+  Jenis_Hari: 'HEB' | 'HES_NON_KBM' | 'LIBUR_NASIONAL' | 'LIBUR_BALI' | 'LIBUR_SEMESTER' | 'EVALUASI';
+  Keterangan: string;
+}
+
+export interface AbsensiRow {
+  Tanggal: string;
+  Bulan: string;
+  Tahun_Ajaran: string;
+  Semester: string;
+  Target_Scope: PortalScope;
+  Mapel: string;
+  No_Absen: string | number;
+  Nama_Siswa: string;
+  Status: 'H' | 'S' | 'I' | 'A' | 'D';
+  Keterangan?: string;
+}
+
+export interface RekapBulananRow {
+  Tahun_Ajaran: string;
+  Bulan: string;
+  Semester: string;
+  Target_Scope: PortalScope;
+  Mapel: string;
+  Total_HEB: number;
+  Rekap_JSON: string;
+  Status_Pengesahan: string;
+  Nama_Kepsek: string;
+  NIP_Kepsek: string;
+  Tanggal_Pengesahan: string;
+  Catatan_Kepsek: string;
+}
+
+export interface AnalisisHebHesResponse {
+  tahunAjaran: string;
+  scope: PortalScope;
+  identitasGuru: { nama: string; idLabel: string; nomor: string };
+  totalJpMinggu: number;
+  totalHes: number;
+  totalHeb: number;
+  totalEstimasiJp: number;
+  bulanan: Array<{
+    bulan: string;
+    label: string;
+    semester: string;
+    hes: number;
+    heb: number;
+    estimasiJp: number;
+  }>;
+}
+
+interface Props {
+  gasUrl: string;
+  scope: PortalScope;
+  mode: 'guru' | 'supervisi';
+  supervisiKey?: string;
+  siswaList: SiswaRow[];
+  pengaturan: Record<string, any>;
+}
+
+const HARI_LIST = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN_TA = [
+  { ymOffset: 0, m: '07', label: 'Jul', sem: 'Semester 1' },
+  { ymOffset: 0, m: '08', label: 'Agu', sem: 'Semester 1' },
+  { ymOffset: 0, m: '09', label: 'Sep', sem: 'Semester 1' },
+  { ymOffset: 0, m: '10', label: 'Okt', sem: 'Semester 1' },
+  { ymOffset: 0, m: '11', label: 'Nov', sem: 'Semester 1' },
+  { ymOffset: 0, m: '12', label: 'Des', sem: 'Semester 1' },
+  { ymOffset: 1, m: '01', label: 'Jan', sem: 'Semester 2' },
+  { ymOffset: 1, m: '02', label: 'Feb', sem: 'Semester 2' },
+  { ymOffset: 1, m: '03', label: 'Mar', sem: 'Semester 2' },
+  { ymOffset: 1, m: '04', label: 'Apr', sem: 'Semester 2' },
+  { ymOffset: 1, m: '05', label: 'Mei', sem: 'Semester 2' },
+  { ymOffset: 1, m: '06', label: 'Jun', sem: 'Semester 2' },
+];
+
+function resolveIdentity(cfg: Record<string, any>, scope: PortalScope) {
+  if (scope === 'MAPEL_AGAMA') {
+    return {
+      mapel: 'Agama',
+      namaGuru: String(cfg.NAMA_GURU_AGAMA || 'Guru Mapel Agama'),
+      idLabel: 'NIPPPK',
+      nomor: String(cfg.NIPPPK_GURU_AGAMA || cfg.NIP_GURU_AGAMA || '-'),
+    };
+  }
+  if (scope === 'MAPEL_BALI') {
+    return {
+      mapel: 'Bahasa_Bali',
+      namaGuru: String(cfg.NAMA_GURU_BALI || 'Guru Mapel Bahasa Bali'),
+      idLabel: 'NIPPPK',
+      nomor: String(cfg.NIPPPK_GURU_BALI || cfg.NIP_GURU_BALI || '-'),
+    };
+  }
+  return {
+    mapel: 'Kelas_5',
+    namaGuru: String(cfg.NAMA_GURU || 'I G N Pt. Angga Pr., S.Pd.'),
+    idLabel: 'NIP',
+    nomor: String(cfg.NIP_GURU || '-'),
+  };
+}
+
+export const PortalAbsensiKaldikTab: React.FC<Props> = ({
+  gasUrl,
+  scope,
+  mode,
+  supervisiKey = '',
+  siswaList,
+  pengaturan,
+}) => {
+  const [subTab, setSubTab] = useState<'absensi' | 'rekap' | 'jadwal' | 'kaldik'>(
+    mode === 'supervisi' ? 'rekap' : 'absensi'
+  );
+  const [tahunAjaran, setTahunAjaran] = useState('2026-2027');
+  const [semester, setSemester] = useState<'Semester 1' | 'Semester 2'>('Semester 1');
+  const [tanggalAbsen, setTanggalAbsen] = useState(() => new Date().toISOString().slice(0, 10));
+  const [bulanSah, setBulanSah] = useState('2026-12');
+  const [catatanKepsek, setCatatanKepsek] = useState('');
+
+  const [jadwal, setJadwal] = useState<JadwalRow[]>([]);
+  const [kaldik, setKaldik] = useState<KaldikRow[]>([]);
+  const [absensiTahun, setAbsensiTahun] = useState<AbsensiRow[]>([]);
+  const [rekapSah, setRekapSah] = useState<RekapBulananRow[]>([]);
+  const [analisis, setAnalisis] = useState<AnalisisHebHesResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const identity = useMemo(() => resolveIdentity(pengaturan || {}, scope), [pengaturan, scope]);
+
+  const [formJadwal, setFormJadwal] = useState({
+    Hari: 'Senin',
+    Jam_Ke: '1',
+    Jam_Mulai: '07:30',
+    Jam_Selesai: '08:05',
+    Mapel: identity.mapel,
+    Keterangan: '',
+  });
+
+  const [formKaldik, setFormKaldik] = useState({
+    Tanggal: new Date().toISOString().slice(0, 10),
+    Target_Scope: 'SEMUA' as 'SEMUA' | PortalScope,
+    Jenis_Hari: 'LIBUR_BALI' as KaldikRow['Jenis_Hari'],
+    Keterangan: '',
+  });
+
+  const [draftStatus, setDraftStatus] = useState<
+    Record<string, { Status: AbsensiRow['Status']; Keterangan: string }>
+  >({});
+
+  async function apiGet(action: string, extra: Record<string, string>) {
+    const q = new URLSearchParams({ action, scope, tahunAjaran, ...extra });
+    const res = await fetch(`${gasUrl}?${q.toString()}`);
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || `Gagal ${action}`);
+    return json.data;
+  }
+
+  async function apiPost(action: string, body: Record<string, any>) {
+    const res = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action,
+        Target_Scope: scope,
+        Tahun_Ajaran: tahunAjaran,
+        ...body,
+      }),
+    });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.error || `Gagal ${action}`);
+    return json.data;
+  }
+
+  function syncDraftFromRows(rows: AbsensiRow[], tgl: string) {
+    const nextDraft: Record<string, { Status: AbsensiRow['Status']; Keterangan: string }> = {};
+    siswaList.forEach((s) => {
+      const key = String(s.No_Absen);
+      const found = rows.find(
+        (r) =>
+          String(r.Tanggal).slice(0, 10) === tgl &&
+          String(r.No_Absen) === key &&
+          String(r.Mapel) === identity.mapel
+      );
+      nextDraft[key] = {
+        Status: (found?.Status as AbsensiRow['Status']) || 'H',
+        Keterangan: found?.Keterangan || '',
+      };
+    });
+    setDraftStatus(nextDraft);
+  }
+
+  async function muatSemua() {
+    if (!gasUrl) return;
+    setLoading(true);
+    setMsg('');
+    try {
+      const [jdw, kld, sah, heb, absRows] = await Promise.all([
+        apiGet('getJadwalPelajaran', { semester }),
+        apiGet('getKalenderPendidikan', {}),
+        apiGet('getRekapAbsensiBulanan', {}),
+        apiGet('getAnalisisHebHes', {}),
+        apiGet('getAbsensiHarian', {}),
+      ]);
+      const safeAbs = Array.isArray(absRows) ? absRows : [];
+      setJadwal(Array.isArray(jdw) ? jdw : []);
+      setKaldik(Array.isArray(kld) ? kld : []);
+      setRekapSah(Array.isArray(sah) ? sah : []);
+      setAnalisis(heb || null);
+      setAbsensiTahun(safeAbs);
+      syncDraftFromRows(safeAbs, tanggalAbsen);
+    } catch (e: any) {
+      setMsg(e.message || 'Gagal memuat data.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    setFormJadwal((prev) => ({ ...prev, Mapel: identity.mapel }));
+    muatSemua();
+  }, [gasUrl, scope, tahunAjaran, semester]);
+
+  useEffect(() => {
+    syncDraftFromRows(absensiTahun, tanggalAbsen);
+  }, [tanggalAbsen, siswaList, absensiTahun, identity.mapel]);
+
+  function setSemuaHadir() {
+    const next: Record<string, { Status: AbsensiRow['Status']; Keterangan: string }> = {};
+    siswaList.forEach((s) => {
+      next[String(s.No_Absen)] = { Status: 'H', Keterangan: '' };
+    });
+    setDraftStatus(next);
+  }
+
+  async function simpanAbsensi() {
+    setLoading(true);
+    setMsg('');
+    try {
+      const items = siswaList.map((s) => {
+        const key = String(s.No_Absen);
+        const d = draftStatus[key] || { Status: 'H', Keterangan: '' };
+        return {
+          No_Absen: s.No_Absen,
+          Nama_Siswa: s.Nama_Siswa,
+          Status: d.Status,
+          Keterangan: d.Keterangan,
+        };
+      });
+      await apiPost('saveAbsensiHarian', {
+        Tanggal: tanggalAbsen,
+        Bulan: tanggalAbsen.slice(0, 7),
+        Semester: semester,
+        Mapel: identity.mapel,
+        Dicatat_Oleh: identity.namaGuru,
+        items,
+      });
+      setMsg('Absensi harian tersimpan.');
+      await muatSemua();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function tambahJadwal(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await apiPost('upsertJadwalPelajaran', {
+        ...formJadwal,
+        Semester: semester,
+        Nama_Guru: identity.namaGuru,
+        NIP_Atau_NIPPPK: identity.nomor,
+      });
+      setMsg('Jadwal pelajaran tersimpan.');
+      await muatSemua();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function hapusJadwal(id?: string) {
+    if (!id) return;
+    setLoading(true);
+    try {
+      await apiPost('deleteJadwalPelajaran', { ID_Jadwal: id });
+      await muatSemua();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function tambahKaldik(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await apiPost('upsertKalenderPendidikan', {
+        ...formKaldik,
+        Semester: semester,
+      });
+      setMsg('Tanggal kalender pendidikan tersimpan.');
+      await muatSemua();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function sahkanBulanIni() {
+    setLoading(true);
+    setMsg('');
+    try {
+      const hebBulan = analisis?.bulanan.find((b) => b.bulan === bulanSah)?.heb || 0;
+      const rekapSiswa = siswaList.map((s) => {
+        const rows = absensiTahun.filter(
+          (r) => String(r.No_Absen) === String(s.No_Absen) && String(r.Bulan) === bulanSah
+        );
+        return {
+          No_Absen: s.No_Absen,
+          Nama_Siswa: s.Nama_Siswa,
+          S: rows.filter((r) => r.Status === 'S').length,
+          I: rows.filter((r) => r.Status === 'I').length,
+          A: rows.filter((r) => r.Status === 'A').length,
+          D: rows.filter((r) => r.Status === 'D').length,
+          H: rows.filter((r) => r.Status === 'H').length,
+        };
+      });
+      await apiPost('sahkanAbsensiBulanan', {
+        Bulan: bulanSah,
+        Semester: semester,
+        Mapel: identity.mapel,
+        Total_HEB: hebBulan,
+        Rekap_JSON: JSON.stringify(rekapSiswa),
+        Status_Pengesahan: 'Disahkan',
+        Nama_Kepsek: String(pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah'),
+        NIP_Kepsek: String(pengaturan?.NIP_KEPSEK || ''),
+        Catatan_Kepsek: catatanKepsek,
+        key: supervisiKey,
+      });
+      setMsg(`Rekap absensi ${bulanSah} berhasil disahkan.`);
+      await muatSemua();
+    } catch (e: any) {
+      setMsg(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const [startYear, endYear] = tahunAjaran.split('-').map((n) => Number(n) || 2026);
+  const daftarBulan = BULAN_TA.map((b) => ({
+    ym: `${b.ymOffset === 0 ? startYear : endYear || startYear + 1}-${b.m}`,
+    label: b.label,
+    sem: b.sem,
+  }));
+
+  return (
+    <div className="space-y-4">
+      <style>{`
+        @media print {
+          @page { size: A4 landscape; margin: 10mm; }
+          .no-print { display: none !important; }
+          .print-area { width: 100%; font-size: 10px; }
+          table { border-collapse: collapse; width: 100%; }
+          th, td { border: 1px solid #334155; padding: 3px 4px; }
+        }
+      `}</style>
+
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
+        <div>
+          <div className="text-sm font-semibold text-slate-800">
+            {scope === 'KELAS_5'
+              ? 'Wali Kelas 5'
+              : scope === 'MAPEL_AGAMA'
+              ? 'Guru Mapel Agama'
+              : 'Guru Mapel Bahasa Bali'}{' '}
+            — {identity.namaGuru}
+          </div>
+          <div className="text-xs text-slate-500">
+            {identity.idLabel}: {identity.nomor} • Kepsek: {pengaturan?.NAMA_KEPSEK || '-'}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={tahunAjaran}
+            onChange={(e) => setTahunAjaran(e.target.value)}
+            className="rounded-lg border px-2 py-1 text-xs"
+          >
+            <option value="2025-2026">2025-2026</option>
+            <option value="2026-2027">2026-2027</option>
+            <option value="2027-2028">2027-2028</option>
+          </select>
+          <select
+            value={semester}
+            onChange={(e) => setSemester(e.target.value as any)}
+            className="rounded-lg border px-2 py-1 text-xs"
+          >
+            <option value="Semester 1">Semester 1</option>
+            <option value="Semester 2">Semester 2</option>
+          </select>
+          <button
+            onClick={() => window.print()}
+            className="rounded-lg bg-slate-800 px-3 py-1 text-xs font-medium text-white"
+          >
+            Cetak A4 Lanskap
+          </button>
+        </div>
+      </div>
+
+      <div className="no-print flex flex-wrap gap-2">
+        {mode === 'guru' && (
+          <button
+            onClick={() => setSubTab('absensi')}
+            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+              subTab === 'absensi' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            Absensi Harian
+          </button>
+        )}
+        <button
+          onClick={() => setSubTab('rekap')}
+          className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+            subTab === 'rekap' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
+          }`}
+        >
+          Rekap Akhir Tahun & Pengesahan
+        </button>
+        {mode === 'guru' && (
+          <>
+            <button
+              onClick={() => setSubTab('jadwal')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                subTab === 'jadwal' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              Jadwal Pelajaran
+            </button>
+            <button
+              onClick={() => setSubTab('kaldik')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+                subTab === 'kaldik' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              Kalender & HEB/HES
+            </button>
+          </>
+        )}
+      </div>
+
+      {msg && <div className="no-print rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">{msg}</div>}
+      {loading && <div className="no-print text-xs text-slate-500">Memproses...</div>}
+
+      {subTab === 'absensi' && mode === 'guru' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <input
+              type="date"
+              value={tanggalAbsen}
+              onChange={(e) => setTanggalAbsen(e.target.value)}
+              className="rounded-lg border px-2.5 py-1.5 text-xs"
+            />
+            <div className="flex gap-2">
+              <button onClick={setSemuaHadir} className="rounded-lg border px-3 py-1.5 text-xs">
+                Hadir Semua
+              </button>
+              <button
+                onClick={simpanAbsensi}
+                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white"
+              >
+                Simpan Absensi
+              </button>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="p-2">No</th>
+                  <th className="p-2">Nama Siswa</th>
+                  <th className="p-2">Status</th>
+                  <th className="p-2">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {siswaList.map((s) => {
+                  const key = String(s.No_Absen);
+                  const cur = draftStatus[key] || { Status: 'H', Keterangan: '' };
+                  return (
+                    <tr key={key} className="border-t">
+                      <td className="p-2">{s.No_Absen}</td>
+                      <td className="p-2">{s.Nama_Siswa}</td>
+                      <td className="p-2">
+                        <select
+                          value={cur.Status}
+                          onChange={(e) =>
+                            setDraftStatus((p) => ({
+                              ...p,
+                              [key]: { ...cur, Status: e.target.value as any },
+                            }))
+                          }
+                          className="rounded border px-2 py-1"
+                        >
+                          <option value="H">H (Hadir)</option>
+                          <option value="S">S (Sakit)</option>
+                          <option value="I">I (Izin)</option>
+                          <option value="A">A (Alpha)</option>
+                          <option value="D">D (Dispen)</option>
+                        </select>
+                      </td>
+                      <td className="p-2">
+                        <input
+                          value={cur.Keterangan}
+                          onChange={(e) =>
+                            setDraftStatus((p) => ({
+                              ...p,
+                              [key]: { ...cur, Keterangan: e.target.value },
+                            }))
+                          }
+                          placeholder="Opsional"
+                          className="w-full rounded border px-2 py-1"
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'rekap' && (
+        <div className="print-area rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+          <div className="text-center">
+            <div className="text-sm font-bold uppercase">
+              Rekapitulasi Absensi Siswa Akhir Tahun (A4 Lanskap)
+            </div>
+            <div className="text-xs text-slate-600">
+              SD Negeri 1 Dauh Waru • Tahun Ajaran {tahunAjaran} • {identity.mapel} ({identity.namaGuru})
+            </div>
+          </div>
+
+          <div className="no-print flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3">
+            <select
+              value={bulanSah}
+              onChange={(e) => setBulanSah(e.target.value)}
+              className="rounded border bg-white px-2 py-1 text-xs"
+            >
+              {daftarBulan.map((b) => (
+                <option key={b.ym} value={b.ym}>
+                  {b.label} ({b.ym})
+                </option>
+              ))}
+            </select>
+            <input
+              value={catatanKepsek}
+              onChange={(e) => setCatatanKepsek(e.target.value)}
+              placeholder="Catatan pengesahan Kepala Sekolah..."
+              className="min-w-[220px] flex-1 rounded border bg-white px-2 py-1 text-xs"
+            />
+            <button
+              onClick={sahkanBulanIni}
+              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white"
+            >
+              Sahkan Bulan Ini
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[11px]">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="p-1.5">No</th>
+                  <th className="p-1.5">Nama Siswa</th>
+                  {daftarBulan.map((b) => (
+                    <th key={b.ym} className="p-1.5 text-center">
+                      {b.label}
+                    </th>
+                  ))}
+                  <th className="p-1.5 text-center">Total S/I/A</th>
+                </tr>
+              </thead>
+              <tbody>
+                {siswaList.map((s) => {
+                  let totS = 0,
+                    totI = 0,
+                    totA = 0;
+                  return (
+                    <tr key={String(s.No_Absen)} className="border-t">
+                      <td className="p-1.5">{s.No_Absen}</td>
+                      <td className="p-1.5 whitespace-nowrap">{s.Nama_Siswa}</td>
+                      {daftarBulan.map((b) => {
+                        const rows = absensiTahun.filter(
+                          (r) =>
+                            String(r.No_Absen) === String(s.No_Absen) && String(r.Bulan) === b.ym
+                        );
+                        const S = rows.filter((r) => r.Status === 'S').length;
+                        const I = rows.filter((r) => r.Status === 'I').length;
+                        const A = rows.filter((r) => r.Status === 'A').length;
+                        totS += S;
+                        totI += I;
+                        totA += A;
+                        const sah = rekapSah.find(
+                          (x) => String(x.Bulan) === b.ym && String(x.Status_Pengesahan) === 'Disahkan'
+                        );
+                        return (
+                          <td key={b.ym} className="p-1.5 text-center">
+                            {S + I + A > 0 ? `${S}/${I}/${A}` : '-'}
+                            {sah ? <span className="ml-0.5 text-emerald-700">✓</span> : null}
+                          </td>
+                        );
+                      })}
+                      <td className="p-1.5 text-center font-medium">
+                        {totS}/{totI}/{totA}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="grid grid-cols-2 gap-6 pt-4 text-xs">
+            <div className="text-center">
+              <div>Mengetahui, Kepala Sekolah</div>
+              <div className="h-14" />
+              <div className="font-semibold underline">
+                {pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah'}
+              </div>
+              <div>NIP. {pengaturan?.NIP_KEPSEK || '-'}</div>
+            </div>
+            <div className="text-center">
+              <div>{scope === 'KELAS_5' ? 'Wali Kelas 5' : 'Guru Mata Pelajaran'}</div>
+              <div className="h-14" />
+              <div className="font-semibold underline">{identity.namaGuru}</div>
+              <div>
+                {identity.idLabel}. {identity.nomor}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'jadwal' && mode === 'guru' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+          <form onSubmit={tambahJadwal} className="grid grid-cols-2 gap-2 md:grid-cols-6">
+            <select
+              value={formJadwal.Hari}
+              onChange={(e) => setFormJadwal({ ...formJadwal, Hari: e.target.value })}
+              className="rounded border px-2 py-1.5 text-xs"
+            >
+              {HARI_LIST.map((h) => (
+                <option key={h} value={h}>
+                  {h}
+                </option>
+              ))}
+            </select>
+            <input
+              value={formJadwal.Jam_Ke}
+              onChange={(e) => setFormJadwal({ ...formJadwal, Jam_Ke: e.target.value })}
+              placeholder="Jam ke"
+              className="rounded border px-2 py-1.5 text-xs"
+            />
+            <input
+              value={formJadwal.Jam_Mulai}
+              onChange={(e) => setFormJadwal({ ...formJadwal, Jam_Mulai: e.target.value })}
+              placeholder="07:30"
+              className="rounded border px-2 py-1.5 text-xs"
+            />
+            <input
+              value={formJadwal.Jam_Selesai}
+              onChange={(e) => setFormJadwal({ ...formJadwal, Jam_Selesai: e.target.value })}
+              placeholder="08:05"
+              className="rounded border px-2 py-1.5 text-xs"
+            />
+            <input
+              value={formJadwal.Mapel}
+              onChange={(e) => setFormJadwal({ ...formJadwal, Mapel: e.target.value })}
+              placeholder="Mapel"
+              className="rounded border px-2 py-1.5 text-xs"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white"
+            >
+              Tambah
+            </button>
+          </form>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="p-2">Hari</th>
+                  <th className="p-2">Jam</th>
+                  <th className="p-2">Waktu</th>
+                  <th className="p-2">Mapel</th>
+                  <th className="p-2">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {jadwal.map((j, i) => (
+                  <tr key={j.ID_Jadwal || i} className="border-t">
+                    <td className="p-2">{j.Hari}</td>
+                    <td className="p-2">{j.Jam_Ke}</td>
+                    <td className="p-2">
+                      {j.Jam_Mulai} - {j.Jam_Selesai}
+                    </td>
+                    <td className="p-2">{j.Mapel}</td>
+                    <td className="p-2">
+                      <button
+                        onClick={() => hapusJadwal(j.ID_Jadwal)}
+                        className="text-rose-600 hover:underline"
+                      >
+                        Hapus
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {subTab === 'kaldik' && mode === 'guru' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+          <form onSubmit={tambahKaldik} className="grid grid-cols-1 gap-2 md:grid-cols-5">
+            <input
+              type="date"
+              value={formKaldik.Tanggal}
+              onChange={(e) => setFormKaldik({ ...formKaldik, Tanggal: e.target.value })}
+              className="rounded border px-2 py-1.5 text-xs"
+            />
+            <select
+              value={formKaldik.Target_Scope}
+              onChange={(e) => setFormKaldik({ ...formKaldik, Target_Scope: e.target.value as any })}
+              className="rounded border px-2 py-1.5 text-xs"
+            >
+              <option value="SEMUA">SEMUA</option>
+              <option value={scope}>{scope}</option>
+            </select>
+            <select
+              value={formKaldik.Jenis_Hari}
+              onChange={(e) => setFormKaldik({ ...formKaldik, Jenis_Hari: e.target.value as any })}
+              className="rounded border px-2 py-1.5 text-xs"
+            >
+              <option value="HEB">HEB</option>
+              <option value="HES_NON_KBM">HES_NON_KBM</option>
+              <option value="LIBUR_NASIONAL">LIBUR_NASIONAL</option>
+              <option value="LIBUR_BALI">LIBUR_BALI</option>
+              <option value="LIBUR_SEMESTER">LIBUR_SEMESTER</option>
+              <option value="EVALUASI">EVALUASI</option>
+            </select>
+            <input
+              value={formKaldik.Keterangan}
+              onChange={(e) => setFormKaldik({ ...formKaldik, Keterangan: e.target.value })}
+              placeholder="Keterangan (mis. Galungan)"
+              className="rounded border px-2 py-1.5 text-xs"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white"
+            >
+              Simpan Kaldik
+            </button>
+          </form>
+
+          {analisis && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-3 text-xs font-medium">
+                <span className="rounded bg-slate-100 px-2.5 py-1">
+                  JP/Minggu: {analisis.totalJpMinggu}
+                </span>
+                <span className="rounded bg-sky-50 px-2.5 py-1 text-sky-800">
+                  Total HES: {analisis.totalHes}
+                </span>
+                <span className="rounded bg-emerald-50 px-2.5 py-1 text-emerald-800">
+                  Total HEB: {analisis.totalHeb}
+                </span>
+                <span className="rounded bg-amber-50 px-2.5 py-1 text-amber-800">
+                  Estimasi JP: {analisis.totalEstimasiJp}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50">
+                    <tr>
+                      <th className="p-2">Bulan</th>
+                      <th className="p-2">Semester</th>
+                      <th className="p-2 text-center">HES</th>
+                      <th className="p-2 text-center">HEB</th>
+                      <th className="p-2 text-center">Estimasi JP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analisis.bulanan.map((b) => (
+                      <tr key={b.bulan} className="border-t">
+                        <td className="p-2">
+                          {b.label} ({b.bulan})
+                        </td>
+                        <td className="p-2">{b.semester}</td>
+                        <td className="p-2 text-center">{b.hes}</td>
+                        <td className="p-2 text-center">{b.heb}</td>
+                        <td className="p-2 text-center">{b.estimasiJp}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="text-xs text-slate-600">Penanda tersimpan: {kaldik.length} tanggal.</div>
+        </div>
+      )}
+    </div>
+  );
+};

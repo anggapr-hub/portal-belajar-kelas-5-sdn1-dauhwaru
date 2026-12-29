@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
@@ -14,9 +15,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { GAS_WEBAPP_URL } from '../constants';
 import { getSupervisiKeyFromLocation } from '../services/deepLink';
 import { formatWaktuIndo, gasGet, gasPost, toDriveFileOpenUrl } from '../services/gasApi';
 import { PengaturanData } from '../types';
+import { PortalAbsensiKaldikTab, PortalScope, SiswaRow } from './PortalAbsensiKaldikTab';
 
 interface SupervisiDocItem {
   id: string;
@@ -54,6 +57,7 @@ interface SupervisiResponse {
 
 interface SupervisiViewProps {
   pengaturan: PengaturanData;
+  siswa?: Array<Record<string, unknown>>;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, description?: string) => void;
 }
 
@@ -167,7 +171,7 @@ function matchDocToScope(doc: SupervisiDocItem, activeScope: string): boolean {
   return s === 'MAPEL_AGAMA' ? AGAMA_DOC_RE.test(target) : BALI_DOC_RE.test(target);
 }
 
-export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNotify }) => {
+export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, siswa = [], onNotify }) => {
   const [activeKey, setActiveKey] = useState<string>(() => getSupervisiKeyFromLocation());
   const [keyInput, setKeyInput] = useState<string>(() => getSupervisiKeyFromLocation());
   const [loading, setLoading] = useState(false);
@@ -188,6 +192,74 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
   const [filterStatusCatatan, setFilterStatusCatatan] = useState<string>('Semua');
   const [filterMapel, setFilterMapel] = useState<string>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
+  const [supervisiTab, setSupervisiTab] = useState<'dokumen' | 'absensi'>('dokumen');
+
+  const activePortalScope = useMemo<PortalScope>(() => {
+    const s = scope.trim().toUpperCase();
+    const k = activeKey.trim().toUpperCase();
+    const agamaKey = String(
+      pengaturan.KODE_SUPERVISI_AGAMA ?? pengaturan.kode_supervisi_agama ?? ''
+    )
+      .trim()
+      .toUpperCase();
+    const baliKey = String(
+      pengaturan.KODE_SUPERVISI_BALI ?? pengaturan.kode_supervisi_bali ?? ''
+    )
+      .trim()
+      .toUpperCase();
+    if (s === 'MAPEL_AGAMA' || k === 'KSAGAMA2026' || (agamaKey && k === agamaKey)) {
+      return 'MAPEL_AGAMA';
+    }
+    if (s === 'MAPEL_BALI' || k === 'KSBALI2026' || (baliKey && k === baliKey)) {
+      return 'MAPEL_BALI';
+    }
+    return 'KELAS_5';
+  }, [scope, activeKey, pengaturan]);
+
+  const normalizedSiswaRows = useMemo<SiswaRow[]>(
+    () =>
+      (siswa || [])
+        .map((s, idx) => ({
+          No_Absen: (s.No_Absen ?? s.no_absen ?? s.noAbsen ?? idx + 1) as string | number,
+          Nama_Siswa: String(s.Nama_Siswa ?? s.nama_siswa ?? s.Nama ?? ''),
+          NISN: s.NISN || s.nisn ? String(s.NISN ?? s.nisn) : undefined,
+        }))
+        .filter((s) => s.Nama_Siswa.trim()),
+    [siswa]
+  );
+
+  const scopedAbsensiPengaturan = useMemo<Record<string, unknown>>(() => {
+    const waliNama = asText(pengaturan.NAMA_GURU);
+    const waliNip = asText(pengaturan.NIP_GURU);
+    if (activePortalScope === 'MAPEL_AGAMA') {
+      const safeNama = namaGuru && namaGuru !== waliNama ? namaGuru : '';
+      const safeNip = nipGuru && nipGuru !== waliNip ? nipGuru : '';
+      return {
+        NAMA_KEPSEK: pengaturan.NAMA_KEPSEK,
+        NIP_KEPSEK: pengaturan.NIP_KEPSEK,
+        NAMA_GURU_AGAMA: pengaturan.NAMA_GURU_AGAMA || safeNama,
+        NIPPPK_GURU_AGAMA:
+          pengaturan.NIPPPK_GURU_AGAMA || pengaturan.NIP_GURU_AGAMA || safeNip,
+      };
+    }
+    if (activePortalScope === 'MAPEL_BALI') {
+      const safeNama = namaGuru && namaGuru !== waliNama ? namaGuru : '';
+      const safeNip = nipGuru && nipGuru !== waliNip ? nipGuru : '';
+      return {
+        NAMA_KEPSEK: pengaturan.NAMA_KEPSEK,
+        NIP_KEPSEK: pengaturan.NIP_KEPSEK,
+        NAMA_GURU_BALI: pengaturan.NAMA_GURU_BALI || safeNama,
+        NIPPPK_GURU_BALI:
+          pengaturan.NIPPPK_GURU_BALI || pengaturan.NIP_GURU_BALI || safeNip,
+      };
+    }
+    return {
+      NAMA_KEPSEK: pengaturan.NAMA_KEPSEK,
+      NIP_KEPSEK: pengaturan.NIP_KEPSEK,
+      NAMA_GURU: namaGuru || pengaturan.NAMA_GURU,
+      NIP_GURU: nipGuru || pengaturan.NIP_GURU,
+    };
+  }, [activePortalScope, pengaturan, namaGuru, nipGuru]);
 
   // Per-document note modal state
   const [noteDoc, setNoteDoc] = useState<SupervisiDocItem | null>(null);
@@ -697,6 +769,46 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
         </div>
       </div>
 
+      {/* Mode Switcher: Dokumen & Catatan | Absensi & Kaldik */}
+      <div className="no-print flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setSupervisiTab('dokumen')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border ui-smooth ${
+            supervisiTab === 'dokumen'
+              ? 'bg-[#0F766E] text-white border-[#0F766E]'
+              : 'bg-white text-slate-700 border-[#CBD5E1] hover:bg-slate-50'
+          }`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Dokumen &amp; Catatan</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSupervisiTab('absensi')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border ui-smooth ${
+            supervisiTab === 'absensi'
+              ? 'bg-[#0F766E] text-white border-[#0F766E]'
+              : 'bg-white text-slate-700 border-[#CBD5E1] hover:bg-slate-50'
+          }`}
+        >
+          <CalendarDays className="w-3.5 h-3.5" />
+          <span>Absensi &amp; Kaldik</span>
+        </button>
+      </div>
+
+      {supervisiTab === 'absensi' ? (
+        <PortalAbsensiKaldikTab
+          key={`${activePortalScope}-${activeKey}`}
+          gasUrl={GAS_WEBAPP_URL}
+          scope={activePortalScope}
+          mode="supervisi"
+          supervisiKey={activeKey}
+          siswaList={normalizedSiswaRows}
+          pengaturan={scopedAbsensiPengaturan}
+        />
+      ) : (
+        <>
       {/* Filter & Search */}
       <div className="surface-card rounded-2xl p-4 space-y-3 border border-[#CBD5E1]">
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -1076,6 +1188,8 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, onNoti
           </button>
         </div>
       </form>
+        </>
+      )}
 
       {/* Per-Document Note Modal */}
       {noteDoc && (
