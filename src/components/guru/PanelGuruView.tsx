@@ -58,7 +58,8 @@ import { TokenEvaluasiCard } from './TokenEvaluasiCard';
 import { PortalAbsensiKaldikTab, PortalScope, SiswaRow } from '../PortalAbsensiKaldikTab';
 
 export type GuruArea = 'hub' | 'administrasi' | 'akademik' | 'pengaturan';
-export type AkademikSubTab = 'materi' | 'soal' | 'rekap' | 'gasing' | 'raport' | 'absensi';
+export type AdministrasiSubTab = 'dokumen' | 'absensi';
+export type AkademikSubTab = 'materi' | 'soal' | 'rekap' | 'gasing' | 'raport';
 
 interface PanelGuruViewProps {
   data: PortalData;
@@ -111,6 +112,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
 }) => {
   const [pinInput, setPinInput] = useState('');
   const [verifyingPin, setVerifyingPin] = useState(false);
+  const [adminTab, setAdminTab] = useState<AdministrasiSubTab>('dokumen');
   const [akademikTab, setAkademikTab] = useState<AkademikSubTab>('rekap');
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [showKodeGsModal, setShowKodeGsModal] = useState(false);
@@ -120,6 +122,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
   const [savingKktpMapel, setSavingKktpMapel] = useState(false);
   const [showKktpModal, setShowKktpModal] = useState(false);
   const sectionContentRef = useRef<HTMLDivElement>(null);
+  const adminSectionRef = useRef<HTMLDivElement>(null);
 
   const isGuruMapel = guruSession?.role === 'GURU_MAPEL';
   const allowedMapelList = useMemo(() => {
@@ -539,6 +542,14 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
     }, 80);
   };
 
+  const handleOpenAbsensiDiAdministrasi = () => {
+    setAdminTab('absensi');
+    onGuruAreaChange('administrasi');
+    window.setTimeout(() => {
+      adminSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  };
+
   // PIN Lock Screen
   if (!isUnlocked) {
     return (
@@ -772,22 +783,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
         ? 'bg-[#0F766E] text-white shadow-sm'
         : 'bg-[#2563EB] text-white shadow-sm',
     },
-    {
-      id: 'absensi',
-      label: 'Absensi & Kaldik',
-      subtitle: isGuruMapel ? 'Agama & Bahasa Bali' : 'Harian, jadwal & HEB/HES',
-      value: normalizedSiswaRows.length,
-      icon: CalendarDays,
-      idleStyle: isGuruMapel
-        ? 'bg-[#FFFFFF] border-[#D8E2DF] text-[#1E293B] shadow-[0_8px_18px_-8px_rgba(19,78,74,0.12)] hover:bg-[#F4F7F6] hover:border-[#0F766E]'
-        : 'bg-[#FFFFFF] border-[#CBD5E1] text-[#0F172A] shadow-[0_8px_18px_-8px_rgba(15,23,42,0.12)] hover:bg-[#F1F5F9] hover:border-[#2563EB]',
-      activeStyle: isGuruMapel
-        ? 'bg-gradient-to-br from-[#115E59] to-[#0F766E] border-[#0F766E] text-white shadow-[0_14px_26px_-8px_rgba(19,78,74,0.34)] ring-2 ring-[#0F766E]/40'
-        : 'bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] border-[#1E3A8A] text-white shadow-[0_14px_26px_-8px_rgba(15,23,42,0.34)] ring-2 ring-[#2563EB]/40',
-      iconWrapStyle: isGuruMapel
-        ? 'bg-[#0F766E] text-white shadow-sm'
-        : 'bg-[#0F766E] text-white shadow-sm',
-    },
   ];
   const akademikCards = isGuruMapel
     ? allAkademikCards.filter((card) => card.id !== 'gasing')
@@ -923,7 +918,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                   ADMINISTRASI GURU
                 </h2>
                 <p className={`text-xs sm:text-sm font-medium ${isGuruMapel ? 'text-[#CCFBF1]' : 'text-blue-100'}`}>
-                  Modul Ajar · ATP/Prota · Jurnal · Daftar Nilai · Kisi-Kisi
+                  Modul Ajar · ATP/Prota · Jurnal · Absensi &amp; Kaldik · Kisi-Kisi
                 </p>
               </div>
               <div className="pt-5 mt-5 border-t border-white/20 flex items-center justify-between text-sm font-bold">
@@ -978,6 +973,37 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             className="space-y-6"
           >
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAdminTab('dokumen')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border ui-smooth ${
+                  adminTab === 'dokumen'
+                    ? isGuruMapel
+                      ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+                      : 'bg-[#2563EB] text-white border-[#1D4ED8] shadow-xs'
+                    : 'bg-white text-slate-700 border-[#CBD5E1] hover:bg-slate-50'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span>Arsip Administrasi Drive</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminTab('absensi')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border ui-smooth ${
+                  adminTab === 'absensi'
+                    ? isGuruMapel
+                      ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+                      : 'bg-[#2563EB] text-white border-[#1D4ED8] shadow-xs'
+                    : 'bg-white text-slate-700 border-[#CBD5E1] hover:bg-slate-50'
+                }`}
+              >
+                <CalendarDays className="w-3.5 h-3.5" />
+                <span>Absensi &amp; Kaldik</span>
+              </button>
+            </div>
+
             {isGuruMapel && (() => {
               const kelas5Key = String(data.pengaturan.KODE_SUPERVISI || '').trim().toUpperCase();
               const sanitizeMapelKey = (raw: unknown): string => {
@@ -1024,7 +1050,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 }
               };
               return (
-                <div className="surface-card rounded-2xl p-4 sm:p-5 border border-[#CBD5E1] space-y-3">
+                <div className="no-print surface-card rounded-2xl p-4 sm:p-5 border border-[#CBD5E1] space-y-3">
                   <div className="flex items-center gap-2">
                     <LinkIcon className="w-4 h-4 text-[#0F766E] shrink-0" />
                     <h2 className="text-sm font-bold text-[#1E293B]">
@@ -1045,7 +1071,10 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-bold text-[#1E293B]">{item.label}</p>
                             {url ? (
-                              <p className="text-[11px] font-mono text-[#52606D] truncate">
+                              <p
+                                title={url}
+                                className="text-[11px] font-mono text-[#52606D] truncate"
+                              >
                                 {url}
                               </p>
                             ) : (
@@ -1070,16 +1099,50 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                 </div>
               );
             })()}
-            <GuruAdminDriveTab
-              administrasi={data.administrasi}
-              daftarMapel={allowedMapelList}
-              isGuruMapel={isGuruMapel}
-              pengaturan={data.pengaturan}
-              onPengaturanChange={onPengaturanChange}
-              onAdministrasiChange={onAdministrasiChange}
-              onRefreshData={onRefreshData}
-              onNotify={onNotify}
-            />
+
+            <div ref={adminSectionRef} className="scroll-mt-24">
+              {adminTab === 'dokumen' ? (
+                <GuruAdminDriveTab
+                  administrasi={data.administrasi}
+                  daftarMapel={allowedMapelList}
+                  isGuruMapel={isGuruMapel}
+                  pengaturan={data.pengaturan}
+                  onPengaturanChange={onPengaturanChange}
+                  onAdministrasiChange={onAdministrasiChange}
+                  onRefreshData={onRefreshData}
+                  onNotify={onNotify}
+                />
+              ) : (
+                <div className="space-y-3">
+                  {isGuruMapel && absensiMapelScopes.length > 1 && (
+                    <div className="no-print flex flex-wrap gap-2">
+                      {absensiMapelScopes.map((sc) => (
+                        <button
+                          key={sc}
+                          type="button"
+                          onClick={() => setAbsensiScope(sc)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border ui-smooth ${
+                            activeAbsensiScope === sc
+                              ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                              : 'bg-white text-[#1E293B] border-[#CBD5E1] hover:bg-[#F4F7F6]'
+                          }`}
+                        >
+                          {sc === 'MAPEL_AGAMA' ? 'Mapel Agama' : 'Mapel Bahasa Bali'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <PortalAbsensiKaldikTab
+                    key={activeAbsensiScope}
+                    gasUrl={GAS_WEBAPP_URL}
+                    scope={activeAbsensiScope}
+                    mode="guru"
+                    siswaList={normalizedSiswaRows}
+                    pengaturan={data.pengaturan}
+                  />
+                </div>
+              )}
+            </div>
           </motion.div>
         )}
 
@@ -1243,7 +1306,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
             {/* Distinctly Colored Interactive Section Cards */}
             <div
               className={`grid grid-cols-1 sm:grid-cols-2 ${
-                isGuruMapel ? 'lg:grid-cols-5' : 'lg:grid-cols-3 xl:grid-cols-6'
+                isGuruMapel ? 'lg:grid-cols-4' : 'lg:grid-cols-5'
               } gap-3.5 items-stretch no-print`}
             >
               {akademikCards.map((card) => {
@@ -1319,6 +1382,23 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
               })}
             </div>
 
+            {/* Pintasan kecil ke Absensi & Kaldik di Administrasi Guru */}
+            <div className="no-print flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleOpenAbsensiDiAdministrasi}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border ui-smooth ${
+                  isGuruMapel
+                    ? 'text-[#0F766E] bg-[#F0FDFA] hover:bg-[#CCFBF1] border-[#99F6E4]'
+                    : 'text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] border-[#BFDBFE]'
+                }`}
+              >
+                <CalendarDays className="w-3.5 h-3.5" />
+                <span>Absensi &amp; Kaldik</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
             {/* Dynamic animated section content */}
             <div ref={sectionContentRef} className="scroll-mt-24">
               <AnimatePresence mode="wait">
@@ -1389,37 +1469,6 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
                       onRefreshData={onRefreshData}
                       onNotify={onNotify}
                     />
-                  )}
-
-                  {akademikTab === 'absensi' && (
-                    <div className="space-y-3">
-                      {isGuruMapel && absensiMapelScopes.length > 1 && (
-                        <div className="no-print flex flex-wrap gap-2">
-                          {absensiMapelScopes.map((sc) => (
-                            <button
-                              key={sc}
-                              type="button"
-                              onClick={() => setAbsensiScope(sc)}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ui-smooth ${
-                                activeAbsensiScope === sc
-                                  ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                                  : 'bg-white text-[#1E293B] border-[#CBD5E1] hover:bg-[#F4F7F6]'
-                              }`}
-                            >
-                              {sc === 'MAPEL_AGAMA' ? 'Mapel Agama' : 'Mapel Bahasa Bali'}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                      <PortalAbsensiKaldikTab
-                        key={activeAbsensiScope}
-                        gasUrl={GAS_WEBAPP_URL}
-                        scope={activeAbsensiScope}
-                        mode="guru"
-                        siswaList={normalizedSiswaRows}
-                        pengaturan={data.pengaturan}
-                      />
-                    </div>
                   )}
                 </motion.div>
               </AnimatePresence>
@@ -1590,7 +1639,7 @@ export const PanelGuruView: React.FC<PanelGuruViewProps> = ({
         data={scopedData}
         isGuruMapel={isGuruMapel}
         initialCategory={
-          (akademikTab === 'rekap' || akademikTab === 'absensi'
+          (akademikTab === 'rekap'
             ? 'evaluasi'
             : isGuruMapel && (akademikTab === 'gasing' || akademikTab === 'raport')
             ? 'evaluasi'

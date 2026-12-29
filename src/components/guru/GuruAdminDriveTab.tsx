@@ -43,6 +43,22 @@ function isLikelyImageDoc(doc: AdministrasiDocItem): boolean {
   return /\.(jpg|jpeg|png|gif|webp|bmp|svg)(?:$|\?)/i.test(url) || /\.(jpg|jpeg|png|gif|webp)$/i.test(title);
 }
 
+function isTestDoc(doc: AdministrasiDocItem): boolean {
+  const title = String(doc.Judul_Dokumen || doc.Judul || '').trim();
+  const note = String(doc.Catatan || doc.Keterangan || '').trim();
+  return /^test\b/i.test(title) || /\b(uji coba|dummy|testing)\b/i.test(`${title} ${note}`);
+}
+
+function shouldShowMapelBadge(scopeVal: string, mapelVal: string): boolean {
+  const s = String(scopeVal || '').trim().toUpperCase();
+  const m = String(mapelVal || '').trim().toLowerCase();
+  if (!m) return false;
+  if (s === 'KELAS_5' || s === 'KELAS 5' || m.includes('kelas 5') || m === 'umum') {
+    return false;
+  }
+  return s === 'MAPEL_AGAMA' || s === 'MAPEL_BALI' || isAgamaOrBahasaBaliMapel(mapelVal);
+}
+
 interface DirectDownloadMeta {
   downloadUrl: string;
   openUrl: string;
@@ -605,6 +621,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
   const [filterTahun, setFilterTahun] = useState<string>('Semua');
   const [filterSemester, setFilterSemester] = useState<string>('Semua');
   const [filterKategori, setFilterKategori] = useState<string>('Semua');
+  const [hideTestDocs, setHideTestDocs] = useState(false);
 
   const availableYears = useMemo(() => {
     const set = new Set<string>(TAHUN_PELAJARAN_PRESETS);
@@ -614,7 +631,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
     return Array.from(set);
   }, [administrasi]);
 
-  const filteredDocs = useMemo(() => {
+  const baseFilteredDocs = useMemo(() => {
     return administrasi.filter((doc) => {
       if (isGuruMapel) {
         const docMapel = String(doc.Mapel ?? doc.mapel ?? '');
@@ -629,6 +646,16 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
       return true;
     });
   }, [administrasi, filterTahun, filterSemester, filterKategori, isGuruMapel]);
+
+  const testDocCount = useMemo(
+    () => baseFilteredDocs.filter((doc) => isTestDoc(doc)).length,
+    [baseFilteredDocs]
+  );
+
+  const filteredDocs = useMemo(() => {
+    if (!hideTestDocs) return baseFilteredDocs;
+    return baseFilteredDocs.filter((doc) => !isTestDoc(doc));
+  }, [baseFilteredDocs, hideTestDocs]);
 
   const getKepsekNote = useCallback(
     (doc: AdministrasiDocItem) => {
@@ -1086,9 +1113,14 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               </button>
             </div>
             {supervisiLink && (
-              <p className="text-[11px] font-mono text-slate-500 truncate pt-0.5">
-                {supervisiLink}
-              </p>
+              <div className="min-w-0 max-w-full overflow-hidden pt-0.5">
+                <p
+                  title={supervisiLink}
+                  className="block max-w-md truncate text-[11px] font-mono text-slate-500"
+                >
+                  {supervisiLink}
+                </p>
+              </div>
             )}
             {supervisiSummary ? (
               <div className="mt-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-3.5 space-y-2 text-xs">
@@ -1102,7 +1134,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                         {supervisiContext.scope}
                       </span>
                     )}
-                    {supervisiContext.mapel && (
+                    {shouldShowMapelBadge(supervisiContext.scope, supervisiContext.mapel) && (
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
                         {supervisiContext.mapel}
                       </span>
@@ -1178,7 +1210,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-[#BFDBFE]">
                   {entry.scope}
                 </span>
-                {entry.mapel && (
+                {shouldShowMapelBadge(entry.scope, entry.mapel) && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
                     {entry.mapel}
                   </span>
@@ -1238,7 +1270,7 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                   {supervisiContext.scope}
                 </span>
               )}
-              {supervisiContext.mapel && (
+              {shouldShowMapelBadge(supervisiContext.scope, supervisiContext.mapel) && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-slate-200">
                   {supervisiContext.mapel}
                 </span>
@@ -1539,6 +1571,22 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               ))}
             </select>
           </div>
+
+          {testDocCount > 0 && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-[11px] text-amber-900">
+              <span>
+                Terdeteksi <strong className="tabular-nums">{testDocCount}</strong> entri uji coba
+                ({hideTestDocs ? 'disembunyikan sementara' : 'ditandai warna amber untuk dibersihkan manual di Drive/Sheet'}).
+              </span>
+              <button
+                type="button"
+                onClick={() => setHideTestDocs((prev) => !prev)}
+                className="rounded-lg border border-amber-300 bg-white px-2.5 py-0.5 font-bold text-amber-800 hover:bg-amber-100 shrink-0"
+              >
+                {hideTestDocs ? `Tampilkan Uji Coba (${testDocCount})` : 'Sembunyikan Uji Coba'}
+              </button>
+            </div>
+          )}
         </div>
 
         {filteredDocs.length === 0 ? (
@@ -1556,10 +1604,13 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
               const docUrl = doc.Link_Drive || doc.File_URL;
               const dlMeta = getDirectDownloadMeta(docUrl, docTitle);
               const isRowDownloading = downloadingId === doc.ID_Admin;
+              const isSample = isTestDoc(doc);
               return (
                 <div
                   key={doc.ID_Admin}
-                  className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4"
+                  className={`py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 ${
+                    isSample ? 'bg-amber-50/40 px-2.5 -mx-2.5 rounded-xl' : ''
+                  }`}
                 >
                   <div className="min-w-0 flex-1">
                     <p
@@ -1570,7 +1621,14 @@ export const GuruAdminDriveTab: React.FC<GuruAdminDriveTabProps> = ({
                       {doc.Tahun_Pelajaran} / {doc.Semester} / {doc.Kategori.replace(/_/g, ' ')}
                       {doc.Waktu ? ` · ${formatWaktuIndo(doc.Waktu)}` : ''}
                     </p>
-                    <h3 className="text-sm font-bold text-slate-900 break-words">{docTitle}</h3>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-sm font-bold text-slate-900 break-words">{docTitle}</h3>
+                      {isSample && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                          Uji Coba
+                        </span>
+                      )}
+                    </div>
                     {docNote && (
                       <p className="text-xs text-slate-600 mt-1 break-words">{docNote}</p>
                     )}

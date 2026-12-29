@@ -480,14 +480,44 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
   const [importSaving, setImportSaving] = useState(false);
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
 
+  const msgTimerRef = useRef<number | null>(null);
+
+  function clearMsg() {
+    if (msgTimerRef.current !== null) {
+      window.clearTimeout(msgTimerRef.current);
+      msgTimerRef.current = null;
+    }
+    setMsg('');
+  }
+
+  function scheduleAutoDismiss() {
+    if (msgTimerRef.current !== null) {
+      window.clearTimeout(msgTimerRef.current);
+    }
+    msgTimerRef.current = window.setTimeout(() => {
+      setMsg('');
+      msgTimerRef.current = null;
+    }, 4000);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (msgTimerRef.current !== null) {
+        window.clearTimeout(msgTimerRef.current);
+      }
+    };
+  }, []);
+
   function showSuccess(text: string) {
     setMsgType('success');
     setMsg(text);
+    scheduleAutoDismiss();
   }
 
   function showError(text: string) {
     setMsgType('error');
     setMsg(text);
+    scheduleAutoDismiss();
   }
 
   const identity = useMemo(() => resolveIdentity(pengaturan || {}, scope), [pengaturan, scope]);
@@ -767,9 +797,13 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
     try {
       const hebBulan = analisis?.bulanan.find((b) => b.bulan === bulanSah)?.heb || 0;
       const rekapSiswa = siswaList.map((s) => {
-        const rows = absensiTahun.filter(
-          (r) => String(r.No_Absen) === String(s.No_Absen) && String(r.Bulan) === bulanSah
-        );
+        const rows = absensiTahun.filter((r) => {
+          const rScope = String(r.Target_Scope || '').trim();
+          const rMapel = String(r.Mapel || '').trim();
+          if (rScope && rScope !== scope) return false;
+          if (rMapel && rMapel !== identity.mapel) return false;
+          return String(r.No_Absen) === String(s.No_Absen) && String(r.Bulan) === bulanSah;
+        });
         return {
           No_Absen: s.No_Absen,
           Nama_Siswa: s.Nama_Siswa,
@@ -820,14 +854,35 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
     return s.length >= 10 && /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : s;
   }
 
+  const scopedAbsensiTahun = useMemo(() => {
+    return absensiTahun.filter((r) => {
+      const rScope = String(r.Target_Scope || '').trim();
+      const rMapel = String(r.Mapel || '').trim();
+      if (rScope && rScope !== scope) return false;
+      if (rMapel && rMapel !== identity.mapel) return false;
+      return true;
+    });
+  }, [absensiTahun, scope, identity.mapel]);
+
+  const scopedJadwal = useMemo(() => {
+    return jadwal.filter((j) => {
+      const jScope = String(j.Target_Scope || '').trim();
+      if (jScope && jScope !== scope) return false;
+      return true;
+    });
+  }, [jadwal, scope]);
+
   const rekapSahMap = useMemo(() => {
     const map = new Map<string, RekapBulananRow>();
     rekapSah.forEach((row) => {
       if (String(row.Status_Pengesahan) !== 'Disahkan') return;
+      const rScope = String(row.Target_Scope || '').trim();
+      const rMapel = String(row.Mapel || '').trim();
+      if (rScope && rScope !== scope) return;
+      if (rMapel && rMapel !== identity.mapel) return;
       const key = String(row.Bulan);
       const existing = map.get(key);
-      const exactMatch =
-        String(row.Target_Scope) === scope && String(row.Mapel) === identity.mapel;
+      const exactMatch = rScope === scope && rMapel === identity.mapel;
       if (!existing || exactMatch) {
         map.set(key, row);
       }
@@ -839,13 +894,245 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
   const selectedBulanSah = rekapSahMap.get(bulanSah) || null;
   const totalBulanDisahkan = daftarBulan.filter((b) => rekapSahMap.has(b.ym)).length;
 
+  const scopedRekapRows = useMemo(() => {
+    return siswaList.map((s) => {
+      let totS = 0;
+      let totI = 0;
+      let totA = 0;
+      let totD = 0;
+      const perBulan = daftarBulan.map((b) => {
+        const rows = scopedAbsensiTahun.filter(
+          (r) => String(r.No_Absen) === String(s.No_Absen) && String(r.Bulan) === b.ym
+        );
+        const S = rows.filter((r) => r.Status === 'S').length;
+        const I = rows.filter((r) => r.Status === 'I').length;
+        const A = rows.filter((r) => r.Status === 'A').length;
+        const D = rows.filter((r) => r.Status === 'D').length;
+        totS += S;
+        totI += I;
+        totA += A;
+        totD += D;
+        return { ym: b.ym, label: b.label, S, I, A, D };
+      });
+      return {
+        No_Absen: s.No_Absen,
+        Nama_Siswa: s.Nama_Siswa,
+        perBulan,
+        totS,
+        totI,
+        totA,
+        totD,
+      };
+    });
+  }, [siswaList, daftarBulan, scopedAbsensiTahun]);
+
+  function csvCell(val: string | number | null | undefined) {
+    const s = String(val ?? '');
+    if (/[",\r\n]/.test(s)) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  }
+
+  async function salinRingkasanArsip() {
+    const roleLabel =
+      scope === 'KELAS_5'
+        ? 'Wali Kelas 5'
+        : scope === 'MAPEL_AGAMA'
+        ? 'Guru Mapel Agama'
+        : 'Guru Mapel Bahasa Bali';
+    const statusBulan = selectedBulanSah
+      ? `Disahkan ✓ — ${selectedBulanSah.Nama_Kepsek || pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah'} (${formatTanggalSah(selectedBulanSah.Tanggal_Pengesahan)})${selectedBulanSah.Catatan_Kepsek ? ` | Catatan: ${selectedBulanSah.Catatan_Kepsek}` : ''}`
+      : 'Draft / Menunggu Pengesahan Kepala Sekolah';
+
+    const lines: string[] = [
+      'ARSIP DIGITAL ABSENSI & KALDIK — SD NEGERI 1 DAUH WARU',
+      `Tahun Ajaran: ${tahunAjaran} | Semester: ${semester}`,
+      `Target_Scope: ${scope} | Mapel: ${identity.mapel}`,
+      `Guru (${roleLabel}): ${identity.namaGuru} (${identity.idLabel}: ${identity.nomor})`,
+      `Kepala Sekolah: ${pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah'} (NIP. ${pengaturan?.NIP_KEPSEK || '-'})`,
+      `Status Pengesahan Bulan ${selectedBulanInfo?.label || bulanSah} (${bulanSah}): ${statusBulan}`,
+      `Total Bulan Disahkan: ${totalBulanDisahkan} / ${daftarBulan.length}`,
+      '',
+      '--- RINGKASAN HEB / HES / ESTIMASI JP ---',
+      analisis
+        ? `JP/Minggu: ${analisis.totalJpMinggu} | Total HES: ${analisis.totalHes} | Total HEB: ${analisis.totalHeb} | Estimasi JP: ${analisis.totalEstimasiJp} | Penanda Kaldik: ${kaldik.length} tanggal`
+        : `Data analisis HEB/HES belum termuat | Penanda Kaldik: ${kaldik.length} tanggal`,
+      '',
+      '--- RINGKASAN JADWAL PELAJARAN ---',
+      ...(scopedJadwal.length > 0
+        ? scopedJadwal.map(
+            (j) =>
+              `- ${j.Hari} | Jam ${j.Jam_Ke} (${j.Jam_Mulai}-${j.Jam_Selesai}) | ${j.Mapel}`
+          )
+        : ['- Belum ada jadwal tercatat untuk scope ini.']),
+      '',
+      '--- REKAP ABSENSI AKHIR TAHUN (TOTAL S/I/A) ---',
+      ...scopedRekapRows.map((row) => {
+        const bln = row.perBulan.find((x) => x.ym === bulanSah);
+        const infoBulan = bln ? ` | ${bln.label}: ${bln.S}/${bln.I}/${bln.A}` : '';
+        return `${row.No_Absen}. ${row.Nama_Siswa} — Total S/I/A: ${row.totS}/${row.totI}/${row.totA}${infoBulan}`;
+      }),
+    ];
+
+    const text = lines.join('\n');
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showSuccess(
+        `Ringkasan arsip digital (${scope} • ${identity.mapel} • ${tahunAjaran}) berhasil disalin ke clipboard.`
+      );
+    } catch {
+      showError('Gagal menyalin ringkasan arsip ke clipboard.');
+    }
+  }
+
+  function unduhCsvRekapKaldik() {
+    try {
+      const rows: Array<Array<string | number>> = [];
+      rows.push(['METADATA ARSIP DIGITAL']);
+      rows.push(['Tahun_Ajaran', tahunAjaran]);
+      rows.push(['Semester', semester]);
+      rows.push(['Target_Scope', scope]);
+      rows.push(['Mapel', identity.mapel]);
+      rows.push(['Nama_Guru', identity.namaGuru]);
+      rows.push([identity.idLabel, identity.nomor]);
+      rows.push(['Nama_Kepsek', String(pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah')]);
+      rows.push(['NIP_Kepsek', String(pengaturan?.NIP_KEPSEK || '-')]);
+      rows.push(['Bulan_Dipilih', `${selectedBulanInfo?.label || bulanSah} (${bulanSah})`]);
+      rows.push([
+        'Status_Pengesahan_Bulan',
+        selectedBulanSah
+          ? `Disahkan (${selectedBulanSah.Nama_Kepsek || pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah'} - ${formatTanggalSah(selectedBulanSah.Tanggal_Pengesahan)})`
+          : 'Draft / Menunggu Pengesahan Kepsek',
+      ]);
+      rows.push(['Catatan_Kepsek_Bulan', selectedBulanSah?.Catatan_Kepsek || '']);
+      rows.push([]);
+
+      rows.push(['REKAP ABSENSI AKHIR TAHUN PER SISWA (S/I/A)']);
+      rows.push([
+        'No_Absen',
+        'Nama_Siswa',
+        ...daftarBulan.map((b) => `${b.label}_${b.ym}`),
+        'Total_S',
+        'Total_I',
+        'Total_A',
+        'Total_S_I_A',
+      ]);
+      scopedRekapRows.forEach((row) => {
+        rows.push([
+          row.No_Absen,
+          row.Nama_Siswa,
+          ...row.perBulan.map((b) => (b.S + b.I + b.A > 0 ? `${b.S}/${b.I}/${b.A}` : '-')),
+          row.totS,
+          row.totI,
+          row.totA,
+          `${row.totS}/${row.totI}/${row.totA}`,
+        ]);
+      });
+      rows.push([]);
+
+      rows.push(['RINGKASAN HEB HES DAN ESTIMASI JP']);
+      rows.push(['JP_Per_Minggu', analisis?.totalJpMinggu ?? 0]);
+      rows.push(['Total_HES', analisis?.totalHes ?? 0]);
+      rows.push(['Total_HEB', analisis?.totalHeb ?? 0]);
+      rows.push(['Total_Estimasi_JP', analisis?.totalEstimasiJp ?? 0]);
+      rows.push(['Penanda_Kaldik_Tersimpan', kaldik.length]);
+      rows.push(['Bulan', 'Label', 'Semester', 'HES', 'HEB', 'Estimasi_JP']);
+      if (analisis?.bulanan?.length) {
+        analisis.bulanan.forEach((b) => {
+          rows.push([b.bulan, b.label, b.semester, b.hes, b.heb, b.estimasiJp]);
+        });
+      }
+      rows.push([]);
+
+      rows.push(['JADWAL PELAJARAN']);
+      rows.push([
+        'Hari',
+        'Jam_Ke',
+        'Jam_Mulai',
+        'Jam_Selesai',
+        'Mapel',
+        'Target_Scope',
+        'Nama_Guru',
+        identity.idLabel,
+      ]);
+      scopedJadwal.forEach((j) => {
+        rows.push([
+          j.Hari,
+          j.Jam_Ke,
+          j.Jam_Mulai,
+          j.Jam_Selesai,
+          j.Mapel,
+          scope,
+          identity.namaGuru,
+          identity.nomor,
+        ]);
+      });
+      rows.push([]);
+
+      rows.push(['STATUS PENGESAHAN BULANAN']);
+      rows.push([
+        'Bulan',
+        'Label',
+        'Semester',
+        'Status',
+        'Nama_Kepsek',
+        'Tanggal_Pengesahan',
+        'Catatan_Kepsek',
+      ]);
+      daftarBulan.forEach((b) => {
+        const sah = rekapSahMap.get(b.ym);
+        rows.push([
+          b.ym,
+          b.label,
+          b.sem,
+          sah ? 'Disahkan' : 'Draft / Menunggu',
+          sah?.Nama_Kepsek || '',
+          sah ? formatTanggalSah(sah.Tanggal_Pengesahan) : '',
+          sah?.Catatan_Kepsek || '',
+        ]);
+      });
+
+      const csvContent =
+        '\uFEFF' + rows.map((line) => line.map(csvCell).join(',')).join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeTA = tahunAjaran.replace(/[^0-9a-zA-Z-_]/g, '_');
+      a.href = url;
+      a.download = `Arsip_Absensi_Kaldik_${scope}_${identity.mapel}_${safeTA}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showSuccess(`File CSV arsip digital (${scope} • ${identity.mapel}) berhasil diunduh.`);
+    } catch (e: any) {
+      showError(e?.message || 'Gagal mengunduh file CSV arsip.');
+    }
+  }
+
   return (
     <div className="space-y-4">
       <style>{`
+        .print-only { display: none; }
         @media print {
           @page { size: A4 landscape; margin: 10mm; }
           .no-print { display: none !important; }
-          .print-area { width: 100%; font-size: 10px; }
+          .print-only { display: block !important; }
+          .print-area { width: 100%; font-size: 10px; border: none !important; padding: 0 !important; }
+          .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
           table { border-collapse: collapse; width: 100%; }
           th, td { border: 1px solid #334155; padding: 3px 4px; }
         }
@@ -868,7 +1155,8 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-800">
-              Periode Aktif: {tahunAjaran} • {semester}
+              Periode Aktif: {tahunAjaran} • {semester} •{' '}
+              {scope === 'KELAS_5' ? scope : `${scope} (${identity.mapel})`}
             </span>
             <button
               type="button"
@@ -1043,13 +1331,21 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
 
       {msg && (
         <div
-          className={`no-print rounded-lg border px-3 py-2 text-xs ${
+          className={`no-print flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
             msgType === 'error'
               ? 'border-rose-200 bg-rose-50 text-rose-800'
               : 'border-emerald-200 bg-emerald-50 text-emerald-800'
           }`}
         >
-          {msg}
+          <span>{msg}</span>
+          <button
+            type="button"
+            onClick={clearMsg}
+            aria-label="Tutup pesan"
+            className="shrink-0 rounded px-1 font-semibold leading-none opacity-70 hover:opacity-100"
+          >
+            ×
+          </button>
         </div>
       )}
       {loading && <div className="no-print text-xs text-slate-500">Memproses...</div>}
@@ -1156,7 +1452,69 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
               Rekapitulasi Absensi Siswa Akhir Tahun (A4 Lanskap)
             </div>
             <div className="text-xs text-slate-600">
-              SD Negeri 1 Dauh Waru • Tahun Ajaran {tahunAjaran} • {identity.mapel} ({identity.namaGuru})
+              SD Negeri 1 Dauh Waru • Tahun Ajaran {tahunAjaran} • {semester} •{' '}
+              {scope === 'KELAS_5' ? scope : `${scope} • ${identity.mapel}`} ({identity.namaGuru} •{' '}
+              {identity.idLabel}: {identity.nomor})
+            </div>
+          </div>
+
+          <div className="no-print space-y-2 rounded-lg border border-indigo-200 bg-indigo-50/45 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-indigo-900">
+                Arsip Digital & Cetak (Opsional)
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
+                  {tahunAjaran}
+                </span>
+                <span className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
+                  {semester}
+                </span>
+                <span className="rounded border border-indigo-200 bg-white px-2 py-0.5 font-medium text-indigo-800">
+                  {scope}
+                </span>
+                {scope !== 'KELAS_5' && (
+                  <span className="rounded border border-sky-200 bg-white px-2 py-0.5 font-medium text-sky-800">
+                    {identity.mapel}
+                  </span>
+                )}
+                <span className="rounded border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
+                  {identity.idLabel}: {identity.nomor}
+                </span>
+                <span
+                  className={`rounded border px-2 py-0.5 font-medium ${
+                    selectedBulanSah
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-300 bg-amber-50 text-amber-800'
+                  }`}
+                >
+                  {selectedBulanInfo?.label || bulanSah}:{' '}
+                  {selectedBulanSah ? 'Disahkan ✓' : 'Draft / Menunggu'}
+                </span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={salinRingkasanArsip}
+                className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-50"
+              >
+                Salin Ringkasan Arsip
+              </button>
+              <button
+                type="button"
+                onClick={unduhCsvRekapKaldik}
+                className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+              >
+                Unduh CSV Rekap & Kaldik
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-900"
+              >
+                Cetak A4 Lanskap
+              </button>
             </div>
           </div>
 
@@ -1199,44 +1557,41 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
               })}
             </div>
 
-            {selectedBulanSah ? (
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-[11px] text-emerald-900">
-                <span className="font-semibold">
-                  {selectedBulanInfo?.label || bulanSah} ({bulanSah}): Disahkan ✓
-                </span>{' '}
-                • Oleh: {selectedBulanSah.Nama_Kepsek || pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah'} •
-                Tanggal: {formatTanggalSah(selectedBulanSah.Tanggal_Pengesahan)}
-                {selectedBulanSah.Catatan_Kepsek
-                  ? ` • Catatan: "${selectedBulanSah.Catatan_Kepsek}"`
-                  : ''}
-              </div>
-            ) : (
-              <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-900">
-                <span className="font-semibold">
-                  {selectedBulanInfo?.label || bulanSah} ({bulanSah}): Draft / Menunggu Pengesahan
-                  Kepsek
-                </span>
-                {mode === 'guru'
-                  ? ' • Pengesahan resmi dilakukan di Ruang Supervisi Kepala Sekolah.'
-                  : ''}
-              </div>
-            )}
+            {mode === 'supervisi' ? (
+              <>
+                {selectedBulanSah ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-[11px] text-emerald-900">
+                    <span className="font-semibold">
+                      {selectedBulanInfo?.label || bulanSah} ({bulanSah}): Disahkan ✓
+                    </span>{' '}
+                    • Oleh:{' '}
+                    {selectedBulanSah.Nama_Kepsek || pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah'} •
+                    Tanggal: {formatTanggalSah(selectedBulanSah.Tanggal_Pengesahan)}
+                    {selectedBulanSah.Catatan_Kepsek
+                      ? ` • Catatan: "${selectedBulanSah.Catatan_Kepsek}"`
+                      : ''}
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-900">
+                    <span className="font-semibold">
+                      {selectedBulanInfo?.label || bulanSah} ({bulanSah}): Draft / Menunggu
+                      Pengesahan Kepsek
+                    </span>
+                  </div>
+                )}
 
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-2">
-              <select
-                value={bulanSah}
-                onChange={(e) => setBulanSah(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
-              >
-                {daftarBulan.map((b) => (
-                  <option key={b.ym} value={b.ym}>
-                    {b.label} ({b.ym})
-                  </option>
-                ))}
-              </select>
-
-              {mode === 'supervisi' ? (
-                <>
+                <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-2">
+                  <select
+                    value={bulanSah}
+                    onChange={(e) => setBulanSah(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+                  >
+                    {daftarBulan.map((b) => (
+                      <option key={b.ym} value={b.ym}>
+                        {b.label} ({b.ym})
+                      </option>
+                    ))}
+                  </select>
                   <input
                     value={catatanKepsek}
                     onChange={(e) => setCatatanKepsek(e.target.value)}
@@ -1251,32 +1606,52 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
                   >
                     Sahkan Bulan Ini
                   </button>
-                </>
-              ) : (
-                <div className="flex min-w-[220px] flex-1 flex-wrap items-center gap-2">
-                  <span
-                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                      selectedBulanSah
-                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                        : 'border-amber-300 bg-amber-50 text-amber-800'
-                    }`}
-                  >
-                    {selectedBulanSah ? 'Disahkan ✓' : 'Menunggu Pengesahan Kepsek'}
-                  </span>
-                  <span className="text-[11px] text-slate-500">
-                    Pengesahan resmi dilakukan di Ruang Supervisi Kepala Sekolah.
-                  </span>
                 </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-900"
-              >
-                Cetak A4 Lanskap
-              </button>
-            </div>
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-2">
+                <select
+                  value={bulanSah}
+                  onChange={(e) => setBulanSah(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+                >
+                  {daftarBulan.map((b) => (
+                    <option key={b.ym} value={b.ym}>
+                      {b.label} ({b.ym})
+                    </option>
+                  ))}
+                </select>
+                <div
+                  className={`min-w-[220px] flex-1 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                    selectedBulanSah
+                      ? 'border-emerald-200 bg-emerald-50/80 text-emerald-900'
+                      : 'border-amber-200 bg-amber-50/70 text-amber-900'
+                  }`}
+                >
+                  {selectedBulanSah ? (
+                    <>
+                      <span className="font-semibold">
+                        {selectedBulanInfo?.label || bulanSah} ({bulanSah}): Disahkan ✓
+                      </span>{' '}
+                      • Oleh:{' '}
+                      {selectedBulanSah.Nama_Kepsek || pengaturan?.NAMA_KEPSEK || 'Kepala Sekolah'}{' '}
+                      • Tanggal: {formatTanggalSah(selectedBulanSah.Tanggal_Pengesahan)}
+                      {selectedBulanSah.Catatan_Kepsek
+                        ? ` • Catatan: "${selectedBulanSah.Catatan_Kepsek}"`
+                        : ''}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold">
+                        {selectedBulanInfo?.label || bulanSah} ({bulanSah}): Draft / Menunggu
+                        Pengesahan Kepsek
+                      </span>{' '}
+                      • Pengesahan resmi dilakukan di Ruang Supervisi Kepala Sekolah.
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="overflow-x-auto">
@@ -1294,53 +1669,71 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
                 </tr>
               </thead>
               <tbody>
-                {siswaList.map((s, idx) => {
-                  let totS = 0,
-                    totI = 0,
-                    totA = 0;
-                  return (
-                    <tr
-                      key={String(s.No_Absen)}
-                      className={`border-t border-slate-200 transition-colors hover:bg-sky-100/50 ${
-                        idx % 2 === 0 ? 'bg-white' : 'bg-sky-50/55'
-                      }`}
-                    >
-                      <td className="p-1.5 text-slate-700">{s.No_Absen}</td>
-                      <td className="p-1.5 whitespace-nowrap font-medium text-slate-800">
-                        {s.Nama_Siswa}
-                      </td>
-                      {daftarBulan.map((b) => {
-                        const rows = absensiTahun.filter(
-                          (r) =>
-                            String(r.No_Absen) === String(s.No_Absen) && String(r.Bulan) === b.ym
-                        );
-                        const S = rows.filter((r) => r.Status === 'S').length;
-                        const I = rows.filter((r) => r.Status === 'I').length;
-                        const A = rows.filter((r) => r.Status === 'A').length;
-                        totS += S;
-                        totI += I;
-                        totA += A;
-                        const sah = rekapSah.find(
-                          (x) => String(x.Bulan) === b.ym && String(x.Status_Pengesahan) === 'Disahkan'
-                        );
-                        return (
-                          <td key={b.ym} className="p-1.5 text-center">
-                            {S + I + A > 0 ? `${S}/${I}/${A}` : '-'}
-                            {sah ? <span className="ml-0.5 text-emerald-700">✓</span> : null}
-                          </td>
-                        );
-                      })}
-                      <td className="p-1.5 text-center font-medium">
-                        {totS}/{totI}/{totA}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {scopedRekapRows.map((row, idx) => (
+                  <tr
+                    key={String(row.No_Absen)}
+                    className={`border-t border-slate-200 transition-colors hover:bg-sky-100/50 ${
+                      idx % 2 === 0 ? 'bg-white' : 'bg-sky-50/55'
+                    }`}
+                  >
+                    <td className="p-1.5 text-slate-700">{row.No_Absen}</td>
+                    <td className="p-1.5 whitespace-nowrap font-medium text-slate-800">
+                      {row.Nama_Siswa}
+                    </td>
+                    {row.perBulan.map((b) => {
+                      const sah = rekapSahMap.has(b.ym);
+                      return (
+                        <td key={b.ym} className="p-1.5 text-center">
+                          {b.S + b.I + b.A > 0 ? `${b.S}/${b.I}/${b.A}` : '-'}
+                          {sah ? <span className="ml-0.5 text-emerald-700">✓</span> : null}
+                        </td>
+                      );
+                    })}
+                    <td className="p-1.5 text-center font-medium">
+                      {row.totS}/{row.totI}/{row.totA}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
 
-          <div className="rounded border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-[11px] text-slate-700">
+          <div className="print-only print-avoid-break grid grid-cols-2 gap-3 pt-1 text-[10px]">
+            <div className="rounded border border-slate-300 p-2">
+              <div className="mb-1 font-semibold uppercase">
+                Ringkasan Kaldik & HEB/HES ({tahunAjaran})
+              </div>
+              {analisis ? (
+                <div>
+                  JP/Minggu: <strong>{analisis.totalJpMinggu}</strong> • Total HES:{' '}
+                  <strong>{analisis.totalHes}</strong> • Total HEB:{' '}
+                  <strong>{analisis.totalHeb}</strong> • Estimasi JP:{' '}
+                  <strong>{analisis.totalEstimasiJp}</strong> • Penanda Kaldik:{' '}
+                  <strong>{kaldik.length}</strong> tanggal
+                </div>
+              ) : (
+                <div>Penanda Kaldik tersimpan: {kaldik.length} tanggal</div>
+              )}
+            </div>
+            <div className="rounded border border-slate-300 p-2">
+              <div className="mb-1 font-semibold uppercase">
+                Ringkasan Jadwal Pelajaran ({scope === 'KELAS_5' ? scope : `${scope} • ${identity.mapel}`})
+              </div>
+              {scopedJadwal.length > 0 ? (
+                <div>
+                  {scopedJadwal
+                    .slice(0, 12)
+                    .map((j) => `${j.Hari} J${j.Jam_Ke} (${j.Jam_Mulai}-${j.Jam_Selesai}) ${j.Mapel}`)
+                    .join(' • ')}
+                  {scopedJadwal.length > 12 ? ` (+${scopedJadwal.length - 12} sesi lain)` : ''}
+                </div>
+              ) : (
+                <div>Belum ada jadwal tercatat untuk scope ini.</div>
+              )}
+            </div>
+          </div>
+
+          <div className="print-avoid-break rounded border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-[11px] text-slate-700">
             <span className="font-semibold">
               Status Pengesahan Bulan {selectedBulanInfo?.label || bulanSah} ({bulanSah}):
             </span>{' '}
@@ -1357,7 +1750,7 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-6 pt-4 text-xs">
+          <div className="print-avoid-break grid grid-cols-2 gap-6 pt-4 text-xs">
             <div className="text-center">
               <div>Mengetahui, Kepala Sekolah</div>
               <div className="h-14" />
@@ -1374,6 +1767,26 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
                 {identity.idLabel}. {identity.nomor}
               </div>
             </div>
+          </div>
+
+          <div className="no-print rounded-lg border border-sky-200 bg-sky-50/60 px-3 py-2 text-[11px] text-sky-900">
+            <span className="font-semibold">Kesiapan Naik Kelas (Arsip Digital):</span> Riwayat
+            absensi, jadwal, kaldik, dan pengesahan tersimpan per{' '}
+            <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px]">
+              Tahun_Ajaran
+            </code>{' '}
+            &amp;{' '}
+            <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px]">
+              Target_Scope
+            </code>{' '}
+            di Google Sheets. Di akhir tahun ajaran, cukup duplikat{' '}
+            <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px]">
+              01_Master_Data_&amp;_Raport
+            </code>{' '}
+            ke folder arsip Google Drive (opsional cetak PDF/fisik jika diminta) sebelum mengganti
+            daftar{' '}
+            <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px]">Siswa</code>{' '}
+            untuk angkatan baru.
           </div>
         </div>
       )}
@@ -1435,7 +1848,7 @@ export const PortalAbsensiKaldikTab: React.FC<Props> = ({
                 </tr>
               </thead>
               <tbody>
-                {jadwal.map((j, i) => (
+                {scopedJadwal.map((j, i) => (
                   <tr
                     key={j.ID_Jadwal || i}
                     className={`border-t border-slate-200 transition-colors hover:bg-sky-100/50 ${
