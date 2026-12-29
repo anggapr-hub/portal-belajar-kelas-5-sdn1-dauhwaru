@@ -793,7 +793,7 @@ export const SupervisiView: React.FC<SupervisiViewProps> = ({ pengaturan, siswa 
           }`}
         >
           <CalendarDays className="w-3.5 h-3.5" />
-          <span>Absensi &amp; Kaldik</span>
+          <span>Absensi, Kaldik &amp; Jadwal</span>
         </button>
       </div>
 
