@@ -8,6 +8,7 @@ import {
   PenTool,
   RefreshCw,
   RotateCcw,
+  RotateCw,
   Star,
   Trash2,
   Type,
@@ -30,6 +31,8 @@ import {
 import { HasilGasingItem } from '../../types';
 import { DriveImage } from '../DriveImage';
 
+type RotationDeg = 0 | 90 | 180 | 270;
+
 interface GasingAnnotationModalProps {
   item: HasilGasingItem;
   saving: boolean;
@@ -42,6 +45,7 @@ interface GasingAnnotationModalProps {
     fileName: string;
     mimeType: string;
     localPreviewDataUrl?: string;
+    rotationDeg?: RotationDeg;
   }) => Promise<void>;
 }
 
@@ -172,6 +176,181 @@ const MIN_ZOOM = 100;
 const MAX_ZOOM = 250;
 const ZOOM_STEP = 25;
 
+interface StageLayout {
+  yHeader: number;
+  headerHeight: number;
+  yImg: number;
+  imgHeight: number;
+}
+
+interface StoredPhotoRotation {
+  siswa: RotationDeg;
+  koreksi: RotationDeg;
+}
+
+function normalizeRotationDeg(value: unknown): RotationDeg {
+  const num = Number(value);
+  if (num === 90 || num === 180 || num === 270) return num;
+  if (num === -90) return 270;
+  return 0;
+}
+
+function getPhotoRotationStorageKey(itemId: string | undefined): string {
+  const clean = String(itemId || '').trim();
+  return clean ? `gasing_photo_rot_v1:${clean}` : '';
+}
+
+function loadStoredPhotoRotation(itemId: string | undefined): StoredPhotoRotation {
+  const key = getPhotoRotationStorageKey(itemId);
+  if (!key) return { siswa: 0, koreksi: 0 };
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return { siswa: 0, koreksi: 0 };
+    const parsed = JSON.parse(raw);
+    if (typeof parsed === 'number') {
+      return { siswa: normalizeRotationDeg(parsed), koreksi: 0 };
+    }
+    if (parsed && typeof parsed === 'object') {
+      return {
+        siswa: normalizeRotationDeg((parsed as { siswa?: unknown }).siswa),
+        koreksi: normalizeRotationDeg((parsed as { koreksi?: unknown }).koreksi),
+      };
+    }
+  } catch {
+    // Fallback aman untuk data lama/rusak
+  }
+  return { siswa: 0, koreksi: 0 };
+}
+
+function saveStoredPhotoRotation(
+  itemId: string | undefined,
+  next: StoredPhotoRotation
+): void {
+  const key = getPhotoRotationStorageKey(itemId);
+  if (!key) return;
+  try {
+    if (next.siswa === 0 && next.koreksi === 0) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, JSON.stringify(next));
+    }
+  } catch {
+    // Abaikan jika storage penuh / diblokir
+  }
+}
+
+function computeStageGeometry(
+  photoCount: number,
+  sheetDims: Record<number, { width: number; height: number }>,
+  rotationDeg: RotationDeg
+): { totalHeight: number; layouts: StageLayout[] } {
+  if (photoCount === 0) {
+    return {
+      totalHeight: 900,
+      layouts: [],
+    };
+  }
+
+  const isQuarterTurn = rotationDeg === 90 || rotationDeg === 270;
+  const isMulti = photoCount > 1;
+  const headerH = isMulti ? SHEET_HEADER_HEIGHT : 0;
+  const rawLayouts: Array<{ headerHeight: number; imgHeight: number }> = Array.from(
+    { length: photoCount },
+    (_, idx) => {
+      const dim = sheetDims[idx];
+      let ratio = 0.75;
+      if (dim && dim.width > 0 && dim.height > 0) {
+        const effW = isQuarterTurn ? dim.height : dim.width;
+        const effH = isQuarterTurn ? dim.width : dim.height;
+        ratio = effH / Math.max(1, effW);
+      }
+      const imgHeight = Math.max(360, Math.min(3400, Math.round(CANVAS_WIDTH * ratio)));
+      return { headerHeight: headerH, imgHeight };
+    }
+  );
+
+  const fixedOverhead = rawLayouts.reduce(
+    (acc, l, idx) => acc + l.headerHeight + (idx < rawLayouts.length - 1 ? SHEET_GAP : 0),
+    0
+  );
+  const totalRawImgH = rawLayouts.reduce((acc, l) => acc + l.imgHeight, 0);
+  const maxImgBudget = Math.max(600, MAX_STAGE_HEIGHT - fixedOverhead);
+  const scaleFactor = totalRawImgH > maxImgBudget ? maxImgBudget / totalRawImgH : 1;
+
+  let curY = 0;
+  const layouts = rawLayouts.map((l, idx) => {
+    const scaledImgH = Math.max(240, Math.round(l.imgHeight * scaleFactor));
+    const yHeader = curY;
+    const yImg = curY + l.headerHeight;
+    curY = yImg + scaledImgH + (idx < rawLayouts.length - 1 ? SHEET_GAP : 0);
+    return {
+      yHeader,
+      headerHeight: l.headerHeight,
+      yImg,
+      imgHeight: scaledImgH,
+    };
+  });
+
+  return {
+    totalHeight: Math.max(700, curY),
+    layouts,
+  };
+}
+
+function rotatePointAroundCenter(
+  nx: number,
+  ny: number,
+  deltaDeg: RotationDeg
+): { x: number; y: number } {
+  if (deltaDeg === 90) return { x: 1 - ny, y: nx };
+  if (deltaDeg === 270) return { x: ny, y: 1 - nx };
+  if (deltaDeg === 180) return { x: 1 - nx, y: 1 - ny };
+  return { x: nx, y: ny };
+}
+
+function rotateBadgesForLayouts(
+  badges: TextBadgeItem[],
+  deltaDeg: RotationDeg,
+  oldLayouts: StageLayout[],
+  oldTotalH: number,
+  newLayouts: StageLayout[],
+  newTotalH: number
+): TextBadgeItem[] {
+  if (deltaDeg === 0 || badges.length === 0) return badges;
+  if (oldLayouts.length === 0 || newLayouts.length === 0) {
+    return badges.map((b) => {
+      const p = rotatePointAroundCenter(b.x, b.y, deltaDeg);
+      return {
+        ...b,
+        x: Math.max(0.05, Math.min(0.95, p.x)),
+        y: Math.max(0.03, Math.min(0.97, p.y)),
+      };
+    });
+  }
+  return badges.map((b) => {
+    const oldYPx = b.y * oldTotalH;
+    let sheetIdx = oldLayouts.findIndex(
+      (l) => oldYPx >= l.yHeader && oldYPx <= l.yImg + l.imgHeight + SHEET_GAP / 2
+    );
+    if (sheetIdx < 0) {
+      sheetIdx = oldYPx < oldLayouts[0].yHeader ? 0 : oldLayouts.length - 1;
+    }
+    const oldL = oldLayouts[sheetIdx];
+    const newL = newLayouts[Math.min(sheetIdx, newLayouts.length - 1)];
+    if (!oldL || !newL || oldL.imgHeight <= 0 || newL.imgHeight <= 0) return b;
+
+    const localX = b.x;
+    const localY = Math.max(0, Math.min(1, (oldYPx - oldL.yImg) / oldL.imgHeight));
+    const rotated = rotatePointAroundCenter(localX, localY, deltaDeg);
+    const nextYPx = newL.yImg + rotated.y * newL.imgHeight;
+    return {
+      ...b,
+      x: Math.max(0.05, Math.min(0.95, rotated.x)),
+      y: Math.max(0.03, Math.min(0.97, nextYPx / Math.max(1, newTotalH))),
+    };
+  });
+}
+
 const COLOR_SWATCHES = [
   { name: 'Merah', value: '#DC2626' },
   { name: 'Biru', value: '#2563EB' },
@@ -191,6 +370,8 @@ interface SheetStageBgProps {
   reloadTick: number;
   alt: string;
   style: React.CSSProperties;
+  rotationDeg: RotationDeg;
+  boxHeightRatio: number;
   onDimensions: (w: number, h: number) => void;
   onReloadRequest: () => void;
 }
@@ -200,6 +381,8 @@ const SheetStageBg: React.FC<SheetStageBgProps> = ({
   reloadTick,
   alt,
   style,
+  rotationDeg,
+  boxHeightRatio,
   onDimensions,
   onReloadRequest,
 }) => {
@@ -251,29 +434,55 @@ const SheetStageBg: React.FC<SheetStageBgProps> = ({
     );
   }
 
+  const isQuarterTurn = rotationDeg === 90 || rotationDeg === 270;
+  const safeRatio = Math.max(0.05, boxHeightRatio);
+  const rotatedImgStyle: React.CSSProperties = isQuarterTurn
+    ? {
+        width: `${safeRatio * 100}%`,
+        height: `${(1 / safeRatio) * 100}%`,
+        maxWidth: 'none',
+        maxHeight: 'none',
+        flexShrink: 0,
+        transform: `rotate(${rotationDeg}deg)`,
+        transformOrigin: 'center center',
+        objectFit: 'contain',
+      }
+    : {
+        width: '100%',
+        height: '100%',
+        transform: rotationDeg === 180 ? 'rotate(180deg)' : undefined,
+        transformOrigin: 'center center',
+        objectFit: 'contain',
+      };
+
   return (
-    <img
-      key={`${currentUrl}-${reloadTick}`}
-      src={currentUrl}
-      alt={alt}
-      referrerPolicy="no-referrer"
+    <div
       style={style}
-      onLoad={(e) => {
-        setAllFailed(false);
-        const img = e.currentTarget;
-        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-          onDimensions(img.naturalWidth, img.naturalHeight);
-        }
-      }}
-      onError={() => {
-        if (candidateIdx < candidates.length - 1) {
-          setCandidateIdx((i) => i + 1);
-        } else {
-          setAllFailed(true);
-        }
-      }}
-      className="absolute inset-x-0 w-full object-contain pointer-events-none select-none bg-white"
-    />
+      className="absolute inset-x-0 flex items-center justify-center overflow-hidden bg-white pointer-events-none select-none"
+    >
+      <img
+        key={`${currentUrl}-${reloadTick}`}
+        src={currentUrl}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        style={rotatedImgStyle}
+        onLoad={(e) => {
+          setAllFailed(false);
+          const img = e.currentTarget;
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            onDimensions(img.naturalWidth, img.naturalHeight);
+          }
+        }}
+        onError={() => {
+          if (candidateIdx < candidates.length - 1) {
+            setCandidateIdx((i) => i + 1);
+          } else {
+            setAllFailed(true);
+          }
+        }}
+        className="pointer-events-none select-none bg-white"
+      />
+    </div>
   );
 };
 
@@ -325,11 +534,21 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
   const [bgSourceMode, setBgSourceMode] = useState<'siswa' | 'koreksi'>(
     studentPhotos.length > 0 ? 'siswa' : existingKoreksiList.length > 0 ? 'koreksi' : 'siswa'
   );
+  const [storedRotations, setStoredRotations] = useState<StoredPhotoRotation>(() =>
+    loadStoredPhotoRotation(item.ID_Gasing)
+  );
+  const [localRotationDeg, setLocalRotationDeg] = useState<RotationDeg>(0);
   const [reloadTick, setReloadTick] = useState(0);
   const [localBgUrl, setLocalBgUrl] = useState<string | null>(null);
   const [manualUploadFile, setManualUploadFile] = useState<File | null>(null);
   const [sheetDims, setSheetDims] = useState<Record<number, { width: number; height: number }>>({});
   const [corsBgImages, setCorsBgImages] = useState<Record<number, HTMLImageElement | null>>({});
+
+  const rotationDeg: RotationDeg = localBgUrl
+    ? localRotationDeg
+    : bgSourceMode === 'koreksi'
+    ? storedRotations.koreksi
+    : storedRotations.siswa;
 
   const activePhotoUrls = useMemo(() => {
     if (localBgUrl) return [localBgUrl];
@@ -348,50 +567,10 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     [existingKoreksiList]
   );
 
-  const stageGeometry = useMemo(() => {
-    if (activePhotoUrls.length === 0) {
-      return {
-        totalHeight: 900,
-        layouts: [] as Array<{ yHeader: number; headerHeight: number; yImg: number; imgHeight: number }>,
-      };
-    }
-
-    const isMulti = activePhotoUrls.length > 1;
-    const headerH = isMulti ? SHEET_HEADER_HEIGHT : 0;
-    const rawLayouts: Array<{ headerHeight: number; imgHeight: number }> = activePhotoUrls.map((_, idx) => {
-      const dim = sheetDims[idx];
-      const ratio = dim && dim.width > 0 && dim.height > 0 ? dim.height / dim.width : 0.75;
-      const imgHeight = Math.max(360, Math.min(3400, Math.round(CANVAS_WIDTH * ratio)));
-      return { headerHeight: headerH, imgHeight };
-    });
-
-    const fixedOverhead = rawLayouts.reduce(
-      (acc, l, idx) => acc + l.headerHeight + (idx < rawLayouts.length - 1 ? SHEET_GAP : 0),
-      0
-    );
-    const totalRawImgH = rawLayouts.reduce((acc, l) => acc + l.imgHeight, 0);
-    const maxImgBudget = Math.max(600, MAX_STAGE_HEIGHT - fixedOverhead);
-    const scaleFactor = totalRawImgH > maxImgBudget ? maxImgBudget / totalRawImgH : 1;
-
-    let curY = 0;
-    const layouts = rawLayouts.map((l, idx) => {
-      const scaledImgH = Math.max(240, Math.round(l.imgHeight * scaleFactor));
-      const yHeader = curY;
-      const yImg = curY + l.headerHeight;
-      curY = yImg + scaledImgH + (idx < rawLayouts.length - 1 ? SHEET_GAP : 0);
-      return {
-        yHeader,
-        headerHeight: l.headerHeight,
-        yImg,
-        imgHeight: scaledImgH,
-      };
-    });
-
-    return {
-      totalHeight: Math.max(700, curY),
-      layouts,
-    };
-  }, [activePhotoUrls, sheetDims]);
+  const stageGeometry = useMemo(
+    () => computeStageGeometry(activePhotoUrls.length, sheetDims, rotationDeg),
+    [activePhotoUrls.length, sheetDims, rotationDeg]
+  );
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageViewportRef = useRef<HTMLDivElement>(null);
@@ -429,10 +608,20 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     hasStrokesRef.current = hasStrokes;
   }, [hasStrokes]);
 
+  const prevRotationRef = useRef<RotationDeg>(rotationDeg);
+  const prevBgSourceModeRef = useRef<'siswa' | 'koreksi' | 'local'>(
+    localBgUrl ? 'local' : bgSourceMode
+  );
+  const prevLayoutsRef = useRef<StageLayout[]>(stageGeometry.layouts);
+  const prevTotalHeightRef = useRef<number>(stageGeometry.totalHeight);
+
   useEffect(() => {
-    setBgSourceMode(
-      studentPhotos.length > 0 ? 'siswa' : existingKoreksiList.length > 0 ? 'koreksi' : 'siswa'
-    );
+    const nextMode: 'siswa' | 'koreksi' =
+      studentPhotos.length > 0 ? 'siswa' : existingKoreksiList.length > 0 ? 'koreksi' : 'siswa';
+    const loadedRot = loadStoredPhotoRotation(item.ID_Gasing);
+    setBgSourceMode(nextMode);
+    setStoredRotations(loadedRot);
+    setLocalRotationDeg(0);
     setLocalBgUrl(null);
     setManualUploadFile(null);
     setSheetDims({});
@@ -445,6 +634,8 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     setInteractionMode('draw');
     setZoomPercent(MIN_ZOOM);
     setReloadTick(0);
+    prevRotationRef.current = nextMode === 'koreksi' ? loadedRot.koreksi : loadedRot.siswa;
+    prevBgSourceModeRef.current = nextMode;
   }, [item.ID_Gasing, studentPhotos.length, existingKoreksiList.length]);
 
   const handleReloadPhoto = useCallback(() => {
@@ -485,12 +676,25 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     };
   }, [activePhotoUrls, reloadTick]);
 
-  // Keep canvas logical height synchronized with stageGeometry without wiping strokes
+  // Keep canvas logical height synchronized with stageGeometry & rotate existing strokes accurately
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const targetH = stageGeometry.totalHeight;
-    if (canvas.width === CANVAS_WIDTH && canvas.height === targetH) return;
+    const curModeKey: 'siswa' | 'koreksi' | 'local' = localBgUrl ? 'local' : bgSourceMode;
+    const sameSource = prevBgSourceModeRef.current === curModeKey;
+    const delta = sameSource
+      ? (((rotationDeg - prevRotationRef.current + 360) % 360) as RotationDeg)
+      : (0 as RotationDeg);
+    const oldLayouts = prevLayoutsRef.current;
+
+    if (delta === 0 && canvas.width === CANVAS_WIDTH && canvas.height === targetH) {
+      prevRotationRef.current = rotationDeg;
+      prevBgSourceModeRef.current = curModeKey;
+      prevLayoutsRef.current = stageGeometry.layouts;
+      prevTotalHeightRef.current = targetH;
+      return;
+    }
 
     let backup: HTMLCanvasElement | null = null;
     if (hasStrokesRef.current && canvas.width > 0 && canvas.height > 0) {
@@ -507,10 +711,86 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     if (ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (backup) {
-        ctx.drawImage(backup, 0, 0);
+        if (delta !== 0) {
+          const nextLayouts = stageGeometry.layouts;
+          if (oldLayouts.length > 0 && nextLayouts.length > 0) {
+            const count = Math.min(oldLayouts.length, nextLayouts.length);
+            for (let i = 0; i < count; i += 1) {
+              const oldL = oldLayouts[i];
+              const newL = nextLayouts[i];
+              if (!oldL || !newL || oldL.imgHeight <= 0 || newL.imgHeight <= 0) continue;
+              ctx.save();
+              ctx.translate(CANVAS_WIDTH / 2, newL.yImg + newL.imgHeight / 2);
+              ctx.rotate((delta * Math.PI) / 180);
+              if (delta === 90 || delta === 270) {
+                ctx.drawImage(
+                  backup,
+                  0,
+                  oldL.yImg,
+                  backup.width,
+                  oldL.imgHeight,
+                  -newL.imgHeight / 2,
+                  -CANVAS_WIDTH / 2,
+                  newL.imgHeight,
+                  CANVAS_WIDTH
+                );
+              } else {
+                ctx.drawImage(
+                  backup,
+                  0,
+                  oldL.yImg,
+                  backup.width,
+                  oldL.imgHeight,
+                  -CANVAS_WIDTH / 2,
+                  -newL.imgHeight / 2,
+                  CANVAS_WIDTH,
+                  newL.imgHeight
+                );
+              }
+              ctx.restore();
+            }
+          } else {
+            ctx.save();
+            ctx.translate(canvas.width / 2, canvas.height / 2);
+            ctx.rotate((delta * Math.PI) / 180);
+            if (delta === 90 || delta === 270) {
+              ctx.drawImage(
+                backup,
+                0,
+                0,
+                backup.width,
+                backup.height,
+                -canvas.height / 2,
+                -canvas.width / 2,
+                canvas.height,
+                canvas.width
+              );
+            } else {
+              ctx.drawImage(
+                backup,
+                0,
+                0,
+                backup.width,
+                backup.height,
+                -canvas.width / 2,
+                -canvas.height / 2,
+                canvas.width,
+                canvas.height
+              );
+            }
+            ctx.restore();
+          }
+        } else {
+          ctx.drawImage(backup, 0, 0);
+        }
       }
     }
-  }, [stageGeometry.totalHeight]);
+
+    prevRotationRef.current = rotationDeg;
+    prevBgSourceModeRef.current = curModeKey;
+    prevLayoutsRef.current = stageGeometry.layouts;
+    prevTotalHeightRef.current = targetH;
+  }, [stageGeometry.totalHeight, stageGeometry.layouts, rotationDeg, bgSourceMode, localBgUrl]);
 
   // Clear canvas only when switching to another submission
   useEffect(() => {
@@ -520,6 +800,58 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     }
   }, [item.ID_Gasing]);
+
+  const applyRotationDeg = useCallback(
+    (nextDeg: RotationDeg) => {
+      if (nextDeg === rotationDeg) return;
+      const delta = ((nextDeg - rotationDeg + 360) % 360) as RotationDeg;
+      const nextGeom = computeStageGeometry(activePhotoUrls.length, sheetDims, nextDeg);
+
+      // Transform existing badge positions to stay aligned with rotated sheet(s)
+      setTextBadges((prev) =>
+        rotateBadgesForLayouts(
+          prev,
+          delta,
+          stageGeometry.layouts,
+          stageGeometry.totalHeight,
+          nextGeom.layouts,
+          nextGeom.totalHeight
+        )
+      );
+      setEditingBadgeId(null);
+
+      // Clear stroke undo snapshots so Undo cannot paste unrotated pixels onto rotated image
+      setUndoStack([]);
+
+      if (localBgUrl) {
+        setLocalRotationDeg(nextDeg);
+      } else {
+        setStoredRotations((prev) => {
+          const updated: StoredPhotoRotation =
+            bgSourceMode === 'koreksi'
+              ? { ...prev, koreksi: nextDeg }
+              : { ...prev, siswa: nextDeg };
+          saveStoredPhotoRotation(item.ID_Gasing, updated);
+          return updated;
+        });
+      }
+    },
+    [
+      rotationDeg,
+      activePhotoUrls.length,
+      sheetDims,
+      stageGeometry.layouts,
+      stageGeometry.totalHeight,
+      localBgUrl,
+      bgSourceMode,
+      item.ID_Gasing,
+    ]
+  );
+
+  const handleRotateLeft = () =>
+    applyRotationDeg((((rotationDeg - 90 + 360) % 360) as RotationDeg));
+  const handleRotateRight = () => applyRotationDeg((((rotationDeg + 90) % 360) as RotationDeg));
+  const handleRotateReset = () => applyRotationDeg(0);
 
   const jumpToSheet = (idx: number) => {
     const viewport = stageViewportRef.current;
@@ -966,6 +1298,8 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setManualUploadFile(file);
+    setLocalRotationDeg(0);
+    setUndoStack([]);
     const reader = new FileReader();
     reader.onload = () => setLocalBgUrl(String(reader.result || ''));
     reader.readAsDataURL(file);
@@ -1017,7 +1351,10 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
 
         const bgImg = corsBgImages[i] || (await loadCorsImageFromUrl(activePhotoUrls[i]));
         if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
-          const imgRatio = bgImg.naturalWidth / bgImg.naturalHeight;
+          const isQuarterTurn = rotationDeg === 90 || rotationDeg === 270;
+          const effNatW = isQuarterTurn ? bgImg.naturalHeight : bgImg.naturalWidth;
+          const effNatH = isQuarterTurn ? bgImg.naturalWidth : bgImg.naturalHeight;
+          const imgRatio = effNatW / Math.max(1, effNatH);
           const boxRatio = exportWidth / Math.max(1, imgHScaled);
           let drawW = exportWidth;
           let drawH = imgHScaled;
@@ -1030,7 +1367,15 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
             drawW = imgHScaled * imgRatio;
             offsetX = (exportWidth - drawW) / 2;
           }
-          ctx.drawImage(bgImg, offsetX, offsetY, drawW, drawH);
+          ctx.save();
+          ctx.translate(offsetX + drawW / 2, offsetY + drawH / 2);
+          ctx.rotate((rotationDeg * Math.PI) / 180);
+          if (isQuarterTurn) {
+            ctx.drawImage(bgImg, -drawH / 2, -drawW / 2, drawH, drawW);
+          } else {
+            ctx.drawImage(bgImg, -drawW / 2, -drawH / 2, drawW, drawH);
+          }
+          ctx.restore();
         }
       }
     }
@@ -1217,15 +1562,24 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
     let localPreviewDataUrl = '';
 
     const hasValidBadges = textBadges.some((b) => b.text.trim() !== '');
+    const needsBake = hasStrokes || hasValidBadges || rotationDeg !== 0;
     setEditingBadgeId(null);
 
-    if (hasStrokes || hasValidBadges) {
+    if (needsBake) {
       const dataUrl = await renderUnifiedCompositeDataUrl();
       if (dataUrl) {
         localPreviewDataUrl = dataUrl;
         fileBase64 = dataUrl.split(',')[1] || '';
         fileName = `koreksi_${item.ID_Gasing}_${Date.now()}.jpg`;
         mimeType = 'image/jpeg';
+
+        // Reset saved rotation for Foto Koreksi because exported JPEG is already baked upright
+        const nextStored: StoredPhotoRotation = {
+          siswa: bgSourceMode === 'siswa' && !localBgUrl ? rotationDeg : storedRotations.siswa,
+          koreksi: 0,
+        };
+        setStoredRotations(nextStored);
+        saveStoredPhotoRotation(item.ID_Gasing, nextStored);
       }
     } else if (manualUploadFile) {
       const enc = await fileToBase64(manualUploadFile);
@@ -1243,6 +1597,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
       fileName,
       mimeType,
       localPreviewDataUrl,
+      rotationDeg,
     });
   };
 
@@ -1533,7 +1888,7 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
+                <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2">
                   <button
                     type="button"
                     onClick={handleUndo}
@@ -1550,6 +1905,48 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Bersihkan</span>
+                  </button>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Kontrol putar foto"
+                  className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2"
+                >
+                  <button
+                    type="button"
+                    onClick={handleRotateLeft}
+                    title="Putar foto ke kiri (-90°)"
+                    aria-label="Putar foto ke kiri 90 derajat"
+                    className="inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] rounded-lg hover:bg-[#F8FAFC] active:bg-slate-100"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Putar Kiri</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRotateRight}
+                    title="Putar foto ke kanan (+90°)"
+                    aria-label="Putar foto ke kanan 90 derajat"
+                    className="inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#0F172A] bg-[#FFFFFF] border border-[#CBD5E1] rounded-lg hover:bg-[#F8FAFC] active:bg-slate-100"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    <span>Putar Kanan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRotateReset}
+                    disabled={rotationDeg === 0}
+                    title="Kembalikan orientasi foto ke 0°"
+                    aria-label="Reset rotasi foto ke 0 derajat"
+                    className={`inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1 px-2 py-1 text-xs font-mono font-semibold rounded-lg border tabular-nums transition-colors ${
+                      rotationDeg !== 0
+                        ? 'bg-[#F0FDFA] text-[#0F766E] border-[#5EEAD4] hover:bg-[#CCFBF1]'
+                        : 'bg-[#FFFFFF] text-slate-400 border-[#CBD5E1] cursor-not-allowed'
+                    }`}
+                  >
+                    <span>{rotationDeg}°</span>
+                    {rotationDeg !== 0 && <span className="font-sans font-medium">Reset</span>}
                   </button>
                 </div>
               </div>
@@ -1659,6 +2056,8 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
                           top: `${(layout.yImg / stageGeometry.totalHeight) * 100}%`,
                           height: `${(layout.imgHeight / stageGeometry.totalHeight) * 100}%`,
                         }}
+                        rotationDeg={rotationDeg}
+                        boxHeightRatio={layout.imgHeight / CANVAS_WIDTH}
                         onDimensions={(w, h) => handleSheetDimensions(idx, w, h)}
                         onReloadRequest={handleReloadPhoto}
                       />
@@ -1985,9 +2384,9 @@ export const GasingAnnotationModal: React.FC<GasingAnnotationModalProps> = ({
               </div>
 
               <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 leading-relaxed">
-                {hasStrokes || textBadges.some((b) => b.text.trim() !== '')
-                  ? 'Seluruh lembar, coretan, dan badge teks pada kanvas akan otomatis digabung menjadi 1 gambar Foto Koreksi Guru.'
-                  : 'Anda dapat langsung memberi nilai & catatan, mencoret kanvas, atau menambahkan badge teks di sebelah kiri.'}
+                {hasStrokes || textBadges.some((b) => b.text.trim() !== '') || rotationDeg !== 0
+                  ? `Seluruh lembar${rotationDeg !== 0 ? ` (diputar ${rotationDeg}°)` : ''}, coretan, dan badge teks pada kanvas akan otomatis digabung menjadi 1 gambar Foto Koreksi Guru.`
+                  : 'Anda dapat langsung memberi nilai & catatan, memutar foto, mencoret kanvas, atau menambahkan badge teks di sebelah kiri.'}
               </div>
 
               {existingKoreksiList.length > 0 && (
